@@ -98,7 +98,7 @@ func TestCoderAdapterLifecycleAndFailClosed(t *testing.T) {
 
 	t.Run("unconfigured coder fails closed", func(t *testing.T) {
 		t.Parallel()
-		adapter := workspace.NewCoderAdapter("", "", nil)
+		adapter := workspace.NewCoderAdapter("", "", "", "", nil)
 		_, err := adapter.Provision(context.Background(), workspace.ProvisionRequest{Name: "ws"})
 		if !errors.Is(err, workspace.ErrWorkspaceBackendUnavailable) {
 			t.Fatalf("Provision() err = %v, want ErrWorkspaceBackendUnavailable", err)
@@ -153,7 +153,7 @@ func TestCoderAdapterLifecycleAndFailClosed(t *testing.T) {
 			}),
 		}
 
-		adapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", client)
+		adapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", "22222222-2222-4222-8222-222222222222", "", client)
 		gwSpec := harness.LaunchEnvSpec{
 			HarnessType:           "t3_code",
 			CredentialMountPolicy: modelauth.PolicyGatewayVirtualKeyOnly,
@@ -189,6 +189,7 @@ func TestCoderAdapterLifecycleAndFailClosed(t *testing.T) {
 			t.Fatalf("unexpected instance: %+v", inst)
 		}
 		for _, wantParam := range []string{
+			`"template_id":"22222222-2222-4222-8222-222222222222"`,
 			`"name":"t3_allow_direct_login"`,
 			`"name":"hymn_credential_lock_file"`,
 			`"name":"anthropic_base_url"`,
@@ -243,9 +244,98 @@ func TestCoderAdapterLifecycleAndFailClosed(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusFound, Body: io.NopCloser(strings.NewReader("")), Header: hdr, Request: req}, nil
 			}),
 		}
-		redirAdapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", redirClient)
+		redirAdapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", "", "", redirClient)
 		if err := redirAdapter.Sleep(context.Background(), "coder-ws-1"); !errors.Is(err, workspace.ErrWorkspaceBackendUnavailable) {
 			t.Fatalf("redirect Sleep() err = %v, want ErrWorkspaceBackendUnavailable", err)
+		}
+	})
+
+	t.Run("resolves template UUID by template name, caches it, clears cache on error, and rejects invalid IDs", func(t *testing.T) {
+		t.Parallel()
+
+		// Non-UUID configured template_id fails closed without making any HTTP request.
+		badIDAdapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", "hymn-my-desk", "", &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				t.Fatalf("unexpected HTTP call %s %s for invalid template UUID", req.Method, req.URL.String())
+				return nil, nil
+			}),
+		})
+		if _, err := badIDAdapter.Provision(context.Background(), workspace.ProvisionRequest{Name: "ws"}); !errors.Is(err, workspace.ErrWorkspaceBackendUnavailable) {
+			t.Fatalf("Provision(non-UUID templateID) err = %v, want ErrWorkspaceBackendUnavailable", err)
+		}
+
+		// Lookup-based resolution fetches template UUID once, caches across successes, and invalidates after POST failure.
+		var templateLookups int
+		var provisionAttempt int
+		firstUUID := "33333333-3333-4333-8333-333333333333"
+		recreatedUUID := "44444444-4444-4444-8444-444444444444"
+		lookupClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet && req.URL.Path == "/api/v2/organizations/default/templates/custom-desk" {
+					templateLookups++
+					id := firstUUID
+					if templateLookups >= 2 {
+						id = recreatedUUID
+					}
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"id":"` + id + `"}`)),
+						Header:     make(http.Header),
+					}, nil
+				}
+				if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/workspaces") {
+					provisionAttempt++
+					raw, _ := io.ReadAll(req.Body)
+					if provisionAttempt <= 2 {
+						if !strings.Contains(string(raw), `"template_id":"`+firstUUID+`"`) {
+							t.Fatalf("attempt %d missing expected UUID %s: %s", provisionAttempt, firstUUID, string(raw))
+						}
+						if provisionAttempt == 2 {
+							return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`template deleted`)), Header: make(http.Header)}, nil
+						}
+						return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"id":"coder-ws-a"}`)), Header: make(http.Header)}, nil
+					}
+					if !strings.Contains(string(raw), `"template_id":"`+recreatedUUID+`"`) {
+						t.Fatalf("attempt %d should re-resolve recreated UUID %s: %s", provisionAttempt, recreatedUUID, string(raw))
+					}
+					return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"id":"coder-ws-b"}`)), Header: make(http.Header)}, nil
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+			}),
+		}
+
+		lookupAdapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", "", "custom-desk", lookupClient)
+		req := workspace.ProvisionRequest{WorkspaceID: "ws-1", Name: "ws-1", BranchName: "feat/ws"}
+		if _, err := lookupAdapter.Provision(context.Background(), req); err != nil {
+			t.Fatalf("Provision(1) error = %v", err)
+		}
+		// Second attempt reuses cache (still 1 lookup), simulates 404 from stale template -> invalidates cache.
+		if _, err := lookupAdapter.Provision(context.Background(), req); !errors.Is(err, workspace.ErrWorkspaceBackendUnavailable) {
+			t.Fatalf("Provision(2 stale) err = %v, want ErrWorkspaceBackendUnavailable", err)
+		}
+		if templateLookups != 1 {
+			t.Fatalf("templateLookups before cache invalidation = %d, want 1", templateLookups)
+		}
+		// Third attempt re-resolves recreated template UUID cleanly.
+		if _, err := lookupAdapter.Provision(context.Background(), req); err != nil {
+			t.Fatalf("Provision(3 recreated) error = %v", err)
+		}
+		if templateLookups != 2 {
+			t.Fatalf("templateLookups after invalidation = %d, want 2", templateLookups)
+		}
+
+		// Invalid UUID returned by Coder template endpoint fails closed before workspace creation.
+		badLookupAdapter := workspace.NewCoderAdapter("http://coder:7080", "coder-tok", "", "", &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/templates/") {
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"not-a-uuid"}`)), Header: make(http.Header)}, nil
+				}
+				t.Fatalf("unexpected workspace creation when lookup returned invalid UUID")
+				return nil, nil
+			}),
+		})
+		if _, err := badLookupAdapter.Provision(context.Background(), req); !errors.Is(err, workspace.ErrWorkspaceBackendUnavailable) {
+			t.Fatalf("Provision(invalid lookup UUID) err = %v, want ErrWorkspaceBackendUnavailable", err)
 		}
 	})
 }

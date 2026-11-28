@@ -11,6 +11,7 @@ import (
 
 	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
+	"github.com/hymn-dev/hymn/apps/server/internal/workspace"
 )
 
 // RegistrationMode defines whether new users can self-register or require an invitation.
@@ -40,6 +41,8 @@ type Config struct {
 	LiteLLMMasterKey          string
 	CoderAccessURL            string
 	CoderSessionToken         string
+	CoderTemplateID           string
+	CoderTemplateName         string
 	ForgejoBaseURL            string
 	WorkspaceMaxTotalMemoryMB int32
 	SessionTTL                time.Duration
@@ -103,6 +106,21 @@ func Load() (Config, error) {
 	}
 	coderSessionToken := strings.TrimSpace(os.Getenv("CODER_SESSION_TOKEN"))
 
+	coderTemplateID := strings.TrimSpace(os.Getenv("CODER_TEMPLATE_ID"))
+	if coderTemplateID != "" {
+		if !workspace.IsValidUUID(coderTemplateID) {
+			return Config{}, fmt.Errorf("invalid CODER_TEMPLATE_ID %q: must be a valid UUID", coderTemplateID)
+		}
+		coderTemplateID = strings.ToLower(coderTemplateID)
+	}
+	coderTemplateName := strings.TrimSpace(os.Getenv("CODER_TEMPLATE_NAME"))
+	if coderTemplateName == "" {
+		coderTemplateName = workspace.DefaultCoderTemplateName
+	}
+	if err := workspace.ValidateTemplateName(coderTemplateName); err != nil {
+		return Config{}, fmt.Errorf("invalid CODER_TEMPLATE_NAME %q: %w", coderTemplateName, err)
+	}
+
 	forgejoBaseURL, err := modelauth.ValidateGatewayURL(os.Getenv("HYMN_FORGEJO_BASE_URL"))
 	if err != nil {
 		return Config{}, fmt.Errorf("invalid HYMN_FORGEJO_BASE_URL: %w", err)
@@ -143,6 +161,8 @@ func Load() (Config, error) {
 		LiteLLMMasterKey:          liteLLMMasterKey,
 		CoderAccessURL:            coderAccessURL,
 		CoderSessionToken:         coderSessionToken,
+		CoderTemplateID:           coderTemplateID,
+		CoderTemplateName:         coderTemplateName,
 		ForgejoBaseURL:            forgejoBaseURL,
 		WorkspaceMaxTotalMemoryMB: maxMemMB,
 		SessionTTL:                sessionTTL,

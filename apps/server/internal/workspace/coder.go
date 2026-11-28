@@ -9,14 +9,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/harness"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 )
+
+// DefaultCoderTemplateName is the fallback Coder template name used when CODER_TEMPLATE_ID is unset.
+const DefaultCoderTemplateName = "hymn-my-desk"
 
 // ErrWorkspaceBackendUnavailable indicates the Coder orchestrator is unconfigured or unreachable.
 var ErrWorkspaceBackendUnavailable = errors.New("workspace: coder backend unavailable")
@@ -68,22 +73,70 @@ type Adapter interface {
 	UpdateLimits(ctx context.Context, externalWorkspaceID string, limits LimitsUpdate) error
 }
 
+// IsValidUUID reports whether raw is a canonical 36-character hex UUID.
+func IsValidUUID(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if len(s) != 36 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateTemplateName validates a Coder template name before path escaping and lookup.
+func ValidateTemplateName(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 128 {
+		return fmt.Errorf("invalid coder template name length")
+	}
+	if strings.ContainsAny(trimmed, " \t\r\n/\\?#") || strings.Contains(trimmed, "..") {
+		return fmt.Errorf("invalid coder template name characters")
+	}
+	return nil
+}
+
 // CoderAdapter implements Adapter against Coder v2 REST API without mounting docker.sock in workspaces.
 type CoderAdapter struct {
-	baseURL      string
-	sessionToken string
-	client       *http.Client
+	baseURL            string
+	sessionToken       string
+	templateID         string
+	templateName       string
+	client             *http.Client
+	mu                 sync.Mutex
+	resolvedTemplateID string
 }
 
 // NewCoderAdapter constructs a CoderAdapter; empty baseURL or token fails closed on every call.
-func NewCoderAdapter(baseURL, sessionToken string, client *http.Client) *CoderAdapter {
+func NewCoderAdapter(baseURL, sessionToken, templateID, templateName string, client *http.Client) *CoderAdapter {
 	cleanURL, err := modelauth.ValidateGatewayURL(baseURL)
 	if err != nil {
 		cleanURL = ""
 	}
+	trimmedID := strings.TrimSpace(templateID)
+	if IsValidUUID(trimmedID) {
+		trimmedID = strings.ToLower(trimmedID)
+	}
+	trimmedName := strings.TrimSpace(templateName)
+	if trimmedName == "" {
+		trimmedName = DefaultCoderTemplateName
+	}
 	return &CoderAdapter{
 		baseURL:      cleanURL,
 		sessionToken: strings.TrimSpace(sessionToken),
+		templateID:   trimmedID,
+		templateName: trimmedName,
 		client:       modelauth.WrapHTTPClient(client, 5*time.Second, true),
 	}
 }
@@ -91,6 +144,11 @@ func NewCoderAdapter(baseURL, sessionToken string, client *http.Client) *CoderAd
 // Provision creates a new Coder workspace running T3 Code with hard CPU/memory limits.
 func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (InstanceStatus, error) {
 	if err := a.ensureConfigured(); err != nil {
+		return InstanceStatus{}, err
+	}
+
+	templateID, err := a.resolveTemplateID(ctx)
+	if err != nil {
 		return InstanceStatus{}, err
 	}
 
@@ -104,7 +162,7 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 
 	payload := map[string]any{
 		"name":                  sanitizeCoderName(req.Name, req.WorkspaceID),
-		"template_id":           "hymn-my-desk",
+		"template_id":           templateID,
 		"ttl_ms":                int64(req.IdleTimeoutMinutes) * 60 * 1000,
 		"automatic_updates":     "never",
 		"rich_parameter_values": richParams,
@@ -115,6 +173,11 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 	}
 	endpoint := a.baseURL + "/api/v2/organizations/default/members/me/workspaces"
 	if err := a.doJSON(ctx, http.MethodPost, endpoint, payload, &resp); err != nil {
+		if a.templateID == "" {
+			a.mu.Lock()
+			a.resolvedTemplateID = ""
+			a.mu.Unlock()
+		}
 		return InstanceStatus{}, err
 	}
 	if resp.ID == "" {
@@ -126,6 +189,44 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 		Status:              "running",
 		HarnessURL:          fmt.Sprintf("%s/@me/%s/apps/t3-code", a.baseURL, resp.ID),
 	}, nil
+}
+
+func (a *CoderAdapter) resolveTemplateID(ctx context.Context) (string, error) {
+	if a.templateID != "" {
+		if !IsValidUUID(a.templateID) {
+			return "", fmt.Errorf("%w: configured coder template_id must be a valid UUID", ErrWorkspaceBackendUnavailable)
+		}
+		return a.templateID, nil
+	}
+
+	a.mu.Lock()
+	cached := a.resolvedTemplateID
+	a.mu.Unlock()
+	if cached != "" {
+		return cached, nil
+	}
+
+	if err := ValidateTemplateName(a.templateName); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrWorkspaceBackendUnavailable, err)
+	}
+
+	var tpl struct {
+		ID string `json:"id"`
+	}
+	endpoint := fmt.Sprintf("%s/api/v2/organizations/default/templates/%s", a.baseURL, url.PathEscape(a.templateName))
+	if err := a.doJSON(ctx, http.MethodGet, endpoint, nil, &tpl); err != nil {
+		return "", err
+	}
+	id := strings.TrimSpace(tpl.ID)
+	if !IsValidUUID(id) {
+		return "", fmt.Errorf("%w: coder template lookup returned invalid UUID", ErrWorkspaceBackendUnavailable)
+	}
+	normalized := strings.ToLower(id)
+
+	a.mu.Lock()
+	a.resolvedTemplateID = normalized
+	a.mu.Unlock()
+	return normalized, nil
 }
 
 // Start wakes or starts an existing Coder workspace with refreshed harness policy and virtual key.

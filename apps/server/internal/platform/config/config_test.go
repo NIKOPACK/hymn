@@ -38,6 +38,9 @@ func TestLoad(t *testing.T) {
 				if cfg.WorkspaceMaxTotalMemoryMB != 6144 {
 					t.Fatalf("WorkspaceMaxTotalMemoryMB = %d, want 6144", cfg.WorkspaceMaxTotalMemoryMB)
 				}
+				if cfg.CoderTemplateID != "" || cfg.CoderTemplateName != "hymn-my-desk" {
+					t.Fatalf("CoderTemplate = (%q, %q), want (\"\", \"hymn-my-desk\")", cfg.CoderTemplateID, cfg.CoderTemplateName)
+				}
 				if len(cfg.TrustedOrigins) != 0 {
 					t.Fatalf("TrustedOrigins = %v, want empty", cfg.TrustedOrigins)
 				}
@@ -52,6 +55,8 @@ func TestLoad(t *testing.T) {
 				"HYMN_LITELLM_BASE_URL":              "https://litellm.internal:4000/",
 				"HYMN_LITELLM_ALLOWED_URLS":          "HTTPS://LiteLLM-EU.Internal:4000/, http://litellm-backup:4000",
 				"CODER_ACCESS_URL":                   "http://coder:7080/",
+				"CODER_TEMPLATE_ID":                  "55555555-5555-4555-8555-555555555555",
+				"CODER_TEMPLATE_NAME":                "custom-hymn-desk",
 				"HYMN_FORGEJO_BASE_URL":              "http://forgejo:3000/",
 				"HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB": "8192",
 				"HYMN_SESSION_TTL_HOURS":             "24",
@@ -74,6 +79,9 @@ func TestLoad(t *testing.T) {
 				}
 				if cfg.CoderAccessURL != "http://coder:7080" {
 					t.Fatalf("CoderAccessURL = %q, want trimmed url", cfg.CoderAccessURL)
+				}
+				if cfg.CoderTemplateID != "55555555-5555-4555-8555-555555555555" || cfg.CoderTemplateName != "custom-hymn-desk" {
+					t.Fatalf("CoderTemplate = (%q, %q)", cfg.CoderTemplateID, cfg.CoderTemplateName)
 				}
 				if cfg.ForgejoBaseURL != "http://forgejo:3000" {
 					t.Fatalf("ForgejoBaseURL = %q, want trimmed url", cfg.ForgejoBaseURL)
@@ -147,6 +155,20 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "reject non-uuid coder template id",
+			env: map[string]string{
+				"CODER_TEMPLATE_ID": "hymn-my-desk",
+			},
+			wantErr: true,
+		},
+		{
+			name: "reject invalid coder template name",
+			env: map[string]string{
+				"CODER_TEMPLATE_NAME": "../evil",
+			},
+			wantErr: true,
+		},
+		{
 			name: "reject invalid workspace max memory",
 			env: map[string]string{
 				"HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB": "128",
@@ -196,6 +218,8 @@ func TestLoad(t *testing.T) {
 			t.Setenv("LITELLM_MASTER_KEY", tc.env["LITELLM_MASTER_KEY"])
 			t.Setenv("CODER_ACCESS_URL", tc.env["CODER_ACCESS_URL"])
 			t.Setenv("CODER_SESSION_TOKEN", tc.env["CODER_SESSION_TOKEN"])
+			t.Setenv("CODER_TEMPLATE_ID", tc.env["CODER_TEMPLATE_ID"])
+			t.Setenv("CODER_TEMPLATE_NAME", tc.env["CODER_TEMPLATE_NAME"])
 			t.Setenv("HYMN_FORGEJO_BASE_URL", tc.env["HYMN_FORGEJO_BASE_URL"])
 			t.Setenv("HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB", tc.env["HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB"])
 			t.Setenv("HYMN_SESSION_TTL_HOURS", tc.env["HYMN_SESSION_TTL_HOURS"])

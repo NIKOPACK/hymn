@@ -46,6 +46,8 @@ type ServerOptions struct {
 	MasterKey                 string
 	CoderAccessURL            string
 	CoderSessionToken         string
+	CoderTemplateID           string
+	CoderTemplateName         string
 	ForgejoBaseURL            string
 	WorkspaceMaxTotalMemoryMB int32
 	SessionTTL                time.Duration
@@ -126,7 +128,7 @@ func NewServer(opts ServerOptions) *Server {
 
 	workspaceAdapter := opts.WorkspaceAdapter
 	if workspaceAdapter == nil {
-		workspaceAdapter = workspace.NewCoderAdapter(opts.CoderAccessURL, opts.CoderSessionToken, nil)
+		workspaceAdapter = workspace.NewCoderAdapter(opts.CoderAccessURL, opts.CoderSessionToken, opts.CoderTemplateID, opts.CoderTemplateName, nil)
 	}
 
 	previewRuntime := opts.PreviewRuntime

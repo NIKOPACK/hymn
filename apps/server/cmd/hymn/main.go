@@ -65,6 +65,8 @@ func run(logger *slog.Logger) error {
 		MasterKey:                 cfg.MasterKey,
 		CoderAccessURL:            cfg.CoderAccessURL,
 		CoderSessionToken:         cfg.CoderSessionToken,
+		CoderTemplateID:           cfg.CoderTemplateID,
+		CoderTemplateName:         cfg.CoderTemplateName,
 		ForgejoBaseURL:            cfg.ForgejoBaseURL,
 		WorkspaceMaxTotalMemoryMB: cfg.WorkspaceMaxTotalMemoryMB,
 		SessionTTL:                cfg.SessionTTL,
