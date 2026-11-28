@@ -716,6 +716,9 @@ export function SettingsDrawer({
                           placeholder="http://litellm:4000"
                           className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 disabled:opacity-60"
                         />
+                        <p className="mt-1 text-[11px] text-zinc-500">
+                          Leave blank for deployment default; custom URLs must be operator-allowlisted.
+                        </p>
                       </div>
                       <div>
                         <label

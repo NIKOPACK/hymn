@@ -60,6 +60,7 @@ func run(logger *slog.Logger) error {
 		Pool:                      pool,
 		RegistrationMode:          cfg.RegistrationMode,
 		LiteLLMBaseURL:            cfg.LiteLLMBaseURL,
+		LiteLLMAllowedURLs:        cfg.LiteLLMAllowedURLs,
 		LiteLLMMasterKey:          cfg.LiteLLMMasterKey,
 		MasterKey:                 cfg.MasterKey,
 		CoderAccessURL:            cfg.CoderAccessURL,

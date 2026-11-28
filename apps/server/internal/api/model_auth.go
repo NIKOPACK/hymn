@@ -38,7 +38,7 @@ func (s *Server) GetTeamModelAuth(ctx context.Context, request GetTeamModelAuthR
 		}, nil
 	}
 
-	resp, err := toAPIModelAuthConfig(rec, s.liteLLMBaseURL)
+	resp, err := toAPIModelAuthConfig(rec, s.liteLLMBaseURL, s.allowedLiteLLMURLs)
 	if err != nil {
 		return GetTeamModelAuth503JSONResponse{
 			Code:    SOURCEUNAVAILABLE,
@@ -97,7 +97,7 @@ func (s *Server) UpdateTeamModelAuth(ctx context.Context, request UpdateTeamMode
 
 	gatewayURL := existing.GatewayBaseURL
 	if request.Body.GatewayBaseUrl != nil {
-		validatedURL, urlErr := modelauth.ValidateGatewayURL(*request.Body.GatewayBaseUrl)
+		validatedURL, urlErr := s.validateTeamGatewayURL(*request.Body.GatewayBaseUrl)
 		if urlErr != nil {
 			return UpdateTeamModelAuth400JSONResponse{
 				Code:    INVALIDARGUMENT,
@@ -150,7 +150,7 @@ func (s *Server) UpdateTeamModelAuth(ctx context.Context, request UpdateTeamMode
 		}, nil
 	}
 
-	resp, err := toAPIModelAuthConfig(updated, s.liteLLMBaseURL)
+	resp, err := toAPIModelAuthConfig(updated, s.liteLLMBaseURL, s.allowedLiteLLMURLs)
 	if err != nil {
 		return UpdateTeamModelAuth400JSONResponse{
 			Code:    INVALIDARGUMENT,
@@ -205,8 +205,15 @@ func (s *Server) CheckTeamModelGateway(ctx context.Context, request CheckTeamMod
 			Message: "LiteLLM gateway is not configured",
 		}, nil
 	}
+	cleanURL, ok := modelauth.IsAllowedGatewayURL(baseURL, s.allowedLiteLLMURLs)
+	if !ok {
+		return CheckTeamModelGateway503JSONResponse{
+			Code:    SOURCEUNAVAILABLE,
+			Message: "LiteLLM gateway URL is not permitted by deployment policy",
+		}, nil
+	}
 
-	if err := s.gatewayAdapter.CheckHealth(ctx, baseURL); err != nil {
+	if err := s.gatewayAdapter.CheckHealth(ctx, cleanURL); err != nil {
 		slog.WarnContext(ctx, "litellm gateway health check failed", "team_id", teamID, "error", err)
 		return CheckTeamModelGateway503JSONResponse{
 			Code:    SOURCEUNAVAILABLE,

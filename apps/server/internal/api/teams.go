@@ -10,7 +10,6 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/auth"
 	"github.com/hymn-dev/hymn/apps/server/internal/capability"
-	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 )
 
@@ -184,7 +183,7 @@ func (s *Server) CreateTeam(ctx context.Context, request CreateTeamRequestObject
 
 	gatewayURL := ""
 	if request.Body.GatewayBaseUrl != nil {
-		validatedURL, urlErr := modelauth.ValidateGatewayURL(*request.Body.GatewayBaseUrl)
+		validatedURL, urlErr := s.validateTeamGatewayURL(*request.Body.GatewayBaseUrl)
 		if urlErr != nil {
 			return CreateTeam400JSONResponse{
 				Code:    INVALIDARGUMENT,

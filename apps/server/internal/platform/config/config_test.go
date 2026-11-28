@@ -50,6 +50,7 @@ func TestLoad(t *testing.T) {
 				"HYMN_REGISTRATION_MODE":             "open",
 				"HYMN_MASTER_KEY":                    validKey,
 				"HYMN_LITELLM_BASE_URL":              "https://litellm.internal:4000/",
+				"HYMN_LITELLM_ALLOWED_URLS":          "HTTPS://LiteLLM-EU.Internal:4000/, http://litellm-backup:4000",
 				"CODER_ACCESS_URL":                   "http://coder:7080/",
 				"HYMN_FORGEJO_BASE_URL":              "http://forgejo:3000/",
 				"HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB": "8192",
@@ -66,6 +67,10 @@ func TestLoad(t *testing.T) {
 				}
 				if cfg.LiteLLMBaseURL != "https://litellm.internal:4000" {
 					t.Fatalf("LiteLLMBaseURL = %q, want trimmed url", cfg.LiteLLMBaseURL)
+				}
+				wantAllowed := []string{"https://litellm-eu.internal:4000", "http://litellm-backup:4000"}
+				if !slices.Equal(cfg.LiteLLMAllowedURLs, wantAllowed) {
+					t.Fatalf("LiteLLMAllowedURLs = %v, want %v", cfg.LiteLLMAllowedURLs, wantAllowed)
 				}
 				if cfg.CoderAccessURL != "http://coder:7080" {
 					t.Fatalf("CoderAccessURL = %q, want trimmed url", cfg.CoderAccessURL)
@@ -163,6 +168,13 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "reject litellm allowed url with query",
+			env: map[string]string{
+				"HYMN_LITELLM_ALLOWED_URLS": "https://litellm.internal:4000?bad=1",
+			},
+			wantErr: true,
+		},
+		{
 			name: "reject trusted origin with credentials",
 			env: map[string]string{
 				"HYMN_TRUSTED_ORIGINS": "https://user@app.hymn.dev",
@@ -180,6 +192,7 @@ func TestLoad(t *testing.T) {
 			t.Setenv("HYMN_VERSION", tc.env["HYMN_VERSION"])
 			t.Setenv("HYMN_MASTER_KEY", tc.env["HYMN_MASTER_KEY"])
 			t.Setenv("HYMN_LITELLM_BASE_URL", tc.env["HYMN_LITELLM_BASE_URL"])
+			t.Setenv("HYMN_LITELLM_ALLOWED_URLS", tc.env["HYMN_LITELLM_ALLOWED_URLS"])
 			t.Setenv("LITELLM_MASTER_KEY", tc.env["LITELLM_MASTER_KEY"])
 			t.Setenv("CODER_ACCESS_URL", tc.env["CODER_ACCESS_URL"])
 			t.Setenv("CODER_SESSION_TOKEN", tc.env["CODER_SESSION_TOKEN"])

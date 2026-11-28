@@ -37,23 +37,38 @@ type GatewayAdapter interface {
 
 // LiteLLMAdapter implements GatewayAdapter over HTTP without exposing upstream master keys.
 type LiteLLMAdapter struct {
-	client    *http.Client
-	masterKey string
+	client          *http.Client
+	masterKey       string
+	allowedBaseURLs []string
 }
 
-// NewLiteLLMAdapter constructs a LiteLLMAdapter with a bounded HTTP client timeout and SSRF redirect guard.
-func NewLiteLLMAdapter(client *http.Client, masterKey string) *LiteLLMAdapter {
+// NewLiteLLMAdapter constructs a LiteLLMAdapter with a bounded HTTP client timeout, SSRF guard, and strict gateway allowlist.
+func NewLiteLLMAdapter(client *http.Client, masterKey string, allowedBaseURLs ...string) *LiteLLMAdapter {
+	cleanAllowed := make([]string, 0, len(allowedBaseURLs))
+	seen := make(map[string]struct{}, len(allowedBaseURLs))
+	for _, raw := range allowedBaseURLs {
+		clean, err := ValidateGatewayURL(raw)
+		if err != nil || clean == "" {
+			continue
+		}
+		if _, exists := seen[clean]; exists {
+			continue
+		}
+		seen[clean] = struct{}{}
+		cleanAllowed = append(cleanAllowed, clean)
+	}
 	return &LiteLLMAdapter{
-		client:    WrapHTTPClient(client, 3*time.Second, true),
-		masterKey: strings.TrimSpace(masterKey),
+		client:          WrapHTTPClient(client, 3*time.Second, true),
+		masterKey:       strings.TrimSpace(masterKey),
+		allowedBaseURLs: cleanAllowed,
 	}
 }
 
 // CheckHealth verifies the configured LiteLLM gateway responds cleanly on /health/liveliness.
 func (a *LiteLLMAdapter) CheckHealth(ctx context.Context, baseURL string) error {
-	cleanURL, err := ValidateGatewayURL(baseURL)
-	if err != nil || cleanURL == "" {
-		return fmt.Errorf("%w: gateway base URL is not configured", ErrGatewayUnavailable)
+	cleanURL, ok := IsAllowedGatewayURL(baseURL, a.allowedBaseURLs)
+	if !ok {
+		return fmt.Errorf("%w: gateway URL is not permitted by deployment allowlist", ErrGatewayUnavailable)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cleanURL+"/health/liveliness", nil)
@@ -79,9 +94,9 @@ func (a *LiteLLMAdapter) CheckHealth(ctx context.Context, baseURL string) error 
 
 // IssueVirtualKey requests a scoped virtual key from LiteLLM using the server master key.
 func (a *LiteLLMAdapter) IssueVirtualKey(ctx context.Context, baseURL string, req VirtualKeyRequest) (VirtualKeyGrant, error) {
-	cleanURL, err := ValidateGatewayURL(baseURL)
-	if err != nil || cleanURL == "" {
-		return VirtualKeyGrant{}, fmt.Errorf("%w: gateway base URL is not configured", ErrGatewayUnavailable)
+	cleanURL, ok := IsAllowedGatewayURL(baseURL, a.allowedBaseURLs)
+	if !ok {
+		return VirtualKeyGrant{}, fmt.Errorf("%w: gateway URL is not permitted by deployment allowlist", ErrGatewayUnavailable)
 	}
 	if a.masterKey == "" {
 		return VirtualKeyGrant{}, fmt.Errorf("%w: gateway master key is not configured", ErrGatewayUnavailable)

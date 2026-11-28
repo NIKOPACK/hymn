@@ -199,7 +199,7 @@ func TestLiteLLMAdapterCheckHealthAndIssueKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := &http.Client{Transport: tc.rt}
-			adapter := modelauth.NewLiteLLMAdapter(client, tc.masterKey)
+			adapter := modelauth.NewLiteLLMAdapter(client, tc.masterKey, "http://litellm:4000")
 			err := adapter.CheckHealth(context.Background(), tc.baseURL)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
@@ -227,7 +227,7 @@ func TestLiteLLMAdapterCheckHealthAndIssueKey(t *testing.T) {
 				}, nil
 			}),
 		}
-		adapter := modelauth.NewLiteLLMAdapter(client, "sk-master-secret")
+		adapter := modelauth.NewLiteLLMAdapter(client, "sk-master-secret", "http://litellm:4000")
 		grant, err := adapter.IssueVirtualKey(context.Background(), "http://litellm:4000", modelauth.VirtualKeyRequest{
 			TeamID:             "team-1",
 			MemberID:           "member-1",
@@ -242,9 +242,54 @@ func TestLiteLLMAdapterCheckHealthAndIssueKey(t *testing.T) {
 			t.Fatalf("VirtualKey = %q, want sk-virtual-123", grant.VirtualKey)
 		}
 
-		noKeyAdapter := modelauth.NewLiteLLMAdapter(client, "")
+		noKeyAdapter := modelauth.NewLiteLLMAdapter(client, "", "http://litellm:4000")
 		if _, err := noKeyAdapter.IssueVirtualKey(context.Background(), "http://litellm:4000", modelauth.VirtualKeyRequest{}); !errors.Is(err, modelauth.ErrGatewayUnavailable) {
 			t.Fatalf("expected ErrGatewayUnavailable when master key missing, got %v", err)
+		}
+	})
+
+	t.Run("non-allowlisted gateway never receives HTTP call or LITELLM_MASTER_KEY", func(t *testing.T) {
+		t.Parallel()
+		allowed, err := modelauth.BuildAllowedGatewayURLs("HTTPS://LiteLLM.Internal:4000/", []string{"https://litellm-eu.internal:4000/"})
+		if err != nil {
+			t.Fatalf("BuildAllowedGatewayURLs() unexpected error: %v", err)
+		}
+		if clean, ok := modelauth.IsAllowedGatewayURL("https://litellm.internal:4000", allowed); !ok || clean != "https://litellm.internal:4000" {
+			t.Fatalf("IsAllowedGatewayURL(normalized) = (%q, %v)", clean, ok)
+		}
+		if _, ok := modelauth.IsAllowedGatewayURL("https://litellm.internal:4000/sub", allowed); ok {
+			t.Fatalf("path mismatch unexpectedly allowed")
+		}
+		if _, ok := modelauth.IsAllowedGatewayURL("https://litellm.internal:4000", nil); ok {
+			t.Fatalf("empty allowlist must fail closed")
+		}
+
+		var sentRequests int
+		client := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				sentRequests++
+				t.Fatalf("unexpected outbound request to %s with auth=%q", req.URL.String(), req.Header.Get("Authorization"))
+				return nil, nil
+			}),
+		}
+
+		adapter := modelauth.NewLiteLLMAdapter(client, "sk-master-top-secret", "http://litellm:4000")
+		if err := adapter.CheckHealth(context.Background(), "https://attacker.example.com"); !errors.Is(err, modelauth.ErrGatewayUnavailable) {
+			t.Fatalf("CheckHealth(attacker) err = %v, want ErrGatewayUnavailable", err)
+		}
+		if _, err := adapter.IssueVirtualKey(context.Background(), "https://attacker.example.com", modelauth.VirtualKeyRequest{
+			TeamID:   "team-1",
+			MemberID: "member-1",
+		}); !errors.Is(err, modelauth.ErrGatewayUnavailable) {
+			t.Fatalf("IssueVirtualKey(attacker) err = %v, want ErrGatewayUnavailable", err)
+		}
+
+		emptyAllowlistAdapter := modelauth.NewLiteLLMAdapter(client, "sk-master-top-secret")
+		if _, err := emptyAllowlistAdapter.IssueVirtualKey(context.Background(), "http://litellm:4000", modelauth.VirtualKeyRequest{}); !errors.Is(err, modelauth.ErrGatewayUnavailable) {
+			t.Fatalf("IssueVirtualKey(empty allowlist) err = %v, want ErrGatewayUnavailable", err)
+		}
+		if sentRequests != 0 {
+			t.Fatalf("sentRequests = %d, want 0", sentRequests)
 		}
 	})
 
@@ -267,7 +312,7 @@ func TestLiteLLMAdapterCheckHealthAndIssueKey(t *testing.T) {
 					return nil, nil
 				}),
 			}
-			adapter := modelauth.NewLiteLLMAdapter(client, "sk-master-secret")
+			adapter := modelauth.NewLiteLLMAdapter(client, "sk-master-secret", "http://litellm:4000")
 			if err := adapter.CheckHealth(context.Background(), "http://litellm:4000"); !errors.Is(err, modelauth.ErrGatewayUnavailable) {
 				t.Fatalf("CheckHealth(redirect %s) err = %v, want ErrGatewayUnavailable", target, err)
 			}

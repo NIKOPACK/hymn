@@ -41,6 +41,7 @@ type ServerOptions struct {
 	SleepManager              *workspace.SleepManager
 	RegistrationMode          config.RegistrationMode
 	LiteLLMBaseURL            string
+	LiteLLMAllowedURLs        []string
 	LiteLLMMasterKey          string
 	MasterKey                 string
 	CoderAccessURL            string
@@ -53,26 +54,27 @@ type ServerOptions struct {
 
 // Server implements StrictServerInterface for the Hymn control plane API.
 type Server struct {
-	domain           string
-	version          string
-	pool             *pgxpool.Pool
-	repo             store.Repository
-	aclEngine        acl.Engine
-	gatewayAdapter   modelauth.GatewayAdapter
-	sealer           crypto.Sealer
-	gitAdapter       gitadapter.Adapter
-	harnessAdapter   harness.Adapter
-	workspaceAdapter workspace.Adapter
-	previewRuntime   preview.RuntimeAdapter
-	sleepManager     *workspace.SleepManager
-	arenaMu          sync.Mutex
-	adoptingTopics   map[string]struct{}
-	workspaceMu      sync.Mutex
-	registrationMode config.RegistrationMode
-	liteLLMBaseURL   string
-	forgejoBaseURL   string
-	sessionTTL       time.Duration
-	trustedOrigins   []string
+	domain             string
+	version            string
+	pool               *pgxpool.Pool
+	repo               store.Repository
+	aclEngine          acl.Engine
+	gatewayAdapter     modelauth.GatewayAdapter
+	sealer             crypto.Sealer
+	gitAdapter         gitadapter.Adapter
+	harnessAdapter     harness.Adapter
+	workspaceAdapter   workspace.Adapter
+	previewRuntime     preview.RuntimeAdapter
+	sleepManager       *workspace.SleepManager
+	arenaMu            sync.Mutex
+	adoptingTopics     map[string]struct{}
+	workspaceMu        sync.Mutex
+	registrationMode   config.RegistrationMode
+	liteLLMBaseURL     string
+	allowedLiteLLMURLs []string
+	forgejoBaseURL     string
+	sessionTTL         time.Duration
+	trustedOrigins     []string
 }
 
 // NewServer constructs an API server with database, ACL, and gateway dependencies.
@@ -91,9 +93,18 @@ func NewServer(opts ServerOptions) *Server {
 		aclEngine = acl.NewEgalitarianEngine(dir)
 	}
 
+	cleanLiteLLMBase, baseErr := modelauth.ValidateGatewayURL(opts.LiteLLMBaseURL)
+	if baseErr != nil {
+		cleanLiteLLMBase = ""
+	}
+	allowedLiteLLMURLs, allowErr := modelauth.BuildAllowedGatewayURLs(cleanLiteLLMBase, opts.LiteLLMAllowedURLs)
+	if allowErr != nil {
+		allowedLiteLLMURLs = nil
+	}
+
 	gatewayAdapter := opts.GatewayAdapter
 	if gatewayAdapter == nil {
-		gatewayAdapter = modelauth.NewLiteLLMAdapter(nil, opts.LiteLLMMasterKey)
+		gatewayAdapter = modelauth.NewLiteLLMAdapter(nil, opts.LiteLLMMasterKey, allowedLiteLLMURLs...)
 	}
 
 	sealer := opts.Sealer
@@ -110,7 +121,7 @@ func NewServer(opts ServerOptions) *Server {
 
 	harnessAdapter := opts.HarnessAdapter
 	if harnessAdapter == nil {
-		harnessAdapter = harness.NewT3CodeAdapter(gatewayAdapter, opts.LiteLLMBaseURL)
+		harnessAdapter = harness.NewT3CodeAdapter(gatewayAdapter, cleanLiteLLMBase, allowedLiteLLMURLs...)
 	}
 
 	workspaceAdapter := opts.WorkspaceAdapter
@@ -144,24 +155,25 @@ func NewServer(opts ServerOptions) *Server {
 	}
 
 	return &Server{
-		domain:           domain,
-		version:          opts.Version,
-		pool:             opts.Pool,
-		repo:             repo,
-		aclEngine:        aclEngine,
-		gatewayAdapter:   gatewayAdapter,
-		sealer:           sealer,
-		gitAdapter:       gitAdapter,
-		harnessAdapter:   harnessAdapter,
-		workspaceAdapter: workspaceAdapter,
-		previewRuntime:   previewRuntime,
-		sleepManager:     sleepManager,
-		adoptingTopics:   make(map[string]struct{}),
-		registrationMode: regMode,
-		liteLLMBaseURL:   opts.LiteLLMBaseURL,
-		forgejoBaseURL:   opts.ForgejoBaseURL,
-		sessionTTL:       sessionTTL,
-		trustedOrigins:   opts.TrustedOrigins,
+		domain:             domain,
+		version:            opts.Version,
+		pool:               opts.Pool,
+		repo:               repo,
+		aclEngine:          aclEngine,
+		gatewayAdapter:     gatewayAdapter,
+		sealer:             sealer,
+		gitAdapter:         gitAdapter,
+		harnessAdapter:     harnessAdapter,
+		workspaceAdapter:   workspaceAdapter,
+		previewRuntime:     previewRuntime,
+		sleepManager:       sleepManager,
+		adoptingTopics:     make(map[string]struct{}),
+		registrationMode:   regMode,
+		liteLLMBaseURL:     cleanLiteLLMBase,
+		allowedLiteLLMURLs: allowedLiteLLMURLs,
+		forgejoBaseURL:     opts.ForgejoBaseURL,
+		sessionTTL:         sessionTTL,
+		trustedOrigins:     opts.TrustedOrigins,
 	}
 }
 
@@ -274,7 +286,22 @@ func toAPITeamInvite(inv store.TeamInviteRecord) TeamInvite {
 	}
 }
 
-func toAPIModelAuthConfig(rec store.TeamModelAuthRecord, fallbackBaseURL string) (TeamModelAuthConfig, error) {
+func (s *Server) validateTeamGatewayURL(raw string) (string, error) {
+	clean, err := modelauth.ValidateGatewayURL(raw)
+	if err != nil {
+		return "", err
+	}
+	if clean == "" {
+		return "", nil
+	}
+	allowed, ok := modelauth.IsAllowedGatewayURL(clean, s.allowedLiteLLMURLs)
+	if !ok {
+		return "", errors.New("gatewayBaseUrl is not permitted by deployment LiteLLM allowlist")
+	}
+	return allowed, nil
+}
+
+func toAPIModelAuthConfig(rec store.TeamModelAuthRecord, fallbackBaseURL string, allowedURLs []string) (TeamModelAuthConfig, error) {
 	policy, err := modelauth.ResolveWorkspacePolicy(rec.ModelAuthMode, rec.ByosAccountSharing)
 	if err != nil {
 		return TeamModelAuthConfig{}, err
@@ -283,6 +310,7 @@ func toAPIModelAuthConfig(rec store.TeamModelAuthRecord, fallbackBaseURL string)
 	if effectiveGateway == "" {
 		effectiveGateway = fallbackBaseURL
 	}
+	_, gatewayAllowed := modelauth.IsAllowedGatewayURL(effectiveGateway, allowedURLs)
 
 	return TeamModelAuthConfig{
 		TeamId:             parseOpenAPIUUID(rec.TeamID),
@@ -292,7 +320,7 @@ func toAPIModelAuthConfig(rec store.TeamModelAuthRecord, fallbackBaseURL string)
 		DefaultModel:       rec.DefaultModel,
 		RpmLimit:           rec.RPMLimit,
 		MonthlyBudgetCents: rec.MonthlyBudgetCents,
-		GatewayConfigured:  effectiveGateway != "",
+		GatewayConfigured:  effectiveGateway != "" && gatewayAllowed,
 		WorkspacePolicy: WorkspaceModelPolicy{
 			CredentialMountPolicy:         CredentialMountPolicy(policy.CredentialMountPolicy),
 			DirectLoginAllowed:            policy.DirectLoginAllowed,

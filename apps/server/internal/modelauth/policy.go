@@ -91,7 +91,57 @@ func ValidateGatewayURL(raw string) (string, error) {
 	if err := validateSafeHTTPURL(parsed, true); err != nil {
 		return "", fmt.Errorf("invalid gateway URL: %w", err)
 	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	parsed.Host = strings.ToLower(parsed.Host)
 	return strings.TrimRight(parsed.String(), "/"), nil
+}
+
+// BuildAllowedGatewayURLs validates and deduplicates deployment-approved LiteLLM gateway URLs.
+func BuildAllowedGatewayURLs(defaultURL string, extraAllowed []string) ([]string, error) {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, 1+len(extraAllowed))
+	add := func(raw string) error {
+		clean, err := ValidateGatewayURL(raw)
+		if err != nil {
+			return err
+		}
+		if clean == "" {
+			return nil
+		}
+		if _, exists := seen[clean]; exists {
+			return nil
+		}
+		seen[clean] = struct{}{}
+		out = append(out, clean)
+		return nil
+	}
+
+	if err := add(defaultURL); err != nil {
+		return nil, err
+	}
+	for _, entry := range extraAllowed {
+		if err := add(entry); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// IsAllowedGatewayURL returns the normalized target URL iff it matches an operator-approved gateway allowlist entry.
+func IsAllowedGatewayURL(target string, allowed []string) (string, bool) {
+	if len(allowed) == 0 {
+		return "", false
+	}
+	clean, err := ValidateGatewayURL(target)
+	if err != nil || clean == "" {
+		return "", false
+	}
+	for _, permitted := range allowed {
+		if clean == permitted {
+			return clean, true
+		}
+	}
+	return "", false
 }
 
 // ValidateSafeHTTPURL validates an HTTP/HTTPS URL against SSRF targets while optionally allowing query parameters.

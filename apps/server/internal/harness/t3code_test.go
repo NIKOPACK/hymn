@@ -12,13 +12,15 @@ import (
 type fakeGateway struct {
 	virtualKey string
 	err        error
+	calledURLs []string
 }
 
 func (f *fakeGateway) CheckHealth(_ context.Context, _ string) error {
 	return f.err
 }
 
-func (f *fakeGateway) IssueVirtualKey(_ context.Context, _ string, _ modelauth.VirtualKeyRequest) (modelauth.VirtualKeyGrant, error) {
+func (f *fakeGateway) IssueVirtualKey(_ context.Context, baseURL string, _ modelauth.VirtualKeyRequest) (modelauth.VirtualKeyGrant, error) {
+	f.calledURLs = append(f.calledURLs, baseURL)
 	if f.err != nil {
 		return modelauth.VirtualKeyGrant{}, f.err
 	}
@@ -120,6 +122,47 @@ func TestT3CodeAdapterBuildLaunchSpec(t *testing.T) {
 		})
 		if !errors.Is(err, modelauth.ErrGatewayUnavailable) {
 			t.Fatalf("BuildLaunchSpec() err = %v, want ErrGatewayUnavailable", err)
+		}
+	})
+
+	t.Run("litellm_gateway rejects non-allowlisted gatewayBaseUrl without calling gateway and accepts explicit allowlist", func(t *testing.T) {
+		t.Parallel()
+		gw := &fakeGateway{virtualKey: "sk-virt-allowlisted"}
+		adapter := harness.NewT3CodeAdapter(gw, "http://litellm:4000", "https://litellm-eu.internal:4000")
+
+		_, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:             "team-1",
+			MemberID:           "member-1",
+			WorkspaceID:        "ws-5",
+			BranchName:         "feat/task-5",
+			ModelAuthMode:      "litellm_gateway",
+			ByosAccountSharing: "strict_personal",
+			GatewayBaseURL:     "https://attacker.example.com",
+		})
+		if !errors.Is(err, modelauth.ErrGatewayUnavailable) {
+			t.Fatalf("BuildLaunchSpec(attacker) err = %v, want ErrGatewayUnavailable", err)
+		}
+		if len(gw.calledURLs) != 0 {
+			t.Fatalf("IssueVirtualKey called on disallowed gateway: %+v", gw.calledURLs)
+		}
+
+		spec, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:             "team-1",
+			MemberID:           "member-1",
+			WorkspaceID:        "ws-6",
+			BranchName:         "feat/task-6",
+			ModelAuthMode:      "litellm_gateway",
+			ByosAccountSharing: "strict_personal",
+			GatewayBaseURL:     "HTTPS://LiteLLM-EU.internal:4000/",
+		})
+		if err != nil {
+			t.Fatalf("BuildLaunchSpec(allowlisted) error = %v", err)
+		}
+		if spec.Env["ANTHROPIC_BASE_URL"] != "https://litellm-eu.internal:4000" {
+			t.Fatalf("ANTHROPIC_BASE_URL = %q, want normalized allowlisted URL", spec.Env["ANTHROPIC_BASE_URL"])
+		}
+		if len(gw.calledURLs) != 1 || gw.calledURLs[0] != "https://litellm-eu.internal:4000" {
+			t.Fatalf("calledURLs = %+v, want [https://litellm-eu.internal:4000]", gw.calledURLs)
 		}
 	})
 }

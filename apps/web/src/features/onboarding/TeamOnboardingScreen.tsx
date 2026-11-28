@@ -202,6 +202,9 @@ export function CreateTeamForm({ onCreated, onCancel }: CreateTeamFormProps) {
               placeholder="http://litellm:4000"
               className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
             />
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Leave blank to use deployment default; custom URLs must be allowlisted.
+            </p>
           </div>
           <div>
             <label

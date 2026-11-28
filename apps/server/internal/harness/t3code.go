@@ -45,13 +45,23 @@ type Adapter interface {
 type T3CodeAdapter struct {
 	gateway         modelauth.GatewayAdapter
 	fallbackLiteLLM string
+	allowedLiteLLMs []string
 }
 
-// NewT3CodeAdapter constructs a T3CodeAdapter using the provided LiteLLM gateway adapter.
-func NewT3CodeAdapter(gateway modelauth.GatewayAdapter, fallbackLiteLLMBaseURL string) *T3CodeAdapter {
+// NewT3CodeAdapter constructs a T3CodeAdapter using the provided LiteLLM gateway adapter and deployment allowlist.
+func NewT3CodeAdapter(gateway modelauth.GatewayAdapter, fallbackLiteLLMBaseURL string, allowedLiteLLMBaseURLs ...string) *T3CodeAdapter {
+	cleanFallback, err := modelauth.ValidateGatewayURL(fallbackLiteLLMBaseURL)
+	if err != nil {
+		cleanFallback = ""
+	}
+	allowed, buildErr := modelauth.BuildAllowedGatewayURLs(cleanFallback, allowedLiteLLMBaseURLs)
+	if buildErr != nil {
+		allowed = nil
+	}
 	return &T3CodeAdapter{
 		gateway:         gateway,
-		fallbackLiteLLM: strings.TrimSpace(fallbackLiteLLMBaseURL),
+		fallbackLiteLLM: cleanFallback,
+		allowedLiteLLMs: allowed,
 	}
 }
 
@@ -107,10 +117,14 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 		if gatewayURL == "" {
 			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway URL not configured", modelauth.ErrGatewayUnavailable)
 		}
+		cleanURL, ok := modelauth.IsAllowedGatewayURL(gatewayURL, a.allowedLiteLLMs)
+		if !ok {
+			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway URL is not permitted by deployment allowlist", modelauth.ErrGatewayUnavailable)
+		}
 		if a.gateway == nil {
 			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway adapter unavailable", modelauth.ErrGatewayUnavailable)
 		}
-		grant, grantErr := a.gateway.IssueVirtualKey(ctx, gatewayURL, modelauth.VirtualKeyRequest{
+		grant, grantErr := a.gateway.IssueVirtualKey(ctx, cleanURL, modelauth.VirtualKeyRequest{
 			TeamID:             req.TeamID,
 			MemberID:           req.MemberID,
 			DefaultModel:       req.DefaultModel,
@@ -121,8 +135,8 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 			return LaunchEnvSpec{}, grantErr
 		}
 
-		env["ANTHROPIC_BASE_URL"] = gatewayURL
-		env["OPENAI_BASE_URL"] = gatewayURL
+		env["ANTHROPIC_BASE_URL"] = cleanURL
+		env["OPENAI_BASE_URL"] = cleanURL
 		if req.DefaultModel != "" {
 			env["HYMN_DEFAULT_MODEL"] = req.DefaultModel
 		}

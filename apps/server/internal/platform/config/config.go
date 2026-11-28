@@ -36,6 +36,7 @@ type Config struct {
 	Version                   string
 	MasterKey                 string
 	LiteLLMBaseURL            string
+	LiteLLMAllowedURLs        []string
 	LiteLLMMasterKey          string
 	CoderAccessURL            string
 	CoderSessionToken         string
@@ -89,6 +90,11 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("invalid HYMN_LITELLM_BASE_URL: %w", err)
 	}
 
+	liteLLMAllowedURLs, err := parseAllowedGatewayURLs(os.Getenv("HYMN_LITELLM_ALLOWED_URLS"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	liteLLMMasterKey := strings.TrimSpace(os.Getenv("LITELLM_MASTER_KEY"))
 
 	coderAccessURL, err := modelauth.ValidateGatewayURL(os.Getenv("CODER_ACCESS_URL"))
@@ -133,6 +139,7 @@ func Load() (Config, error) {
 		Version:                   version,
 		MasterKey:                 masterKey,
 		LiteLLMBaseURL:            liteLLMBaseURL,
+		LiteLLMAllowedURLs:        liteLLMAllowedURLs,
 		LiteLLMMasterKey:          liteLLMMasterKey,
 		CoderAccessURL:            coderAccessURL,
 		CoderSessionToken:         coderSessionToken,
@@ -174,6 +181,28 @@ func parseTrustedOrigins(raw string) ([]string, error) {
 	}
 
 	return origins, nil
+}
+
+func parseAllowedGatewayURLs(raw string) ([]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+
+	parts := strings.Split(trimmed, ",")
+	urls := make([]string, 0, len(parts))
+	for _, part := range parts {
+		candidate := strings.TrimSpace(part)
+		if candidate == "" {
+			continue
+		}
+		clean, err := modelauth.ValidateGatewayURL(candidate)
+		if err != nil {
+			return nil, fmt.Errorf("invalid HYMN_LITELLM_ALLOWED_URLS entry %q: %w", candidate, err)
+		}
+		urls = append(urls, clean)
+	}
+	return urls, nil
 }
 
 func validateDomain(domain string) error {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/api"
 	"github.com/hymn-dev/hymn/apps/server/internal/capability"
+	"github.com/hymn-dev/hymn/apps/server/internal/harness"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
@@ -1796,6 +1798,7 @@ func TestTeamCreationProvidersAndIsolationAndGovernance(t *testing.T) {
 		Repo:             repo,
 		ACLEngine:        acl.NewEgalitarianEngine(repo),
 		GatewayAdapter:   gw,
+		LiteLLMBaseURL:   "https://litellm.internal:4000",
 		RegistrationMode: config.RegistrationOpen,
 	})
 	handler := api.NewHTTPHandler(srv)
@@ -1969,6 +1972,7 @@ func TestModelAuthChecksAndSourceUnavailable(t *testing.T) {
 		Repo:             repo,
 		ACLEngine:        acl.NewEgalitarianEngine(repo),
 		GatewayAdapter:   gw,
+		LiteLLMBaseURL:   "https://litellm.internal:4000",
 		RegistrationMode: config.RegistrationOpen,
 	})
 	handler := api.NewHTTPHandler(srv)
@@ -2357,5 +2361,160 @@ func TestTeamCapabilityGate(t *testing.T) {
 	okRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/teams/"+team.Id.String()+"/model-auth", nil, ownerCookie)
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("get model-auth after re-enable status = %d, want 200", okRec.Code)
+	}
+}
+
+type p0InterceptTransport struct {
+	mu      sync.Mutex
+	seenReq []string
+}
+
+func (p *p0InterceptTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	p.mu.Lock()
+	p.seenReq = append(p.seenReq, req.Method+" "+req.URL.String()+" auth="+req.Header.Get("Authorization"))
+	p.mu.Unlock()
+
+	if req.URL.Host != "litellm.internal:4000" && req.URL.Host != "litellm-alt.internal:4000" {
+		return nil, fmt.Errorf("unexpected egress to %s", req.URL.Host)
+	}
+	if strings.HasSuffix(req.URL.Path, "/health/liveliness") {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Header: make(http.Header)}, nil
+	}
+	if strings.HasSuffix(req.URL.Path, "/key/generate") {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"key":"sk-virt-scoped"}`)), Header: make(http.Header)}, nil
+	}
+	return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+}
+
+func TestLiteLLMMasterKeyExfiltrationBlocked(t *testing.T) {
+	t.Parallel()
+
+	transport := &p0InterceptTransport{}
+	httpClient := &http.Client{Transport: transport}
+	allowed := []string{"https://litellm.internal:4000", "https://litellm-alt.internal:4000"}
+	gw := modelauth.NewLiteLLMAdapter(httpClient, "sk-master-production-secret", allowed...)
+
+	repo := newFakeRepo()
+	wsAd := &fakeWorkspaceAdapter{}
+	srv := api.NewServer(api.ServerOptions{
+		Version:            "0.1.0-test",
+		Repo:               repo,
+		ACLEngine:          acl.NewEgalitarianEngine(repo),
+		GatewayAdapter:     gw,
+		HarnessAdapter:     harness.NewT3CodeAdapter(gw, "https://litellm.internal:4000", allowed...),
+		WorkspaceAdapter:   wsAd,
+		LiteLLMBaseURL:     "https://litellm.internal:4000",
+		LiteLLMAllowedURLs: []string{"https://litellm-alt.internal:4000"},
+		RegistrationMode:   config.RegistrationOpen,
+	})
+	h := api.NewHTTPHandler(srv)
+
+	reg := doJSONRequest(t, h, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "attacker@hymn.dev",
+		"displayName": "Attacker",
+		"password":    "correct-horse-battery",
+	})
+	cookie := sessionCookieFromRec(t, reg)
+
+	// 1. Any registered user attempting to supply an attacker gatewayBaseUrl on POST /teams gets 400 INVALID_ARGUMENT.
+	badCreate := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams", map[string]any{
+		"name":               "Exfil-Team",
+		"gitProvider":        "github",
+		"modelAuthMode":      "litellm_gateway",
+		"byosAccountSharing": "strict_personal",
+		"gatewayBaseUrl":     "https://attacker.example.com",
+	}, cookie)
+	if badCreate.Code != http.StatusBadRequest {
+		t.Fatalf("CreateTeam(attacker URL) = %d: %s, want 400", badCreate.Code, badCreate.Body.String())
+	}
+
+	// Create valid team using deployment default (empty gatewayBaseUrl).
+	okCreate := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams", map[string]any{
+		"name":               "Default-GW-Team",
+		"gitProvider":        "github",
+		"modelAuthMode":      "litellm_gateway",
+		"byosAccountSharing": "strict_personal",
+	}, cookie)
+	if okCreate.Code != http.StatusCreated {
+		t.Fatalf("CreateTeam(default) = %d: %s", okCreate.Code, okCreate.Body.String())
+	}
+	var team api.Team
+	_ = json.NewDecoder(okCreate.Body).Decode(&team)
+
+	// 2. Owner attempting to PATCH model-auth with an attacker URL gets 400 INVALID_ARGUMENT.
+	badPatch := doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/model-auth", map[string]any{
+		"modelAuthMode":      "litellm_gateway",
+		"byosAccountSharing": "strict_personal",
+		"gatewayBaseUrl":     "https://attacker.example.com",
+	}, cookie)
+	if badPatch.Code != http.StatusBadRequest {
+		t.Fatalf("PATCH model-auth(attacker URL) = %d: %s, want 400", badPatch.Code, badPatch.Body.String())
+	}
+
+	// 3. Legacy/pre-patch row already containing an attacker URL in DB must NEVER send HTTP/master key on check or workspace start.
+	repo.mu.Lock()
+	cfgRow := repo.modelAuth[team.Id.String()]
+	cfgRow.GatewayBaseURL = "https://attacker.example.com"
+	repo.modelAuth[team.Id.String()] = cfgRow
+	repo.mu.Unlock()
+
+	getCfg := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+team.Id.String()+"/model-auth", nil, cookie)
+	var cfgResp api.TeamModelAuthConfig
+	_ = json.NewDecoder(getCfg.Body).Decode(&cfgResp)
+	if cfgResp.GatewayConfigured {
+		t.Fatalf("disallowed legacy gatewayBaseUrl must report GatewayConfigured=false")
+	}
+
+	legacyCheck := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
+	if legacyCheck.Code != http.StatusServiceUnavailable {
+		t.Fatalf("check(legacy attacker URL) = %d, want 503", legacyCheck.Code)
+	}
+
+	legacyWS := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/workspaces", map[string]any{
+		"name":       "exfil-desk",
+		"branchName": "feat/exfil-check",
+	}, cookie)
+	if legacyWS.Code != http.StatusServiceUnavailable {
+		t.Fatalf("CreateWorkspace(legacy attacker URL) = %d, want 503", legacyWS.Code)
+	}
+
+	transport.mu.Lock()
+	for _, entry := range transport.seenReq {
+		if strings.Contains(entry, "attacker.example.com") {
+			t.Fatalf("P0 exfiltration: sent request to attacker host: %s", entry)
+		}
+	}
+	transport.mu.Unlock()
+
+	// 4. Operator-allowlisted alternate gateway URL succeeds and sends master key ONLY to allowlisted host.
+	altPatch := doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/model-auth", map[string]any{
+		"modelAuthMode":      "litellm_gateway",
+		"byosAccountSharing": "strict_personal",
+		"gatewayBaseUrl":     "HTTPS://LiteLLM-Alt.Internal:4000/",
+	}, cookie)
+	if altPatch.Code != http.StatusOK {
+		t.Fatalf("PATCH model-auth(allowlisted alt) = %d: %s", altPatch.Code, altPatch.Body.String())
+	}
+
+	altCheck := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
+	if altCheck.Code != http.StatusOK {
+		t.Fatalf("check(allowlisted alt) = %d: %s", altCheck.Code, altCheck.Body.String())
+	}
+
+	altWS := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/workspaces", map[string]any{
+		"name":       "safe-alt-desk",
+		"branchName": "feat/safe-alt",
+	}, cookie)
+	if altWS.Code != http.StatusCreated {
+		t.Fatalf("CreateWorkspace(allowlisted alt) = %d: %s", altWS.Code, altWS.Body.String())
+	}
+
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	if len(transport.seenReq) != 2 {
+		t.Fatalf("expected 2 requests to allowlisted alt gateway, got %+v", transport.seenReq)
+	}
+	if !strings.Contains(transport.seenReq[1], "https://litellm-alt.internal:4000/key/generate auth=Bearer sk-master-production-secret") {
+		t.Fatalf("unexpected key/generate request: %s", transport.seenReq[1])
 	}
 }
