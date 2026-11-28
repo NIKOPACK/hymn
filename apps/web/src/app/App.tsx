@@ -12,6 +12,7 @@ import {
   type Team,
 } from "../api/types.ts";
 import { AuthScreen } from "../features/auth/AuthScreen.tsx";
+import { BranchArenaView } from "../features/arena/BranchArenaView.tsx";
 import { MyDeskView } from "../features/desk/MyDeskView.tsx";
 import { HealthStatusCard } from "../features/health/HealthStatusCard.tsx";
 import {
@@ -184,6 +185,8 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["team-repos"] });
       void queryClient.invalidateQueries({ queryKey: ["team-tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["team-workspaces"] });
+      void queryClient.invalidateQueries({ queryKey: ["arena-topics"] });
+      void queryClient.invalidateQueries({ queryKey: ["arena-topic"] });
     },
     [queryClient, session.user.id],
   );
@@ -316,6 +319,17 @@ function AuthenticatedShell({
         },
       });
     }
+    if (arenaEnabled) {
+      base.push({
+        id: "open-arena-gallery",
+        label: "Open Branch Arena gallery",
+        hint: "F4.1",
+        onSelect: () => {
+          setActiveView("arena");
+          setArenaSubView("arena");
+        },
+      });
+    }
 
     base.push({
       id: "open-capabilities",
@@ -378,6 +392,7 @@ function AuthenticatedShell({
 
     return base;
   }, [
+    arenaEnabled,
     deskEnabled,
     handleSelectTeam,
     modelAuthEnabled,
@@ -601,22 +616,14 @@ function AuthenticatedShell({
                   }}
                 />
               ) : (
-                <div className="border border-zinc-800/80 bg-zinc-900/20 p-6 text-xs text-zinc-400">
-                  <p className="text-zinc-200">
-                    Multi-branch preview gallery & comparison lands in Slice 3.
-                  </p>
-                  {taskBoardEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setArenaSubView("tasks");
-                      }}
-                      className="mt-3 border border-zinc-700 px-3 py-1.5 text-zinc-200 hover:bg-zinc-900"
-                    >
-                      Open Task Board
-                    </button>
-                  )}
-                </div>
+                <BranchArenaView
+                  key={activeTeam.id}
+                  team={activeTeam}
+                  onOpenDeskForWorkspace={(workspaceId) => {
+                    setSelectedWorkspaceId(workspaceId);
+                    setActiveView("desk");
+                  }}
+                />
               )
             ) : (
               <div className="max-w-xl space-y-4">

@@ -23,6 +23,9 @@ func TestLoad(t *testing.T) {
 			env:  map[string]string{},
 			check: func(t *testing.T, cfg config.Config) {
 				t.Helper()
+				if cfg.Domain != "localhost" {
+					t.Fatalf("Domain = %q, want localhost", cfg.Domain)
+				}
 				if cfg.HTTPAddr != ":8080" {
 					t.Fatalf("HTTPAddr = %q, want :8080", cfg.HTTPAddr)
 				}
@@ -43,6 +46,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "open mode, valid urls, master key, and memory limit",
 			env: map[string]string{
+				"HYMN_DOMAIN":                        "Hymn.Example.com",
 				"HYMN_REGISTRATION_MODE":             "open",
 				"HYMN_MASTER_KEY":                    validKey,
 				"HYMN_LITELLM_BASE_URL":              "https://litellm.internal:4000/",
@@ -54,6 +58,9 @@ func TestLoad(t *testing.T) {
 			},
 			check: func(t *testing.T, cfg config.Config) {
 				t.Helper()
+				if cfg.Domain != "hymn.example.com" {
+					t.Fatalf("Domain = %q, want hymn.example.com", cfg.Domain)
+				}
 				if cfg.RegistrationMode != config.RegistrationOpen {
 					t.Fatalf("RegistrationMode = %q, want open", cfg.RegistrationMode)
 				}
@@ -77,6 +84,13 @@ func TestLoad(t *testing.T) {
 					t.Fatalf("TrustedOrigins = %v, want %v", cfg.TrustedOrigins, wantOrigins)
 				}
 			},
+		},
+		{
+			name: "invalid domain with scheme",
+			env: map[string]string{
+				"HYMN_DOMAIN": "https://hymn.example.com",
+			},
+			wantErr: true,
 		},
 		{
 			name: "invalid registration mode",
@@ -159,6 +173,7 @@ func TestLoad(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HYMN_DOMAIN", tc.env["HYMN_DOMAIN"])
 			t.Setenv("HYMN_HTTP_ADDR", tc.env["HYMN_HTTP_ADDR"])
 			t.Setenv("HYMN_DATABASE_URL", tc.env["HYMN_DATABASE_URL"])
 			t.Setenv("HYMN_REGISTRATION_MODE", tc.env["HYMN_REGISTRATION_MODE"])

@@ -1340,6 +1340,568 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics:
+    get:
+      operationId: listArenaTopics
+      summary: List Branch Arena exploration topics for a team
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: List of exploration topics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaTopicListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createArenaTopic
+      summary: Create a same-baseline multi-branch exploration topic
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArenaTopicRequest"
+      responses:
+        "201":
+          description: Created exploration topic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaTopicSummary"
+        "400":
+          description: Invalid topic request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}:
+    get:
+      operationId: getArenaTopic
+      summary: Get exploration topic detail with candidates, artifacts, pins, and votes
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Exploration topic detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaTopicDetail"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/candidates:
+    post:
+      operationId: joinArenaTopic
+      summary: Join an exploration topic by creating a candidate branch from the shared baseline
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinArenaTopicRequest"
+      responses:
+        "201":
+          description: Created candidate branch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaCandidate"
+        "400":
+          description: Invalid branch or label
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Topic closed or branch already exists in topic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Upstream git or workspace source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts:
+    post:
+      operationId: reportPreviewArtifact
+      summary: Report a Web or API PreviewArtifact for an exploration candidate
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: candidateId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportPreviewArtifactRequest"
+      responses:
+        "201":
+          description: Recorded preview artifact
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewArtifact"
+        "400":
+          description: Invalid preview URL or JSON payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Candidate is eliminated or topic is closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/preview/{slug}:
+    get:
+      operationId: resolveArenaPreviewRoute
+      summary: Resolve a candidate preview route slug to its target preview status and URL
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Preview route resolution
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewRouteResolution"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Preview route not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/candidates/{candidateId}/pins:
+    post:
+      operationId: createArenaPinComment
+      summary: Add a coordinate or contract path pin comment on a candidate preview
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: candidateId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArenaPinCommentRequest"
+      responses:
+        "201":
+          description: Created pin comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaPinComment"
+        "400":
+          description: Invalid pin comment coordinates or body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/pins/{pinId}:
+    patch:
+      operationId: updateArenaPinComment
+      summary: Update pin comment body or resolution state
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: pinId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateArenaPinCommentRequest"
+      responses:
+        "200":
+          description: Updated pin comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaPinComment"
+        "400":
+          description: Invalid pin update
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Pin comment not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote:
+    put:
+      operationId: toggleArenaVote
+      summary: Toggle caller vote on an exploration candidate
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: candidateId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToggleArenaVoteRequest"
+      responses:
+        "200":
+          description: Updated vote count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaVoteResponse"
+        "400":
+          description: Invalid vote request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Candidate is eliminated or topic is closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/adopt:
+    post:
+      operationId: adoptArenaCandidate
+      summary: Adopt a candidate branch, merge it to baseBranch, and clean up sibling previews
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdoptArenaCandidateRequest"
+      responses:
+        "200":
+          description: Adopted candidate with merge metadata and per-sibling cleanup report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdoptArenaCandidateResponse"
+        "400":
+          description: Invalid adopt request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic or candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Topic already adopted or upstream git merge conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Git upstream or control-plane source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -2232,6 +2794,483 @@ components:
           items:
             type: string
             format: uuid
+    ArenaTopicStatus:
+      type: string
+      enum:
+        - open
+        - adopted
+        - archived
+    ArenaCandidateStatus:
+      type: string
+      enum:
+        - exploring
+        - ready
+        - adopted
+        - eliminated
+    ArenaCleanupStatus:
+      type: string
+      enum:
+        - none
+        - cleaned
+        - cleanup_failed
+    PreviewArtifactType:
+      type: string
+      enum:
+        - web
+        - api
+    PreviewArtifactStatus:
+      type: string
+      enum:
+        - building
+        - ready
+        - failed
+        - destroyed
+    ArenaTopicSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - title
+        - description
+        - baseBranch
+        - baseCommitSha
+        - status
+        - candidateCount
+        - voteCount
+        - createdByMemberId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        baseBranch:
+          type: string
+        baseCommitSha:
+          type: string
+        status:
+          $ref: "#/components/schemas/ArenaTopicStatus"
+        adoptedCandidateId:
+          type: string
+          format: uuid
+        candidateCount:
+          type: integer
+          format: int32
+        voteCount:
+          type: integer
+          format: int32
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ArenaTopicListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaTopicSummary"
+    CreateArenaTopicRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        repoId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        baseBranch:
+          type: string
+    PreviewArtifact:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - candidateId
+        - artifactType
+        - status
+        - previewUrl
+        - screenshotUrl
+        - openapiDiffJson
+        - perfMetricsJson
+        - sampleResponseJson
+        - createdByMemberId
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        artifactType:
+          $ref: "#/components/schemas/PreviewArtifactType"
+        status:
+          $ref: "#/components/schemas/PreviewArtifactStatus"
+        previewUrl:
+          type: string
+        screenshotUrl:
+          type: string
+        openapiDiffJson:
+          type: string
+        perfMetricsJson:
+          type: string
+        sampleResponseJson:
+          type: string
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    ReportPreviewArtifactRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - artifactType
+        - status
+      properties:
+        artifactType:
+          $ref: "#/components/schemas/PreviewArtifactType"
+        status:
+          $ref: "#/components/schemas/PreviewArtifactStatus"
+        previewUrl:
+          type: string
+        screenshotUrl:
+          type: string
+        openapiDiffJson:
+          type: string
+        perfMetricsJson:
+          type: string
+        sampleResponseJson:
+          type: string
+        previewContainerId:
+          type: string
+    PreviewRouteResolution:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - topicId
+        - branchName
+        - slug
+        - canonicalHost
+        - previewUrl
+        - status
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        slug:
+          type: string
+        canonicalHost:
+          type: string
+        previewUrl:
+          type: string
+        status:
+          $ref: "#/components/schemas/PreviewArtifactStatus"
+    ArenaPinComment:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - topicId
+        - candidateId
+        - authorMemberId
+        - authorDisplayName
+        - xPct
+        - yPct
+        - anchorPath
+        - body
+        - resolved
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        authorMemberId:
+          type: string
+          format: uuid
+        authorDisplayName:
+          type: string
+        artifactId:
+          type: string
+          format: uuid
+        xPct:
+          type: number
+          format: double
+        yPct:
+          type: number
+          format: double
+        anchorPath:
+          type: string
+        body:
+          type: string
+        resolved:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateArenaPinCommentRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - body
+      properties:
+        artifactId:
+          type: string
+          format: uuid
+        xPct:
+          type: number
+          format: double
+        yPct:
+          type: number
+          format: double
+        anchorPath:
+          type: string
+        body:
+          type: string
+    UpdateArenaPinCommentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+        resolved:
+          type: boolean
+    ArenaCandidate:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - topicId
+        - memberId
+        - memberDisplayName
+        - branchName
+        - label
+        - previewContainerId
+        - previewRouteSlug
+        - canonicalPreviewHost
+        - status
+        - cleanupStatus
+        - cleanupError
+        - voteCount
+        - callerVoted
+        - artifacts
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberDisplayName:
+          type: string
+        branchName:
+          type: string
+        label:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
+        previewContainerId:
+          type: string
+        previewRouteSlug:
+          type: string
+        canonicalPreviewHost:
+          type: string
+        status:
+          $ref: "#/components/schemas/ArenaCandidateStatus"
+        cleanupStatus:
+          $ref: "#/components/schemas/ArenaCleanupStatus"
+        cleanupError:
+          type: string
+        voteCount:
+          type: integer
+          format: int32
+        callerVoted:
+          type: boolean
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PreviewArtifact"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    JoinArenaTopicRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - label
+      properties:
+        label:
+          type: string
+        branchName:
+          type: string
+        launchDesk:
+          type: boolean
+    ArenaTopicDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - topic
+        - candidates
+        - pins
+      properties:
+        topic:
+          $ref: "#/components/schemas/ArenaTopicSummary"
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaCandidate"
+        pins:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaPinComment"
+    ToggleArenaVoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - voted
+      properties:
+        voted:
+          type: boolean
+    ArenaVoteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - voteCount
+        - callerVoted
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        voteCount:
+          type: integer
+          format: int32
+        callerVoted:
+          type: boolean
+    AdoptArenaCandidateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        commitTitle:
+          type: string
+        cleanupWorkspaces:
+          type: boolean
+    ArenaCleanupResult:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - branchName
+        - cleanupStatus
+        - cleanupError
+        - workspaceSlept
+        - previewDestroyed
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        cleanupStatus:
+          $ref: "#/components/schemas/ArenaCleanupStatus"
+        cleanupError:
+          type: string
+        workspaceSlept:
+          type: boolean
+        previewDestroyed:
+          type: boolean
+    AdoptArenaCandidateResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - detail
+        - mergeCommitSha
+        - prUrl
+        - cleanupResults
+      properties:
+        detail:
+          $ref: "#/components/schemas/ArenaTopicDetail"
+        mergeCommitSha:
+          type: string
+        prUrl:
+          type: string
+        cleanupResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaCleanupResult"
     Error:
       type: object
       additionalProperties: false

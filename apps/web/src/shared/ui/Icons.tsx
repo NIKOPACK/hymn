@@ -247,3 +247,51 @@ export function ExternalLinkIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PinIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M10 17s4.5-4.1 4.5-7.75a4.5 4.5 0 1 0-9 0C5.5 12.9 10 17 10 17Z" />
+      <circle cx="10" cy="9.25" r="1.5" />
+    </svg>
+  );
+}
+
+export function ThumbsUpIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M7.25 9.25v7H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h3.25Z" />
+      <path d="M7.25 9.25 10 3.75a1.5 1.5 0 0 1 1.5 1.5v2.5h3.6a1.5 1.5 0 0 1 1.47 1.79l-.85 4.5a1.5 1.5 0 0 1-1.47 1.21H7.25" />
+    </svg>
+  );
+}
+
+export function ColumnsIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="3" y="4" width="14" height="12" rx="1.5" />
+      <path d="M10 4v12" />
+    </svg>
+  );
+}
+
+export function CodeIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="m7 7-3 3 3 3" />
+      <path d="m13 7 3 3-3 3" />
+      <path d="m11 5.5-2 9" />
+    </svg>
+  );
+}
+
+export function GlobeIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <circle cx="10" cy="10" r="6.75" />
+      <path d="M3.5 10h13" />
+      <path d="M10 3.25a10 10 0 0 1 0 13.5" />
+      <path d="M10 3.25a10 10 0 0 0 0 13.5" />
+    </svg>
+  );
+}

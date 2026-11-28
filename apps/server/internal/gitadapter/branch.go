@@ -27,6 +27,18 @@ func BuildTaskBranchName(kind string, seqNumber int32, title string) string {
 	return fmt.Sprintf("%s/task-%d-%s", prefix, seqNumber, slug)
 }
 
+// BuildArenaBranchName builds a deterministic Branch Arena exploration branch name.
+func BuildArenaBranchName(topicID, label string) string {
+	shortTopic := strings.ReplaceAll(strings.TrimSpace(topicID), "-", "")
+	if len(shortTopic) > 8 {
+		shortTopic = shortTopic[:8]
+	}
+	if shortTopic == "" {
+		shortTopic = "topic"
+	}
+	return fmt.Sprintf("arena/%s-%s", shortTopic, slugify(label))
+}
+
 func slugify(raw string) string {
 	var b strings.Builder
 	prevDash := false

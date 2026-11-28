@@ -36,6 +36,72 @@ func (e AclMode) Valid() bool {
 	}
 }
 
+// Defines values for ArenaCandidateStatus.
+const (
+	ArenaCandidateStatusAdopted    ArenaCandidateStatus = "adopted"
+	ArenaCandidateStatusEliminated ArenaCandidateStatus = "eliminated"
+	ArenaCandidateStatusExploring  ArenaCandidateStatus = "exploring"
+	ArenaCandidateStatusReady      ArenaCandidateStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the ArenaCandidateStatus enum.
+func (e ArenaCandidateStatus) Valid() bool {
+	switch e {
+	case ArenaCandidateStatusAdopted:
+		return true
+	case ArenaCandidateStatusEliminated:
+		return true
+	case ArenaCandidateStatusExploring:
+		return true
+	case ArenaCandidateStatusReady:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ArenaCleanupStatus.
+const (
+	ArenaCleanupStatusCleaned       ArenaCleanupStatus = "cleaned"
+	ArenaCleanupStatusCleanupFailed ArenaCleanupStatus = "cleanup_failed"
+	ArenaCleanupStatusNone          ArenaCleanupStatus = "none"
+)
+
+// Valid indicates whether the value is a known member of the ArenaCleanupStatus enum.
+func (e ArenaCleanupStatus) Valid() bool {
+	switch e {
+	case ArenaCleanupStatusCleaned:
+		return true
+	case ArenaCleanupStatusCleanupFailed:
+		return true
+	case ArenaCleanupStatusNone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ArenaTopicStatus.
+const (
+	ArenaTopicStatusAdopted  ArenaTopicStatus = "adopted"
+	ArenaTopicStatusArchived ArenaTopicStatus = "archived"
+	ArenaTopicStatusOpen     ArenaTopicStatus = "open"
+)
+
+// Valid indicates whether the value is a known member of the ArenaTopicStatus enum.
+func (e ArenaTopicStatus) Valid() bool {
+	switch e {
+	case ArenaTopicStatusAdopted:
+		return true
+	case ArenaTopicStatusArchived:
+		return true
+	case ArenaTopicStatusOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ByosAccountSharing.
 const (
 	StrictPersonal ByosAccountSharing = "strict_personal"
@@ -354,18 +420,60 @@ func (e ModelGatewayCheckStatus) Valid() bool {
 	}
 }
 
+// Defines values for PreviewArtifactStatus.
+const (
+	PreviewArtifactStatusBuilding  PreviewArtifactStatus = "building"
+	PreviewArtifactStatusDestroyed PreviewArtifactStatus = "destroyed"
+	PreviewArtifactStatusFailed    PreviewArtifactStatus = "failed"
+	PreviewArtifactStatusReady     PreviewArtifactStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the PreviewArtifactStatus enum.
+func (e PreviewArtifactStatus) Valid() bool {
+	switch e {
+	case PreviewArtifactStatusBuilding:
+		return true
+	case PreviewArtifactStatusDestroyed:
+		return true
+	case PreviewArtifactStatusFailed:
+		return true
+	case PreviewArtifactStatusReady:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PreviewArtifactType.
+const (
+	Api PreviewArtifactType = "api"
+	Web PreviewArtifactType = "web"
+)
+
+// Valid indicates whether the value is a known member of the PreviewArtifactType enum.
+func (e PreviewArtifactType) Valid() bool {
+	switch e {
+	case Api:
+		return true
+	case Web:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RegistrationMode.
 const (
-	InviteOnly RegistrationMode = "invite_only"
-	Open       RegistrationMode = "open"
+	RegistrationModeInviteOnly RegistrationMode = "invite_only"
+	RegistrationModeOpen       RegistrationMode = "open"
 )
 
 // Valid indicates whether the value is a known member of the RegistrationMode enum.
 func (e RegistrationMode) Valid() bool {
 	switch e {
-	case InviteOnly:
+	case RegistrationModeInviteOnly:
 		return true
-	case Open:
+	case RegistrationModeOpen:
 		return true
 	default:
 		return false
@@ -395,22 +503,22 @@ func (e TaskKind) Valid() bool {
 
 // Defines values for TaskPrStatus.
 const (
-	None     TaskPrStatus = "none"
-	PrClosed TaskPrStatus = "pr_closed"
-	PrMerged TaskPrStatus = "pr_merged"
-	PrOpen   TaskPrStatus = "pr_open"
+	TaskPrStatusNone     TaskPrStatus = "none"
+	TaskPrStatusPrClosed TaskPrStatus = "pr_closed"
+	TaskPrStatusPrMerged TaskPrStatus = "pr_merged"
+	TaskPrStatusPrOpen   TaskPrStatus = "pr_open"
 )
 
 // Valid indicates whether the value is a known member of the TaskPrStatus enum.
 func (e TaskPrStatus) Valid() bool {
 	switch e {
-	case None:
+	case TaskPrStatusNone:
 		return true
-	case PrClosed:
+	case TaskPrStatusPrClosed:
 		return true
-	case PrMerged:
+	case TaskPrStatusPrMerged:
 		return true
-	case PrOpen:
+	case TaskPrStatusPrOpen:
 		return true
 	default:
 		return false
@@ -513,6 +621,119 @@ func (e WorkspaceStatus) Valid() bool {
 // AclMode defines model for AclMode.
 type AclMode string
 
+// AdoptArenaCandidateRequest defines model for AdoptArenaCandidateRequest.
+type AdoptArenaCandidateRequest struct {
+	CandidateId       openapi_types.UUID `json:"candidateId"`
+	CleanupWorkspaces *bool              `json:"cleanupWorkspaces,omitempty"`
+	CommitTitle       *string            `json:"commitTitle,omitempty"`
+}
+
+// AdoptArenaCandidateResponse defines model for AdoptArenaCandidateResponse.
+type AdoptArenaCandidateResponse struct {
+	CleanupResults []ArenaCleanupResult `json:"cleanupResults"`
+	Detail         ArenaTopicDetail     `json:"detail"`
+	MergeCommitSha string               `json:"mergeCommitSha"`
+	PrUrl          string               `json:"prUrl"`
+}
+
+// ArenaCandidate defines model for ArenaCandidate.
+type ArenaCandidate struct {
+	Artifacts            []PreviewArtifact    `json:"artifacts"`
+	BranchName           string               `json:"branchName"`
+	CallerVoted          bool                 `json:"callerVoted"`
+	CanonicalPreviewHost string               `json:"canonicalPreviewHost"`
+	CleanupError         string               `json:"cleanupError"`
+	CleanupStatus        ArenaCleanupStatus   `json:"cleanupStatus"`
+	CreatedAt            time.Time            `json:"createdAt"`
+	Id                   openapi_types.UUID   `json:"id"`
+	Label                string               `json:"label"`
+	MemberDisplayName    string               `json:"memberDisplayName"`
+	MemberId             openapi_types.UUID   `json:"memberId"`
+	PreviewContainerId   string               `json:"previewContainerId"`
+	PreviewRouteSlug     string               `json:"previewRouteSlug"`
+	Status               ArenaCandidateStatus `json:"status"`
+	TeamId               openapi_types.UUID   `json:"teamId"`
+	TopicId              openapi_types.UUID   `json:"topicId"`
+	UpdatedAt            time.Time            `json:"updatedAt"`
+	VoteCount            int32                `json:"voteCount"`
+	WorkspaceId          *openapi_types.UUID  `json:"workspaceId,omitempty"`
+}
+
+// ArenaCandidateStatus defines model for ArenaCandidateStatus.
+type ArenaCandidateStatus string
+
+// ArenaCleanupResult defines model for ArenaCleanupResult.
+type ArenaCleanupResult struct {
+	BranchName       string             `json:"branchName"`
+	CandidateId      openapi_types.UUID `json:"candidateId"`
+	CleanupError     string             `json:"cleanupError"`
+	CleanupStatus    ArenaCleanupStatus `json:"cleanupStatus"`
+	PreviewDestroyed bool               `json:"previewDestroyed"`
+	WorkspaceSlept   bool               `json:"workspaceSlept"`
+}
+
+// ArenaCleanupStatus defines model for ArenaCleanupStatus.
+type ArenaCleanupStatus string
+
+// ArenaPinComment defines model for ArenaPinComment.
+type ArenaPinComment struct {
+	AnchorPath        string              `json:"anchorPath"`
+	ArtifactId        *openapi_types.UUID `json:"artifactId,omitempty"`
+	AuthorDisplayName string              `json:"authorDisplayName"`
+	AuthorMemberId    openapi_types.UUID  `json:"authorMemberId"`
+	Body              string              `json:"body"`
+	CandidateId       openapi_types.UUID  `json:"candidateId"`
+	CreatedAt         time.Time           `json:"createdAt"`
+	Id                openapi_types.UUID  `json:"id"`
+	Resolved          bool                `json:"resolved"`
+	TeamId            openapi_types.UUID  `json:"teamId"`
+	TopicId           openapi_types.UUID  `json:"topicId"`
+	UpdatedAt         time.Time           `json:"updatedAt"`
+	XPct              float64             `json:"xPct"`
+	YPct              float64             `json:"yPct"`
+}
+
+// ArenaTopicDetail defines model for ArenaTopicDetail.
+type ArenaTopicDetail struct {
+	Candidates []ArenaCandidate  `json:"candidates"`
+	Pins       []ArenaPinComment `json:"pins"`
+	Topic      ArenaTopicSummary `json:"topic"`
+}
+
+// ArenaTopicListResponse defines model for ArenaTopicListResponse.
+type ArenaTopicListResponse struct {
+	Items []ArenaTopicSummary `json:"items"`
+}
+
+// ArenaTopicStatus defines model for ArenaTopicStatus.
+type ArenaTopicStatus string
+
+// ArenaTopicSummary defines model for ArenaTopicSummary.
+type ArenaTopicSummary struct {
+	AdoptedCandidateId *openapi_types.UUID `json:"adoptedCandidateId,omitempty"`
+	BaseBranch         string              `json:"baseBranch"`
+	BaseCommitSha      string              `json:"baseCommitSha"`
+	CandidateCount     int32               `json:"candidateCount"`
+	CreatedAt          time.Time           `json:"createdAt"`
+	CreatedByMemberId  openapi_types.UUID  `json:"createdByMemberId"`
+	Description        string              `json:"description"`
+	Id                 openapi_types.UUID  `json:"id"`
+	RepoId             *openapi_types.UUID `json:"repoId,omitempty"`
+	Status             ArenaTopicStatus    `json:"status"`
+	TaskId             *openapi_types.UUID `json:"taskId,omitempty"`
+	TeamId             openapi_types.UUID  `json:"teamId"`
+	Title              string              `json:"title"`
+	UpdatedAt          time.Time           `json:"updatedAt"`
+	VoteCount          int32               `json:"voteCount"`
+}
+
+// ArenaVoteResponse defines model for ArenaVoteResponse.
+type ArenaVoteResponse struct {
+	CallerVoted bool               `json:"callerVoted"`
+	CandidateId openapi_types.UUID `json:"candidateId"`
+	VoteCount   int32              `json:"voteCount"`
+}
+
 // AuthConfig defines model for AuthConfig.
 type AuthConfig struct {
 	BootstrapRequired bool             `json:"bootstrapRequired"`
@@ -556,6 +777,24 @@ type ConnectGitRepoRequest struct {
 	Owner         string  `json:"owner"`
 	RemoteUrl     string  `json:"remoteUrl"`
 	RepoName      string  `json:"repoName"`
+}
+
+// CreateArenaPinCommentRequest defines model for CreateArenaPinCommentRequest.
+type CreateArenaPinCommentRequest struct {
+	AnchorPath *string             `json:"anchorPath,omitempty"`
+	ArtifactId *openapi_types.UUID `json:"artifactId,omitempty"`
+	Body       string              `json:"body"`
+	XPct       *float64            `json:"xPct,omitempty"`
+	YPct       *float64            `json:"yPct,omitempty"`
+}
+
+// CreateArenaTopicRequest defines model for CreateArenaTopicRequest.
+type CreateArenaTopicRequest struct {
+	BaseBranch  *string             `json:"baseBranch,omitempty"`
+	Description *string             `json:"description,omitempty"`
+	RepoId      *openapi_types.UUID `json:"repoId,omitempty"`
+	TaskId      *openapi_types.UUID `json:"taskId,omitempty"`
+	Title       string              `json:"title"`
 }
 
 // CreateTaskRequest defines model for CreateTaskRequest.
@@ -647,6 +886,13 @@ type HealthDb string
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
 
+// JoinArenaTopicRequest defines model for JoinArenaTopicRequest.
+type JoinArenaTopicRequest struct {
+	BranchName *string `json:"branchName,omitempty"`
+	Label      string  `json:"label"`
+	LaunchDesk *bool   `json:"launchDesk,omitempty"`
+}
+
 // JoinTeamRequest defines model for JoinTeamRequest.
 type JoinTeamRequest struct {
 	Code string `json:"code"`
@@ -713,6 +959,39 @@ type PersonalWorkspaceListResponse struct {
 	Items []PersonalWorkspace `json:"items"`
 }
 
+// PreviewArtifact defines model for PreviewArtifact.
+type PreviewArtifact struct {
+	ArtifactType       PreviewArtifactType   `json:"artifactType"`
+	CandidateId        openapi_types.UUID    `json:"candidateId"`
+	CreatedAt          time.Time             `json:"createdAt"`
+	CreatedByMemberId  openapi_types.UUID    `json:"createdByMemberId"`
+	Id                 openapi_types.UUID    `json:"id"`
+	OpenapiDiffJson    string                `json:"openapiDiffJson"`
+	PerfMetricsJson    string                `json:"perfMetricsJson"`
+	PreviewUrl         string                `json:"previewUrl"`
+	SampleResponseJson string                `json:"sampleResponseJson"`
+	ScreenshotUrl      string                `json:"screenshotUrl"`
+	Status             PreviewArtifactStatus `json:"status"`
+	TeamId             openapi_types.UUID    `json:"teamId"`
+}
+
+// PreviewArtifactStatus defines model for PreviewArtifactStatus.
+type PreviewArtifactStatus string
+
+// PreviewArtifactType defines model for PreviewArtifactType.
+type PreviewArtifactType string
+
+// PreviewRouteResolution defines model for PreviewRouteResolution.
+type PreviewRouteResolution struct {
+	BranchName    string                `json:"branchName"`
+	CandidateId   openapi_types.UUID    `json:"candidateId"`
+	CanonicalHost string                `json:"canonicalHost"`
+	PreviewUrl    string                `json:"previewUrl"`
+	Slug          string                `json:"slug"`
+	Status        PreviewArtifactStatus `json:"status"`
+	TopicId       openapi_types.UUID    `json:"topicId"`
+}
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	DisplayName string  `json:"displayName"`
@@ -723,6 +1002,18 @@ type RegisterRequest struct {
 
 // RegistrationMode defines model for RegistrationMode.
 type RegistrationMode string
+
+// ReportPreviewArtifactRequest defines model for ReportPreviewArtifactRequest.
+type ReportPreviewArtifactRequest struct {
+	ArtifactType       PreviewArtifactType   `json:"artifactType"`
+	OpenapiDiffJson    *string               `json:"openapiDiffJson,omitempty"`
+	PerfMetricsJson    *string               `json:"perfMetricsJson,omitempty"`
+	PreviewContainerId *string               `json:"previewContainerId,omitempty"`
+	PreviewUrl         *string               `json:"previewUrl,omitempty"`
+	SampleResponseJson *string               `json:"sampleResponseJson,omitempty"`
+	ScreenshotUrl      *string               `json:"screenshotUrl,omitempty"`
+	Status             PreviewArtifactStatus `json:"status"`
+}
 
 // SetTeamCapabilityRequest defines model for SetTeamCapabilityRequest.
 type SetTeamCapabilityRequest struct {
@@ -844,6 +1135,17 @@ type TeamModelAuthConfig struct {
 	WorkspacePolicy    WorkspaceModelPolicy `json:"workspacePolicy"`
 }
 
+// ToggleArenaVoteRequest defines model for ToggleArenaVoteRequest.
+type ToggleArenaVoteRequest struct {
+	Voted bool `json:"voted"`
+}
+
+// UpdateArenaPinCommentRequest defines model for UpdateArenaPinCommentRequest.
+type UpdateArenaPinCommentRequest struct {
+	Body     *string `json:"body,omitempty"`
+	Resolved *bool   `json:"resolved,omitempty"`
+}
+
 // UpdateTaskRequest defines model for UpdateTaskRequest.
 type UpdateTaskRequest struct {
 	AssigneeMemberId *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
@@ -913,6 +1215,27 @@ type CreateTeamJSONRequestBody = CreateTeamRequest
 // JoinTeamByInviteJSONRequestBody defines body for JoinTeamByInvite for application/json ContentType.
 type JoinTeamByInviteJSONRequestBody = JoinTeamRequest
 
+// ReportPreviewArtifactJSONRequestBody defines body for ReportPreviewArtifact for application/json ContentType.
+type ReportPreviewArtifactJSONRequestBody = ReportPreviewArtifactRequest
+
+// CreateArenaPinCommentJSONRequestBody defines body for CreateArenaPinComment for application/json ContentType.
+type CreateArenaPinCommentJSONRequestBody = CreateArenaPinCommentRequest
+
+// ToggleArenaVoteJSONRequestBody defines body for ToggleArenaVote for application/json ContentType.
+type ToggleArenaVoteJSONRequestBody = ToggleArenaVoteRequest
+
+// UpdateArenaPinCommentJSONRequestBody defines body for UpdateArenaPinComment for application/json ContentType.
+type UpdateArenaPinCommentJSONRequestBody = UpdateArenaPinCommentRequest
+
+// CreateArenaTopicJSONRequestBody defines body for CreateArenaTopic for application/json ContentType.
+type CreateArenaTopicJSONRequestBody = CreateArenaTopicRequest
+
+// AdoptArenaCandidateJSONRequestBody defines body for AdoptArenaCandidate for application/json ContentType.
+type AdoptArenaCandidateJSONRequestBody = AdoptArenaCandidateRequest
+
+// JoinArenaTopicJSONRequestBody defines body for JoinArenaTopic for application/json ContentType.
+type JoinArenaTopicJSONRequestBody = JoinArenaTopicRequest
+
 // SetTeamCapabilityJSONRequestBody defines body for SetTeamCapability for application/json ContentType.
 type SetTeamCapabilityJSONRequestBody = SetTeamCapabilityRequest
 
@@ -975,6 +1298,36 @@ type ServerInterface interface {
 	// GetTeam Get details for a team space
 	// (GET /api/v1/teams/{teamId})
 	GetTeam(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// ReportPreviewArtifact Report a Web or API PreviewArtifact for an exploration candidate
+	// (POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts)
+	ReportPreviewArtifact(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID)
+	// CreateArenaPinComment Add a coordinate or contract path pin comment on a candidate preview
+	// (POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/pins)
+	CreateArenaPinComment(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID)
+	// ToggleArenaVote Toggle caller vote on an exploration candidate
+	// (PUT /api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote)
+	ToggleArenaVote(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID)
+	// UpdateArenaPinComment Update pin comment body or resolution state
+	// (PATCH /api/v1/teams/{teamId}/arena/pins/{pinId})
+	UpdateArenaPinComment(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, pinId openapi_types.UUID)
+	// ResolveArenaPreviewRoute Resolve a candidate preview route slug to its target preview status and URL
+	// (GET /api/v1/teams/{teamId}/arena/preview/{slug})
+	ResolveArenaPreviewRoute(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, slug string)
+	// ListArenaTopics List Branch Arena exploration topics for a team
+	// (GET /api/v1/teams/{teamId}/arena/topics)
+	ListArenaTopics(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreateArenaTopic Create a same-baseline multi-branch exploration topic
+	// (POST /api/v1/teams/{teamId}/arena/topics)
+	CreateArenaTopic(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// GetArenaTopic Get exploration topic detail with candidates, artifacts, pins, and votes
+	// (GET /api/v1/teams/{teamId}/arena/topics/{topicId})
+	GetArenaTopic(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, topicId openapi_types.UUID)
+	// AdoptArenaCandidate Adopt a candidate branch, merge it to baseBranch, and clean up sibling previews
+	// (POST /api/v1/teams/{teamId}/arena/topics/{topicId}/adopt)
+	AdoptArenaCandidate(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, topicId openapi_types.UUID)
+	// JoinArenaTopic Join an exploration topic by creating a candidate branch from the shared baseline
+	// (POST /api/v1/teams/{teamId}/arena/topics/{topicId}/candidates)
+	JoinArenaTopic(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, topicId openapi_types.UUID)
 	// SetTeamCapability Enable or disable a v0.1 capability block for a team space
 	// (PATCH /api/v1/teams/{teamId}/capabilities/{capabilityKey})
 	SetTeamCapability(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, capabilityKey CapabilityKey)
@@ -1209,6 +1562,338 @@ func (siw *ServerInterfaceWrapper) GetTeam(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTeam(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReportPreviewArtifact operation middleware
+func (siw *ServerInterfaceWrapper) ReportPreviewArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "candidateId" -------------
+	var candidateId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "candidateId", r.PathValue("candidateId"), &candidateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "candidateId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReportPreviewArtifact(w, r, teamId, candidateId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateArenaPinComment operation middleware
+func (siw *ServerInterfaceWrapper) CreateArenaPinComment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "candidateId" -------------
+	var candidateId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "candidateId", r.PathValue("candidateId"), &candidateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "candidateId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateArenaPinComment(w, r, teamId, candidateId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ToggleArenaVote operation middleware
+func (siw *ServerInterfaceWrapper) ToggleArenaVote(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "candidateId" -------------
+	var candidateId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "candidateId", r.PathValue("candidateId"), &candidateId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "candidateId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ToggleArenaVote(w, r, teamId, candidateId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateArenaPinComment operation middleware
+func (siw *ServerInterfaceWrapper) UpdateArenaPinComment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "pinId" -------------
+	var pinId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "pinId", r.PathValue("pinId"), &pinId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pinId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateArenaPinComment(w, r, teamId, pinId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResolveArenaPreviewRoute operation middleware
+func (siw *ServerInterfaceWrapper) ResolveArenaPreviewRoute(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "slug" -------------
+	var slug string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "slug", r.PathValue("slug"), &slug, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResolveArenaPreviewRoute(w, r, teamId, slug)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArenaTopics operation middleware
+func (siw *ServerInterfaceWrapper) ListArenaTopics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArenaTopics(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateArenaTopic operation middleware
+func (siw *ServerInterfaceWrapper) CreateArenaTopic(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateArenaTopic(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArenaTopic operation middleware
+func (siw *ServerInterfaceWrapper) GetArenaTopic(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "topicId" -------------
+	var topicId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "topicId", r.PathValue("topicId"), &topicId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "topicId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArenaTopic(w, r, teamId, topicId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdoptArenaCandidate operation middleware
+func (siw *ServerInterfaceWrapper) AdoptArenaCandidate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "topicId" -------------
+	var topicId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "topicId", r.PathValue("topicId"), &topicId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "topicId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdoptArenaCandidate(w, r, teamId, topicId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// JoinArenaTopic operation middleware
+func (siw *ServerInterfaceWrapper) JoinArenaTopic(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "topicId" -------------
+	var topicId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "topicId", r.PathValue("topicId"), &topicId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "topicId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.JoinArenaTopic(w, r, teamId, topicId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2033,6 +2718,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/stop", wrapper.StopWorkspace)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/limits", wrapper.UpdateWorkspaceLimits)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/heartbeat", wrapper.HeartbeatWorkspace)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/topics", wrapper.ListArenaTopics)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/topics", wrapper.CreateArenaTopic)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/topics/{topicId}", wrapper.GetArenaTopic)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/topics/{topicId}/candidates", wrapper.JoinArenaTopic)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts", wrapper.ReportPreviewArtifact)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/preview/{slug}", wrapper.ResolveArenaPreviewRoute)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/candidates/{candidateId}/pins", wrapper.CreateArenaPinComment)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/pins/{pinId}", wrapper.UpdateArenaPinComment)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote", wrapper.ToggleArenaVote)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/topics/{topicId}/adopt", wrapper.AdoptArenaCandidate)
 
 	return m
 }
@@ -2618,6 +3313,927 @@ func (response GetTeam403JSONResponse) VisitGetTeamResponse(w http.ResponseWrite
 type GetTeam503JSONResponse Error
 
 func (response GetTeam503JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifactRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	CandidateId openapi_types.UUID `json:"candidateId"`
+	Body        *ReportPreviewArtifactJSONRequestBody
+}
+
+type ReportPreviewArtifactResponseObject interface {
+	VisitReportPreviewArtifactResponse(w http.ResponseWriter) error
+}
+
+type ReportPreviewArtifact201JSONResponse PreviewArtifact
+
+func (response ReportPreviewArtifact201JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifact400JSONResponse Error
+
+func (response ReportPreviewArtifact400JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifact401JSONResponse Error
+
+func (response ReportPreviewArtifact401JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifact403JSONResponse Error
+
+func (response ReportPreviewArtifact403JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifact404JSONResponse Error
+
+func (response ReportPreviewArtifact404JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifact409JSONResponse Error
+
+func (response ReportPreviewArtifact409JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportPreviewArtifact503JSONResponse Error
+
+func (response ReportPreviewArtifact503JSONResponse) VisitReportPreviewArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaPinCommentRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	CandidateId openapi_types.UUID `json:"candidateId"`
+	Body        *CreateArenaPinCommentJSONRequestBody
+}
+
+type CreateArenaPinCommentResponseObject interface {
+	VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error
+}
+
+type CreateArenaPinComment201JSONResponse ArenaPinComment
+
+func (response CreateArenaPinComment201JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaPinComment400JSONResponse Error
+
+func (response CreateArenaPinComment400JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaPinComment401JSONResponse Error
+
+func (response CreateArenaPinComment401JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaPinComment403JSONResponse Error
+
+func (response CreateArenaPinComment403JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaPinComment404JSONResponse Error
+
+func (response CreateArenaPinComment404JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaPinComment503JSONResponse Error
+
+func (response CreateArenaPinComment503JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVoteRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	CandidateId openapi_types.UUID `json:"candidateId"`
+	Body        *ToggleArenaVoteJSONRequestBody
+}
+
+type ToggleArenaVoteResponseObject interface {
+	VisitToggleArenaVoteResponse(w http.ResponseWriter) error
+}
+
+type ToggleArenaVote200JSONResponse ArenaVoteResponse
+
+func (response ToggleArenaVote200JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVote400JSONResponse Error
+
+func (response ToggleArenaVote400JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVote401JSONResponse Error
+
+func (response ToggleArenaVote401JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVote403JSONResponse Error
+
+func (response ToggleArenaVote403JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVote404JSONResponse Error
+
+func (response ToggleArenaVote404JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVote409JSONResponse Error
+
+func (response ToggleArenaVote409JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ToggleArenaVote503JSONResponse Error
+
+func (response ToggleArenaVote503JSONResponse) VisitToggleArenaVoteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateArenaPinCommentRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	PinId  openapi_types.UUID `json:"pinId"`
+	Body   *UpdateArenaPinCommentJSONRequestBody
+}
+
+type UpdateArenaPinCommentResponseObject interface {
+	VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error
+}
+
+type UpdateArenaPinComment200JSONResponse ArenaPinComment
+
+func (response UpdateArenaPinComment200JSONResponse) VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateArenaPinComment400JSONResponse Error
+
+func (response UpdateArenaPinComment400JSONResponse) VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateArenaPinComment401JSONResponse Error
+
+func (response UpdateArenaPinComment401JSONResponse) VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateArenaPinComment403JSONResponse Error
+
+func (response UpdateArenaPinComment403JSONResponse) VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateArenaPinComment404JSONResponse Error
+
+func (response UpdateArenaPinComment404JSONResponse) VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateArenaPinComment503JSONResponse Error
+
+func (response UpdateArenaPinComment503JSONResponse) VisitUpdateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArenaPreviewRouteRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Slug   string             `json:"slug"`
+}
+
+type ResolveArenaPreviewRouteResponseObject interface {
+	VisitResolveArenaPreviewRouteResponse(w http.ResponseWriter) error
+}
+
+type ResolveArenaPreviewRoute200JSONResponse PreviewRouteResolution
+
+func (response ResolveArenaPreviewRoute200JSONResponse) VisitResolveArenaPreviewRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArenaPreviewRoute401JSONResponse Error
+
+func (response ResolveArenaPreviewRoute401JSONResponse) VisitResolveArenaPreviewRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArenaPreviewRoute403JSONResponse Error
+
+func (response ResolveArenaPreviewRoute403JSONResponse) VisitResolveArenaPreviewRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArenaPreviewRoute404JSONResponse Error
+
+func (response ResolveArenaPreviewRoute404JSONResponse) VisitResolveArenaPreviewRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResolveArenaPreviewRoute503JSONResponse Error
+
+func (response ResolveArenaPreviewRoute503JSONResponse) VisitResolveArenaPreviewRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArenaTopicsRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListArenaTopicsResponseObject interface {
+	VisitListArenaTopicsResponse(w http.ResponseWriter) error
+}
+
+type ListArenaTopics200JSONResponse ArenaTopicListResponse
+
+func (response ListArenaTopics200JSONResponse) VisitListArenaTopicsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArenaTopics401JSONResponse Error
+
+func (response ListArenaTopics401JSONResponse) VisitListArenaTopicsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArenaTopics403JSONResponse Error
+
+func (response ListArenaTopics403JSONResponse) VisitListArenaTopicsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArenaTopics503JSONResponse Error
+
+func (response ListArenaTopics503JSONResponse) VisitListArenaTopicsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaTopicRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateArenaTopicJSONRequestBody
+}
+
+type CreateArenaTopicResponseObject interface {
+	VisitCreateArenaTopicResponse(w http.ResponseWriter) error
+}
+
+type CreateArenaTopic201JSONResponse ArenaTopicSummary
+
+func (response CreateArenaTopic201JSONResponse) VisitCreateArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaTopic400JSONResponse Error
+
+func (response CreateArenaTopic400JSONResponse) VisitCreateArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaTopic401JSONResponse Error
+
+func (response CreateArenaTopic401JSONResponse) VisitCreateArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaTopic403JSONResponse Error
+
+func (response CreateArenaTopic403JSONResponse) VisitCreateArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateArenaTopic503JSONResponse Error
+
+func (response CreateArenaTopic503JSONResponse) VisitCreateArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArenaTopicRequestObject struct {
+	TeamId  openapi_types.UUID `json:"teamId"`
+	TopicId openapi_types.UUID `json:"topicId"`
+}
+
+type GetArenaTopicResponseObject interface {
+	VisitGetArenaTopicResponse(w http.ResponseWriter) error
+}
+
+type GetArenaTopic200JSONResponse ArenaTopicDetail
+
+func (response GetArenaTopic200JSONResponse) VisitGetArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArenaTopic401JSONResponse Error
+
+func (response GetArenaTopic401JSONResponse) VisitGetArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArenaTopic403JSONResponse Error
+
+func (response GetArenaTopic403JSONResponse) VisitGetArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArenaTopic404JSONResponse Error
+
+func (response GetArenaTopic404JSONResponse) VisitGetArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArenaTopic503JSONResponse Error
+
+func (response GetArenaTopic503JSONResponse) VisitGetArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidateRequestObject struct {
+	TeamId  openapi_types.UUID `json:"teamId"`
+	TopicId openapi_types.UUID `json:"topicId"`
+	Body    *AdoptArenaCandidateJSONRequestBody
+}
+
+type AdoptArenaCandidateResponseObject interface {
+	VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error
+}
+
+type AdoptArenaCandidate200JSONResponse AdoptArenaCandidateResponse
+
+func (response AdoptArenaCandidate200JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidate400JSONResponse Error
+
+func (response AdoptArenaCandidate400JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidate401JSONResponse Error
+
+func (response AdoptArenaCandidate401JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidate403JSONResponse Error
+
+func (response AdoptArenaCandidate403JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidate404JSONResponse Error
+
+func (response AdoptArenaCandidate404JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidate409JSONResponse Error
+
+func (response AdoptArenaCandidate409JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdoptArenaCandidate503JSONResponse Error
+
+func (response AdoptArenaCandidate503JSONResponse) VisitAdoptArenaCandidateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopicRequestObject struct {
+	TeamId  openapi_types.UUID `json:"teamId"`
+	TopicId openapi_types.UUID `json:"topicId"`
+	Body    *JoinArenaTopicJSONRequestBody
+}
+
+type JoinArenaTopicResponseObject interface {
+	VisitJoinArenaTopicResponse(w http.ResponseWriter) error
+}
+
+type JoinArenaTopic201JSONResponse ArenaCandidate
+
+func (response JoinArenaTopic201JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopic400JSONResponse Error
+
+func (response JoinArenaTopic400JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopic401JSONResponse Error
+
+func (response JoinArenaTopic401JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopic403JSONResponse Error
+
+func (response JoinArenaTopic403JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopic404JSONResponse Error
+
+func (response JoinArenaTopic404JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopic409JSONResponse Error
+
+func (response JoinArenaTopic409JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type JoinArenaTopic503JSONResponse Error
+
+func (response JoinArenaTopic503JSONResponse) VisitJoinArenaTopicResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4407,6 +6023,36 @@ type StrictServerInterface interface {
 	// GetTeam Get details for a team space
 	// (GET /api/v1/teams/{teamId})
 	GetTeam(ctx context.Context, request GetTeamRequestObject) (GetTeamResponseObject, error)
+	// ReportPreviewArtifact Report a Web or API PreviewArtifact for an exploration candidate
+	// (POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts)
+	ReportPreviewArtifact(ctx context.Context, request ReportPreviewArtifactRequestObject) (ReportPreviewArtifactResponseObject, error)
+	// CreateArenaPinComment Add a coordinate or contract path pin comment on a candidate preview
+	// (POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/pins)
+	CreateArenaPinComment(ctx context.Context, request CreateArenaPinCommentRequestObject) (CreateArenaPinCommentResponseObject, error)
+	// ToggleArenaVote Toggle caller vote on an exploration candidate
+	// (PUT /api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote)
+	ToggleArenaVote(ctx context.Context, request ToggleArenaVoteRequestObject) (ToggleArenaVoteResponseObject, error)
+	// UpdateArenaPinComment Update pin comment body or resolution state
+	// (PATCH /api/v1/teams/{teamId}/arena/pins/{pinId})
+	UpdateArenaPinComment(ctx context.Context, request UpdateArenaPinCommentRequestObject) (UpdateArenaPinCommentResponseObject, error)
+	// ResolveArenaPreviewRoute Resolve a candidate preview route slug to its target preview status and URL
+	// (GET /api/v1/teams/{teamId}/arena/preview/{slug})
+	ResolveArenaPreviewRoute(ctx context.Context, request ResolveArenaPreviewRouteRequestObject) (ResolveArenaPreviewRouteResponseObject, error)
+	// ListArenaTopics List Branch Arena exploration topics for a team
+	// (GET /api/v1/teams/{teamId}/arena/topics)
+	ListArenaTopics(ctx context.Context, request ListArenaTopicsRequestObject) (ListArenaTopicsResponseObject, error)
+	// CreateArenaTopic Create a same-baseline multi-branch exploration topic
+	// (POST /api/v1/teams/{teamId}/arena/topics)
+	CreateArenaTopic(ctx context.Context, request CreateArenaTopicRequestObject) (CreateArenaTopicResponseObject, error)
+	// GetArenaTopic Get exploration topic detail with candidates, artifacts, pins, and votes
+	// (GET /api/v1/teams/{teamId}/arena/topics/{topicId})
+	GetArenaTopic(ctx context.Context, request GetArenaTopicRequestObject) (GetArenaTopicResponseObject, error)
+	// AdoptArenaCandidate Adopt a candidate branch, merge it to baseBranch, and clean up sibling previews
+	// (POST /api/v1/teams/{teamId}/arena/topics/{topicId}/adopt)
+	AdoptArenaCandidate(ctx context.Context, request AdoptArenaCandidateRequestObject) (AdoptArenaCandidateResponseObject, error)
+	// JoinArenaTopic Join an exploration topic by creating a candidate branch from the shared baseline
+	// (POST /api/v1/teams/{teamId}/arena/topics/{topicId}/candidates)
+	JoinArenaTopic(ctx context.Context, request JoinArenaTopicRequestObject) (JoinArenaTopicResponseObject, error)
 	// SetTeamCapability Enable or disable a v0.1 capability block for a team space
 	// (PATCH /api/v1/teams/{teamId}/capabilities/{capabilityKey})
 	SetTeamCapability(ctx context.Context, request SetTeamCapabilityRequestObject) (SetTeamCapabilityResponseObject, error)
@@ -4804,6 +6450,323 @@ func (sh *strictHandler) GetTeam(w http.ResponseWriter, r *http.Request, teamId 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTeamResponseObject); ok {
 		if err := validResponse.VisitGetTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReportPreviewArtifact operation middleware
+func (sh *strictHandler) ReportPreviewArtifact(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID) {
+	var request ReportPreviewArtifactRequestObject
+
+	request.TeamId = teamId
+	request.CandidateId = candidateId
+
+	var body ReportPreviewArtifactJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReportPreviewArtifact(ctx, request.(ReportPreviewArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReportPreviewArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReportPreviewArtifactResponseObject); ok {
+		if err := validResponse.VisitReportPreviewArtifactResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateArenaPinComment operation middleware
+func (sh *strictHandler) CreateArenaPinComment(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID) {
+	var request CreateArenaPinCommentRequestObject
+
+	request.TeamId = teamId
+	request.CandidateId = candidateId
+
+	var body CreateArenaPinCommentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateArenaPinComment(ctx, request.(CreateArenaPinCommentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateArenaPinComment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateArenaPinCommentResponseObject); ok {
+		if err := validResponse.VisitCreateArenaPinCommentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ToggleArenaVote operation middleware
+func (sh *strictHandler) ToggleArenaVote(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID) {
+	var request ToggleArenaVoteRequestObject
+
+	request.TeamId = teamId
+	request.CandidateId = candidateId
+
+	var body ToggleArenaVoteJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ToggleArenaVote(ctx, request.(ToggleArenaVoteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ToggleArenaVote")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ToggleArenaVoteResponseObject); ok {
+		if err := validResponse.VisitToggleArenaVoteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateArenaPinComment operation middleware
+func (sh *strictHandler) UpdateArenaPinComment(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, pinId openapi_types.UUID) {
+	var request UpdateArenaPinCommentRequestObject
+
+	request.TeamId = teamId
+	request.PinId = pinId
+
+	var body UpdateArenaPinCommentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateArenaPinComment(ctx, request.(UpdateArenaPinCommentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateArenaPinComment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateArenaPinCommentResponseObject); ok {
+		if err := validResponse.VisitUpdateArenaPinCommentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResolveArenaPreviewRoute operation middleware
+func (sh *strictHandler) ResolveArenaPreviewRoute(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, slug string) {
+	var request ResolveArenaPreviewRouteRequestObject
+
+	request.TeamId = teamId
+	request.Slug = slug
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResolveArenaPreviewRoute(ctx, request.(ResolveArenaPreviewRouteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResolveArenaPreviewRoute")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResolveArenaPreviewRouteResponseObject); ok {
+		if err := validResponse.VisitResolveArenaPreviewRouteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListArenaTopics operation middleware
+func (sh *strictHandler) ListArenaTopics(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListArenaTopicsRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArenaTopics(ctx, request.(ListArenaTopicsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArenaTopics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArenaTopicsResponseObject); ok {
+		if err := validResponse.VisitListArenaTopicsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateArenaTopic operation middleware
+func (sh *strictHandler) CreateArenaTopic(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateArenaTopicRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateArenaTopicJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateArenaTopic(ctx, request.(CreateArenaTopicRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateArenaTopic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateArenaTopicResponseObject); ok {
+		if err := validResponse.VisitCreateArenaTopicResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetArenaTopic operation middleware
+func (sh *strictHandler) GetArenaTopic(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, topicId openapi_types.UUID) {
+	var request GetArenaTopicRequestObject
+
+	request.TeamId = teamId
+	request.TopicId = topicId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetArenaTopic(ctx, request.(GetArenaTopicRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetArenaTopic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetArenaTopicResponseObject); ok {
+		if err := validResponse.VisitGetArenaTopicResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdoptArenaCandidate operation middleware
+func (sh *strictHandler) AdoptArenaCandidate(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, topicId openapi_types.UUID) {
+	var request AdoptArenaCandidateRequestObject
+
+	request.TeamId = teamId
+	request.TopicId = topicId
+
+	var body AdoptArenaCandidateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdoptArenaCandidate(ctx, request.(AdoptArenaCandidateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdoptArenaCandidate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdoptArenaCandidateResponseObject); ok {
+		if err := validResponse.VisitAdoptArenaCandidateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// JoinArenaTopic operation middleware
+func (sh *strictHandler) JoinArenaTopic(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, topicId openapi_types.UUID) {
+	var request JoinArenaTopicRequestObject
+
+	request.TeamId = teamId
+	request.TopicId = topicId
+
+	var body JoinArenaTopicJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.JoinArenaTopic(ctx, request.(JoinArenaTopicRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "JoinArenaTopic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(JoinArenaTopicResponseObject); ok {
+		if err := validResponse.VisitJoinArenaTopicResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

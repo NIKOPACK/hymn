@@ -760,3 +760,323 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
     await screen.findByText("No personal workspace running yet.");
   });
 });
+
+describe("App Slice 3 Branch Arena gallery, previews, compare pins/votes, and adopt cleanup", () => {
+  it("supports topic gallery, optimistic voting, split compare, coordinate pins, honest adopt cleanup, and 3-button rail", async () => {
+    const teamA = sampleTeams[0];
+    if (teamA === undefined) {
+      throw new Error("sampleTeams[0] missing");
+    }
+    const topicId = "77777777-7777-7777-7777-777777777777";
+    const candAId = "88888888-8888-8888-8888-888888888881";
+    const candBId = "88888888-8888-8888-8888-888888888882";
+    const pinId = "99999999-9999-9999-9999-999999999991";
+
+    let detailState = {
+      topic: {
+        id: topicId,
+        teamId: teamA.id,
+        title: "Checkout Hero Exploration",
+        description: "Compare minimal vs editorial checkout flows",
+        baseBranch: "main",
+        baseCommitSha: "abc1234deadbeef",
+        status: "open" as "open" | "adopted" | "archived",
+        candidateCount: 2,
+        voteCount: 0,
+        createdByMemberId: teamA.currentMemberId,
+        createdAt: "2026-11-28T00:00:00Z",
+        updatedAt: "2026-11-28T00:00:00Z",
+      },
+      candidates: [
+        {
+          id: candAId,
+          teamId: teamA.id,
+          topicId,
+          memberId: teamA.currentMemberId,
+          memberDisplayName: "Alice",
+          branchName: "arena/topic-a-option-a",
+          label: "Option A Minimal",
+          previewContainerId: "ctr-a",
+          previewRouteSlug: "slug-a",
+          canonicalPreviewHost: "slug-a.preview.localhost",
+          status: "ready" as "exploring" | "ready" | "adopted" | "eliminated",
+          cleanupStatus: "none" as "none" | "cleaned" | "cleanup_failed",
+          cleanupError: "",
+          voteCount: 0,
+          callerVoted: false,
+          artifacts: [
+            {
+              id: "art-a",
+              teamId: teamA.id,
+              candidateId: candAId,
+              artifactType: "web" as const,
+              status: "ready" as const,
+              previewUrl: "https://slug-a.preview.localhost",
+              screenshotUrl: "",
+              openapiDiffJson: "{}",
+              perfMetricsJson: "{}",
+              sampleResponseJson: "{}",
+              createdByMemberId: teamA.currentMemberId,
+              createdAt: "2026-11-28T00:00:00Z",
+            },
+          ],
+          createdAt: "2026-11-28T00:00:00Z",
+          updatedAt: "2026-11-28T00:00:00Z",
+        },
+        {
+          id: candBId,
+          teamId: teamA.id,
+          topicId,
+          memberId: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+          memberDisplayName: "Bob",
+          branchName: "arena/topic-a-option-b",
+          label: "Option B API Focus",
+          previewContainerId: "ctr-b",
+          previewRouteSlug: "slug-b",
+          canonicalPreviewHost: "slug-b.preview.localhost",
+          status: "ready" as "exploring" | "ready" | "adopted" | "eliminated",
+          cleanupStatus: "none" as "none" | "cleaned" | "cleanup_failed",
+          cleanupError: "",
+          voteCount: 1,
+          callerVoted: false,
+          artifacts: [
+            {
+              id: "art-b",
+              teamId: teamA.id,
+              candidateId: candBId,
+              artifactType: "api" as const,
+              status: "ready" as const,
+              previewUrl: "",
+              screenshotUrl: "",
+              openapiDiffJson: '{"added":"/v1/checkout"}',
+              perfMetricsJson: '{"p95Ms":38}',
+              sampleResponseJson: '{"ok":true}',
+              createdByMemberId: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+              createdAt: "2026-11-28T00:00:00Z",
+            },
+          ],
+          createdAt: "2026-11-28T00:00:00Z",
+          updatedAt: "2026-11-28T00:00:00Z",
+        },
+      ],
+      pins: [] as Array<{
+        id: string;
+        teamId: string;
+        topicId: string;
+        candidateId: string;
+        authorMemberId: string;
+        authorDisplayName: string;
+        xPct: number;
+        yPct: number;
+        anchorPath: string;
+        body: string;
+        resolved: boolean;
+        createdAt: string;
+        updatedAt: string;
+      }>,
+    };
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = requestUrl(input);
+      const method = (
+        init?.method ??
+        (typeof input !== "string" && !(input instanceof URL)
+          ? input.method
+          : "GET")
+      ).toUpperCase();
+
+      if (url.endsWith("/api/v1/auth/me")) {
+        return Promise.resolve(
+          jsonResponse({
+            user: {
+              id: "99999999-9999-9999-9999-999999999999",
+              email: "alice@hymn.dev",
+              displayName: "Alice",
+              createdAt: "2026-11-28T00:00:00Z",
+            },
+            teams: [teamA],
+          }),
+        );
+      }
+      if (url.endsWith(`/teams/${teamA.id}/arena/topics`) && method === "GET") {
+        return Promise.resolve(jsonResponse({ items: [detailState.topic] }));
+      }
+      if (
+        url.endsWith(`/teams/${teamA.id}/arena/topics/${topicId}`) &&
+        method === "GET"
+      ) {
+        return Promise.resolve(jsonResponse(detailState));
+      }
+      if (
+        url.endsWith(
+          `/teams/${teamA.id}/arena/candidates/${candAId}/vote`,
+        ) &&
+        method === "PUT"
+      ) {
+        detailState = {
+          ...detailState,
+          topic: { ...detailState.topic, voteCount: 2 },
+          candidates: detailState.candidates.map((c) =>
+            c.id === candAId ? { ...c, callerVoted: true, voteCount: 1 } : c,
+          ),
+        };
+        return Promise.resolve(
+          jsonResponse({ candidateId: candAId, voteCount: 1, callerVoted: true }),
+        );
+      }
+      if (
+        url.endsWith(
+          `/teams/${teamA.id}/arena/candidates/${candAId}/pins`,
+        ) &&
+        method === "POST"
+      ) {
+        const createdPin = {
+          id: pinId,
+          teamId: teamA.id,
+          topicId,
+          candidateId: candAId,
+          authorMemberId: teamA.currentMemberId,
+          authorDisplayName: "Alice",
+          xPct: 50,
+          yPct: 50,
+          anchorPath: "hero.cta",
+          body: "Increase CTA contrast",
+          resolved: false,
+          createdAt: "2026-11-28T00:00:00Z",
+          updatedAt: "2026-11-28T00:00:00Z",
+        };
+        detailState = { ...detailState, pins: [createdPin] };
+        return Promise.resolve(jsonResponse(createdPin, 201));
+      }
+      if (
+        url.endsWith(`/teams/${teamA.id}/arena/pins/${pinId}`) &&
+        method === "PATCH"
+      ) {
+        detailState = {
+          ...detailState,
+          pins: detailState.pins.map((p) =>
+            p.id === pinId ? { ...p, resolved: true } : p,
+          ),
+        };
+        return Promise.resolve(jsonResponse(detailState.pins[0]));
+      }
+      if (
+        url.endsWith(`/teams/${teamA.id}/arena/topics/${topicId}/adopt`) &&
+        method === "POST"
+      ) {
+        detailState = {
+          ...detailState,
+          topic: {
+            ...detailState.topic,
+            status: "adopted" as const,
+          },
+          candidates: detailState.candidates.map((c) =>
+            c.id === candAId
+              ? { ...c, status: "adopted" as const }
+              : {
+                  ...c,
+                  status: "eliminated" as const,
+                  cleanupStatus: "cleanup_failed" as const,
+                  cleanupError: "preview runtime unreachable",
+                },
+          ),
+        };
+        return Promise.resolve(
+          jsonResponse({
+            detail: detailState,
+            mergeCommitSha: "deadbeef1234",
+            prUrl: "",
+            cleanupResults: [
+              {
+                candidateId: candBId,
+                branchName: "arena/topic-a-option-b",
+                cleanupStatus: "cleanup_failed",
+                cleanupError: "preview runtime unreachable",
+                workspaceSlept: true,
+                previewDestroyed: false,
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ items: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { container } = render(<App />);
+    await screen.findByText("No personal workspace running yet.");
+
+    // Left rail stays capped at 3 icons (My Desk, Branch Arena, Capability Blocks Settings).
+    const navButtons = screen
+      .getByRole("complementary", { name: "Primary navigation" })
+      .querySelectorAll("button");
+    expect(navButtons.length).toBe(3);
+
+    // Open Branch Arena gallery via ⌘K palette.
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Open Branch Arena gallery/i }),
+    );
+
+    await screen.findByText("Option A Minimal");
+    expect(screen.getByText("Option B API Focus")).toBeTruthy();
+    expect(screen.getByText(/p95Ms/)).toBeTruthy();
+
+    // Toggle Compare on both candidates -> comparator appears with Split and Slider controls.
+    const compareButtons = screen.getAllByRole("button", { name: "Compare" });
+    expect(compareButtons.length).toBe(2);
+    const cmpFirst = compareButtons[0];
+    const cmpSecond = compareButtons[1];
+    if (cmpFirst === undefined || cmpSecond === undefined) {
+      throw new Error("expected 2 compare buttons");
+    }
+    fireEvent.click(cmpFirst);
+    fireEvent.click(cmpSecond);
+    await screen.findByLabelText("Side-by-side preview comparison");
+    fireEvent.click(screen.getByRole("button", { name: "Slider" }));
+    expect(screen.getByLabelText("Compare slider balance")).toBeTruthy();
+
+    // Vote on Option A Minimal.
+    fireEvent.click(screen.getByRole("button", { name: "0" }));
+    await waitFor(() => {
+      const voteCalls = fetchMock.mock.calls.filter(([reqUrl]) =>
+        requestUrl(reqUrl).endsWith(
+          `/teams/${teamA.id}/arena/candidates/${candAId}/vote`,
+        ),
+      );
+      expect(voteCalls.length).toBe(1);
+    });
+
+    // Add a pin on Option A and resolve it.
+    const addPinBtn = screen.getAllByRole("button", { name: "Add Pin" })[0];
+    if (addPinBtn === undefined) {
+      throw new Error("expected Add Pin button");
+    }
+    fireEvent.click(addPinBtn);
+    fireEvent.change(screen.getByLabelText("Review pin comment"), {
+      target: { value: "Increase CTA contrast" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Pin" }));
+    await screen.findByText(/Increase CTA contrast/);
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await screen.findByRole("button", { name: "Reopen" });
+
+    // Adopt Option A -> merge SHA and honest cleanup_failed sibling status shown.
+    const adoptBtn = screen.getAllByRole("button", { name: "Adopt & Merge" })[0];
+    if (adoptBtn === undefined) {
+      throw new Error("expected Adopt & Merge button");
+    }
+    fireEvent.click(adoptBtn);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm Adopt & Cleanup" }),
+    );
+    await screen.findByText("deadbeef1234");
+    expect(screen.getAllByText(/cleanup_failed/).length).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(screen.getAllByText(/preview runtime unreachable/).length).toBeGreaterThanOrEqual(1);
+
+    // Zero native emoji in rendered DOM.
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
+  });
+});

@@ -1,0 +1,1750 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState, type MouseEvent, type SubmitEvent } from "react";
+import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
+import {
+  hasCapability,
+  type AdoptArenaCandidateResponse,
+  type ArenaCandidate,
+  type ArenaPinComment,
+  type ArenaTopicDetail,
+  type ArenaTopicSummary,
+  type ArenaVoteResponse,
+  type GitRepository,
+  type PreviewArtifact,
+  type PreviewArtifactStatus,
+  type PreviewArtifactType,
+  type TaskCard,
+  type Team,
+} from "../../api/types.ts";
+import {
+  CheckIcon,
+  CloseIcon,
+  CodeIcon,
+  ColumnsIcon,
+  ExternalLinkIcon,
+  GitBranchIcon,
+  GlobeIcon,
+  PinIcon,
+  PlayIcon,
+  PlusIcon,
+  RefreshIcon,
+  ThumbsUpIcon,
+} from "../../shared/ui/Icons.tsx";
+
+interface BranchArenaViewProps {
+  team: Team;
+  onOpenDeskForWorkspace: (workspaceId: string) => void;
+}
+
+const TOPIC_STATUS_STYLE: Record<ArenaTopicSummary["status"], string> = {
+  open: "border-emerald-900/70 bg-emerald-950/30 text-emerald-300",
+  adopted: "border-zinc-700 bg-zinc-900 text-zinc-200",
+  archived: "border-zinc-800 bg-zinc-950 text-zinc-500",
+};
+
+const ARTIFACT_STATUS_STYLE: Record<PreviewArtifactStatus, string> = {
+  ready: "text-emerald-300",
+  building: "text-amber-300",
+  failed: "text-red-300",
+  destroyed: "text-zinc-500 line-through",
+};
+
+function latestArtifact(
+  candidate: ArenaCandidate,
+  kind?: PreviewArtifactType,
+): PreviewArtifact | undefined {
+  const items =
+    kind === undefined
+      ? candidate.artifacts
+      : candidate.artifacts.filter((a) => a.artifactType === kind);
+  return items[0];
+}
+
+function formatJsonPreview(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "{}") {
+    return "{}";
+  }
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return trimmed;
+  }
+}
+
+function PreviewCardStage({
+  candidate,
+  pins,
+  interactive,
+  onStageClick,
+}: {
+  candidate: ArenaCandidate;
+  pins: ReadonlyArray<ArenaPinComment>;
+  interactive: boolean;
+  onStageClick?: (xPct: number, yPct: number) => void;
+}) {
+  const webArt = latestArtifact(candidate, "web");
+  const apiArt = latestArtifact(candidate, "api");
+
+  const handleClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!interactive || onStageClick === undefined) {
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    const xPct = Math.min(
+      100,
+      Math.max(0, Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10),
+    );
+    const yPct = Math.min(
+      100,
+      Math.max(0, Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10),
+    );
+    onStageClick(xPct, yPct);
+  };
+
+  if (webArt !== undefined) {
+    return (
+      <div className="space-y-2">
+        <div
+          onClick={handleClick}
+          role={interactive ? "button" : undefined}
+          tabIndex={interactive ? 0 : undefined}
+          aria-label={
+            interactive
+              ? `Click preview stage for ${candidate.label} to place review pin`
+              : undefined
+          }
+          onKeyDown={(e) => {
+            if (interactive && (e.key === "Enter" || e.key === " ")) {
+              e.preventDefault();
+              onStageClick?.(50, 50);
+            }
+          }}
+          className={`relative h-44 w-full overflow-hidden border border-zinc-800 bg-zinc-950 ${
+            interactive ? "cursor-crosshair hover:border-zinc-600" : ""
+          }`}
+        >
+          {webArt.screenshotUrl !== "" ? (
+            <img
+              src={webArt.screenshotUrl}
+              alt={`${candidate.label} web preview`}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full flex-col justify-between p-3 text-xs">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
+                  <GlobeIcon className="h-3.5 w-3.5" />
+                  {candidate.canonicalPreviewHost}
+                </span>
+                <span className={ARTIFACT_STATUS_STYLE[webArt.status]}>
+                  {webArt.status}
+                </span>
+              </div>
+              <div className="border border-dashed border-zinc-800 bg-zinc-900/30 p-3 font-mono text-[11px] text-zinc-400">
+                {webArt.status === "destroyed"
+                  ? "Preview container destroyed after sibling adoption."
+                  : webArt.previewUrl !== ""
+                    ? webArt.previewUrl
+                    : "Web preview container registered"}
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                <span>slug: {candidate.previewRouteSlug}</span>
+                {interactive && <span>Click stage to drop review pin</span>}
+              </div>
+            </div>
+          )}
+
+          {pins.map((pin, idx) => (
+            <span
+              key={pin.id}
+              style={{
+                left: `${String(pin.xPct)}%`,
+                top: `${String(pin.yPct)}%`,
+              }}
+              title={`${pin.authorDisplayName}: ${pin.body}`}
+              className={`absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center border font-mono text-[10px] font-medium ${
+                pin.resolved
+                  ? "border-zinc-600 bg-zinc-900/90 text-zinc-400"
+                  : "border-emerald-400 bg-emerald-950/90 text-emerald-200"
+              }`}
+            >
+              {String(idx + 1)}
+            </span>
+          ))}
+        </div>
+
+        {webArt.previewUrl !== "" && webArt.status !== "destroyed" && (
+          <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <span className="truncate font-mono">{webArt.previewUrl}</span>
+            <a
+              href={webArt.previewUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-2 inline-flex shrink-0 items-center gap-1 text-zinc-300 hover:text-zinc-100"
+            >
+              Open
+              <ExternalLinkIcon className="h-3 w-3" />
+            </a>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (apiArt !== undefined) {
+    return (
+      <div className="space-y-2 border border-zinc-800 bg-zinc-950 p-3 text-xs">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-200">
+            <CodeIcon className="h-3.5 w-3.5 text-zinc-400" />
+            API Preview Artifact
+          </span>
+          <span className={`font-mono text-[11px] ${ARTIFACT_STATUS_STYLE[apiArt.status]}`}>
+            {apiArt.status}
+          </span>
+        </div>
+        <div className="grid gap-2 md:grid-cols-2">
+          <div>
+            <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              Perf Metrics
+            </p>
+            <pre className="max-h-24 overflow-auto border border-zinc-800/80 bg-zinc-900/30 p-2 font-mono text-[11px] text-zinc-300">
+              {formatJsonPreview(apiArt.perfMetricsJson)}
+            </pre>
+          </div>
+          <div>
+            <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              Sample Response
+            </p>
+            <pre className="max-h-24 overflow-auto border border-zinc-800/80 bg-zinc-900/30 p-2 font-mono text-[11px] text-zinc-300">
+              {formatJsonPreview(apiArt.sampleResponseJson)}
+            </pre>
+          </div>
+        </div>
+        {apiArt.openapiDiffJson !== "" && apiArt.openapiDiffJson !== "{}" && (
+          <div>
+            <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              OpenAPI Diff
+            </p>
+            <pre className="max-h-24 overflow-auto border border-zinc-800/80 bg-zinc-900/30 p-2 font-mono text-[11px] text-zinc-300">
+              {formatJsonPreview(apiArt.openapiDiffJson)}
+            </pre>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-24 items-center justify-between border border-dashed border-zinc-800 bg-zinc-950/60 px-3 text-xs text-zinc-500">
+      <span>No preview artifact reported yet</span>
+      <span className="font-mono text-[11px]">{candidate.canonicalPreviewHost}</span>
+    </div>
+  );
+}
+
+export function BranchArenaView({
+  team,
+  onOpenDeskForWorkspace,
+}: BranchArenaViewProps) {
+  const queryClient = useQueryClient();
+  const arenaEnabled = hasCapability(team, "branch_arena_core");
+  const artifactsEnabled = hasCapability(team, "preview_artifacts");
+  const comparePinsEnabled = hasCapability(team, "arena_compare_pins");
+  const adoptCleanupEnabled = hasCapability(team, "arena_adopt_cleanup");
+  const taskBoardEnabled = hasCapability(team, "simple_task_board");
+
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [newTopicOpen, setNewTopicOpen] = useState(false);
+  const [topicTitle, setTopicTitle] = useState("");
+  const [topicDescription, setTopicDescription] = useState("");
+  const [topicRepoId, setTopicRepoId] = useState("");
+  const [topicTaskId, setTopicTaskId] = useState("");
+  const [topicBaseBranch, setTopicBaseBranch] = useState("main");
+
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinLabel, setJoinLabel] = useState("");
+  const [joinBranchName, setJoinBranchName] = useState("");
+  const [joinLaunchDesk, setJoinLaunchDesk] = useState(false);
+
+  const [artifactCandidateId, setArtifactCandidateId] = useState<string | null>(
+    null,
+  );
+  const [artifactType, setArtifactType] = useState<PreviewArtifactType>("web");
+  const [artifactStatus, setArtifactStatus] =
+    useState<PreviewArtifactStatus>("ready");
+  const [artifactPreviewUrl, setArtifactPreviewUrl] = useState("");
+  const [artifactScreenshotUrl, setArtifactScreenshotUrl] = useState("");
+  const [artifactContainerId, setArtifactContainerId] = useState("");
+  const [artifactOpenapiDiff, setArtifactOpenapiDiff] = useState("{}");
+  const [artifactPerfMetrics, setArtifactPerfMetrics] = useState("{}");
+  const [artifactSampleResp, setArtifactSampleResp] = useState("{}");
+
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareMode, setCompareMode] = useState<"split" | "slider">("split");
+  const [sliderPct, setSliderPct] = useState(50);
+
+  const [pinCandidateId, setPinCandidateId] = useState<string | null>(null);
+  const [pinXPct, setPinXPct] = useState(50);
+  const [pinYPct, setPinYPct] = useState(50);
+  const [pinAnchorPath, setPinAnchorPath] = useState("");
+  const [pinBody, setPinBody] = useState("");
+
+  const [adoptCandidateId, setAdoptCandidateId] = useState<string | null>(null);
+  const [adoptCommitTitle, setAdoptCommitTitle] = useState("");
+  const [adoptCleanupWorkspaces, setAdoptCleanupWorkspaces] = useState(true);
+  const [adoptResult, setAdoptResult] =
+    useState<AdoptArenaCandidateResponse | null>(null);
+
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+
+  const topicsQuery = useQuery({
+    queryKey: ["arena-topics", team.id],
+    enabled: arenaEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/arena/topics", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load Branch Arena topics"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const reposQuery = useQuery({
+    queryKey: ["team-repos", team.id],
+    enabled: newTopicOpen && taskBoardEnabled,
+    queryFn: async (): Promise<GitRepository[]> => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/repos", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load repositories"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const tasksQuery = useQuery({
+    queryKey: ["team-tasks", team.id],
+    enabled: newTopicOpen && taskBoardEnabled,
+    queryFn: async (): Promise<TaskCard[]> => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/tasks", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load team tasks"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const topics = useMemo(() => topicsQuery.data ?? [], [topicsQuery.data]);
+  const activeTopicId = useMemo(() => {
+    if (
+      selectedTopicId !== null &&
+      topics.some((t) => t.id === selectedTopicId)
+    ) {
+      return selectedTopicId;
+    }
+    return topics[0]?.id ?? null;
+  }, [selectedTopicId, topics]);
+
+  const detailQuery = useQuery({
+    queryKey: ["arena-topic", team.id, activeTopicId ?? ""],
+    enabled: arenaEnabled && activeTopicId !== null,
+    queryFn: async () => {
+      if (activeTopicId === null) {
+        throw new Error("no topic selected");
+      }
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/arena/topics/{topicId}",
+        {
+          params: { path: { teamId: team.id, topicId: activeTopicId } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load topic detail"),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const detail = detailQuery.data;
+
+  const createTopicMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/arena/topics", {
+        params: { path: { teamId: team.id } },
+        body: {
+          title: topicTitle.trim(),
+          description: topicDescription.trim(),
+          baseBranch: topicBaseBranch.trim() || "main",
+          ...(topicRepoId !== "" ? { repoId: topicRepoId } : {}),
+          ...(topicTaskId !== "" ? { taskId: topicTaskId } : {}),
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to create exploration topic"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (created) => {
+      setBannerError(null);
+      setBannerNotice(`Created exploration topic "${created.title}"`);
+      setTopicTitle("");
+      setTopicDescription("");
+      setTopicRepoId("");
+      setTopicTaskId("");
+      setNewTopicOpen(false);
+      setSelectedTopicId(created.id);
+      setAdoptResult(null);
+      void queryClient.invalidateQueries({ queryKey: ["arena-topics", team.id] });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to create topic",
+      );
+    },
+  });
+
+  const joinTopicMutation = useMutation({
+    mutationFn: async () => {
+      if (activeTopicId === null) {
+        throw new Error("Select an exploration topic first");
+      }
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/arena/topics/{topicId}/candidates",
+        {
+          params: { path: { teamId: team.id, topicId: activeTopicId } },
+          body: {
+            label: joinLabel.trim(),
+            ...(joinBranchName.trim() !== ""
+              ? { branchName: joinBranchName.trim() }
+              : {}),
+            launchDesk: joinLaunchDesk,
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to join Branch Arena"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (candidate) => {
+      setBannerError(null);
+      setBannerNotice(
+        `Joined exploration with branch ${candidate.branchName}`,
+      );
+      setJoinLabel("");
+      setJoinBranchName("");
+      setJoinLaunchDesk(false);
+      setJoinOpen(false);
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-topic", team.id, activeTopicId ?? ""],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["arena-topics", team.id] });
+      if (candidate.workspaceId !== undefined && candidate.workspaceId !== "") {
+        void queryClient.invalidateQueries({
+          queryKey: ["team-workspaces", team.id],
+        });
+      }
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to join exploration",
+      );
+    },
+  });
+
+  const reportArtifactMutation = useMutation({
+    mutationFn: async () => {
+      if (artifactCandidateId === null) {
+        throw new Error("Select a candidate first");
+      }
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts",
+        {
+          params: {
+            path: { teamId: team.id, candidateId: artifactCandidateId },
+          },
+          body: {
+            artifactType,
+            status: artifactStatus,
+            ...(artifactPreviewUrl.trim() !== ""
+              ? { previewUrl: artifactPreviewUrl.trim() }
+              : {}),
+            ...(artifactScreenshotUrl.trim() !== ""
+              ? { screenshotUrl: artifactScreenshotUrl.trim() }
+              : {}),
+            ...(artifactContainerId.trim() !== ""
+              ? { previewContainerId: artifactContainerId.trim() }
+              : {}),
+            ...(artifactType === "api"
+              ? {
+                  openapiDiffJson: artifactOpenapiDiff.trim() || "{}",
+                  perfMetricsJson: artifactPerfMetrics.trim() || "{}",
+                  sampleResponseJson: artifactSampleResp.trim() || "{}",
+                }
+              : {}),
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to report preview artifact"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBannerError(null);
+      setBannerNotice("Preview artifact updated");
+      setArtifactCandidateId(null);
+      setArtifactPreviewUrl("");
+      setArtifactScreenshotUrl("");
+      setArtifactContainerId("");
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-topic", team.id, activeTopicId ?? ""],
+      });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to report artifact",
+      );
+    },
+  });
+
+  const voteMutation = useMutation({
+    mutationFn: async ({
+      candidateId,
+      voted,
+    }: {
+      candidateId: string;
+      voted: boolean;
+    }): Promise<ArenaVoteResponse> => {
+      const res = await apiClient.PUT(
+        "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote",
+        {
+          params: { path: { teamId: team.id, candidateId } },
+          body: { voted },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to update vote"),
+        );
+      }
+      return res.data;
+    },
+    onMutate: async ({ candidateId, voted }) => {
+      if (activeTopicId === null) {
+        return { previous: undefined };
+      }
+      const queryKey = ["arena-topic", team.id, activeTopicId];
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ArenaTopicDetail>(queryKey);
+      if (previous !== undefined) {
+        let deltaTotal = 0;
+        const nextCandidates = previous.candidates.map((cand) => {
+          if (cand.id !== candidateId) {
+            return cand;
+          }
+          if (cand.callerVoted === voted) {
+            return cand;
+          }
+          deltaTotal = voted ? 1 : -1;
+          return {
+            ...cand,
+            callerVoted: voted,
+            voteCount: Math.max(0, cand.voteCount + deltaTotal),
+          };
+        });
+        queryClient.setQueryData<ArenaTopicDetail>(queryKey, {
+          ...previous,
+          topic: {
+            ...previous.topic,
+            voteCount: Math.max(0, previous.topic.voteCount + deltaTotal),
+          },
+          candidates: nextCandidates,
+        });
+      }
+      return { previous };
+    },
+    onError: (err, _vars, context) => {
+      if (activeTopicId !== null && context?.previous !== undefined) {
+        queryClient.setQueryData(
+          ["arena-topic", team.id, activeTopicId],
+          context.previous,
+        );
+      }
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to update vote",
+      );
+    },
+    onSettled: () => {
+      if (activeTopicId !== null) {
+        void queryClient.invalidateQueries({
+          queryKey: ["arena-topic", team.id, activeTopicId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["arena-topics", team.id],
+        });
+      }
+    },
+  });
+
+  const createPinMutation = useMutation({
+    mutationFn: async () => {
+      if (pinCandidateId === null) {
+        throw new Error("Select a candidate preview first");
+      }
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/pins",
+        {
+          params: { path: { teamId: team.id, candidateId: pinCandidateId } },
+          body: {
+            xPct: pinXPct,
+            yPct: pinYPct,
+            ...(pinAnchorPath.trim() !== ""
+              ? { anchorPath: pinAnchorPath.trim() }
+              : {}),
+            body: pinBody.trim(),
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to create review pin"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBannerError(null);
+      setBannerNotice("Added coordinate review pin");
+      setPinBody("");
+      setPinAnchorPath("");
+      setPinCandidateId(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-topic", team.id, activeTopicId ?? ""],
+      });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to create pin",
+      );
+    },
+  });
+
+  const togglePinResolvedMutation = useMutation({
+    mutationFn: async ({
+      pinId,
+      resolved,
+    }: {
+      pinId: string;
+      resolved: boolean;
+    }) => {
+      const res = await apiClient.PATCH(
+        "/api/v1/teams/{teamId}/arena/pins/{pinId}",
+        {
+          params: { path: { teamId: team.id, pinId } },
+          body: { resolved },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to update pin status"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBannerError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-topic", team.id, activeTopicId ?? ""],
+      });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to update pin",
+      );
+    },
+  });
+
+  const adoptMutation = useMutation({
+    mutationFn: async () => {
+      if (activeTopicId === null || adoptCandidateId === null) {
+        throw new Error("Select a winning candidate first");
+      }
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/arena/topics/{topicId}/adopt",
+        {
+          params: { path: { teamId: team.id, topicId: activeTopicId } },
+          body: {
+            candidateId: adoptCandidateId,
+            ...(adoptCommitTitle.trim() !== ""
+              ? { commitTitle: adoptCommitTitle.trim() }
+              : {}),
+            cleanupWorkspaces: adoptCleanupWorkspaces,
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to adopt candidate branch"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (resp) => {
+      setBannerError(null);
+      setAdoptResult(resp);
+      setAdoptCandidateId(null);
+      setAdoptCommitTitle("");
+      if (activeTopicId !== null) {
+        queryClient.setQueryData(
+          ["arena-topic", team.id, activeTopicId],
+          resp.detail,
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: ["arena-topics", team.id] });
+      void queryClient.invalidateQueries({ queryKey: ["team-tasks", team.id] });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-workspaces", team.id],
+      });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to adopt branch",
+      );
+    },
+  });
+
+  const comparedCandidates = useMemo(() => {
+    if (detail === undefined || compareIds.length === 0) {
+      return [];
+    }
+    return detail.candidates.filter((c) => compareIds.includes(c.id));
+  }, [compareIds, detail]);
+
+  const handleToggleCompare = (candidateId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(candidateId)) {
+        return prev.filter((id) => id !== candidateId);
+      }
+      if (prev.length >= 2) {
+        return [prev[1], candidateId].filter(
+          (id): id is string => id !== undefined,
+        );
+      }
+      return [...prev, candidateId];
+    });
+  };
+
+  if (!arenaEnabled) {
+    return (
+      <div className="border border-zinc-800/80 bg-zinc-900/20 p-5 text-xs text-zinc-400">
+        Enable <code className="font-mono text-zinc-200">branch_arena_core</code>{" "}
+        in Capability Blocks Settings to launch multi-branch comparisons.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border border-zinc-800/80 bg-zinc-900/20 px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs text-zinc-400">
+            Exploration
+            <select
+              aria-label="Exploration topic"
+              value={activeTopicId ?? ""}
+              onChange={(e) => {
+                setSelectedTopicId(e.target.value || null);
+                setCompareIds([]);
+                setAdoptResult(null);
+              }}
+              className="ml-2 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+            >
+              {topics.length === 0 ? (
+                <option value="">No explorations yet</option>
+              ) : (
+                topics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title} ({t.status} · {String(t.candidateCount)} branches)
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+
+          {detail !== undefined && (
+            <span
+              className={`border px-2 py-0.5 font-mono text-[11px] uppercase ${TOPIC_STATUS_STYLE[detail.topic.status]}`}
+            >
+              {detail.topic.status}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              void topicsQuery.refetch();
+              if (activeTopicId !== null) {
+                void detailQuery.refetch();
+              }
+            }}
+            className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
+          >
+            <RefreshIcon className="h-3.5 w-3.5" />
+            Refresh
+          </button>
+
+          {detail !== undefined && detail.topic.status === "open" && (
+            <button
+              type="button"
+              onClick={() => {
+                setJoinOpen((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 hover:bg-zinc-800"
+            >
+              <GitBranchIcon className="h-3.5 w-3.5" />
+              Join Branch
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setNewTopicOpen((prev) => !prev);
+            }}
+            className="inline-flex items-center gap-1.5 border border-zinc-700 bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+          >
+            <PlusIcon className="h-3.5 w-3.5" />
+            New Exploration
+          </button>
+        </div>
+      </div>
+
+      {bannerError !== null && (
+        <div
+          role="alert"
+          className="flex items-center justify-between border border-red-900/70 bg-red-950/30 px-3 py-2 text-xs text-red-200"
+        >
+          <span>{bannerError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => {
+              setBannerError(null);
+            }}
+            className="text-red-300 hover:text-red-100"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {bannerNotice !== null && (
+        <div className="flex items-center justify-between border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-200">
+          <span>{bannerNotice}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => {
+              setBannerNotice(null);
+            }}
+            className="text-zinc-400 hover:text-zinc-100"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {adoptResult !== null && (
+        <section
+          aria-label="Adoption and cleanup summary"
+          className="space-y-2 border border-zinc-700 bg-zinc-950 p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-zinc-100">
+              Adopted onto {adoptResult.detail.topic.baseBranch} · commit{" "}
+              <code className="font-mono text-emerald-300">
+                {adoptResult.mergeCommitSha}
+              </code>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setAdoptResult(null);
+              }}
+              className="text-zinc-400 hover:text-zinc-200"
+            >
+              Dismiss
+            </button>
+          </div>
+          {adoptResult.cleanupResults.length > 0 && (
+            <ul className="space-y-1 border-t border-zinc-800 pt-2">
+              {adoptResult.cleanupResults.map((cr) => (
+                <li
+                  key={cr.candidateId}
+                  className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]"
+                >
+                  <span className="text-zinc-300">{cr.branchName}</span>
+                  <span
+                    className={
+                      cr.cleanupStatus === "cleanup_failed"
+                        ? "text-amber-300"
+                        : "text-emerald-300"
+                    }
+                  >
+                    {cr.cleanupStatus}
+                    {cr.previewDestroyed ? " · preview destroyed" : ""}
+                    {cr.workspaceSlept ? " · desk slept" : ""}
+                    {cr.cleanupError !== "" ? ` · ${cr.cleanupError}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {newTopicOpen && (
+        <form
+          onSubmit={(e: SubmitEvent<HTMLFormElement>) => {
+            e.preventDefault();
+            createTopicMutation.mutate();
+          }}
+          className="space-y-3 border border-zinc-800 bg-zinc-950 p-4 text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="font-medium text-zinc-100">New Exploration Topic</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setNewTopicOpen(false);
+              }}
+              className="text-zinc-400 hover:text-zinc-200"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-zinc-400">Title</span>
+              <input
+                required
+                value={topicTitle}
+                onChange={(e) => {
+                  setTopicTitle(e.target.value);
+                }}
+                placeholder="Checkout hero exploration"
+                className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-zinc-400">Base branch</span>
+              <input
+                value={topicBaseBranch}
+                onChange={(e) => {
+                  setTopicBaseBranch(e.target.value);
+                }}
+                placeholder="main"
+                className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-zinc-400">Exploration brief</span>
+            <input
+              value={topicDescription}
+              onChange={(e) => {
+                setTopicDescription(e.target.value);
+              }}
+              placeholder="Compare parallel UX / API directions from same base commit"
+              className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 text-zinc-100 focus:border-zinc-500 focus:outline-none"
+            />
+          </label>
+
+          {taskBoardEnabled && (
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="space-y-1">
+                <span className="text-zinc-400">Repository (optional)</span>
+                <select
+                  value={topicRepoId}
+                  onChange={(e) => {
+                    setTopicRepoId(e.target.value);
+                  }}
+                  className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                >
+                  <option value="">No bound repository</option>
+                  {(reposQuery.data ?? []).map((repo) => (
+                    <option key={repo.id} value={repo.id}>
+                      {repo.owner}/{repo.repoName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-zinc-400">Linked task (optional)</span>
+                <select
+                  value={topicTaskId}
+                  onChange={(e) => {
+                    setTopicTaskId(e.target.value);
+                  }}
+                  className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 text-zinc-100 focus:border-zinc-500 focus:outline-none"
+                >
+                  <option value="">Standalone exploration</option>
+                  {(tasksQuery.data ?? []).map((task) => (
+                    <option key={task.id} value={task.id}>
+                      #{String(task.seqNumber)} · {task.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNewTopicOpen(false);
+              }}
+              className="border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createTopicMutation.isPending}
+              className="border border-zinc-100 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-zinc-200 disabled:opacity-50"
+            >
+              {createTopicMutation.isPending ? "Creating..." : "Create Topic"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {joinOpen && detail !== undefined && (
+        <form
+          onSubmit={(e: SubmitEvent<HTMLFormElement>) => {
+            e.preventDefault();
+            joinTopicMutation.mutate();
+          }}
+          className="space-y-3 border border-zinc-800 bg-zinc-950 p-4 text-xs"
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="font-medium text-zinc-100">
+              Join Same-Origin Exploration ({detail.topic.baseBranch})
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setJoinOpen(false);
+              }}
+              className="text-zinc-400 hover:text-zinc-200"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-zinc-400">Variant label</span>
+              <input
+                required
+                value={joinLabel}
+                onChange={(e) => {
+                  setJoinLabel(e.target.value);
+                }}
+                placeholder="Option B · Minimal Grid"
+                className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-zinc-400">Branch name (optional)</span>
+              <input
+                value={joinBranchName}
+                onChange={(e) => {
+                  setJoinBranchName(e.target.value);
+                }}
+                placeholder="Auto-generated arena/... branch"
+                className="w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+            </label>
+          </div>
+          <label className="flex items-center gap-2 text-zinc-300">
+            <input
+              type="checkbox"
+              checked={joinLaunchDesk}
+              onChange={(e) => {
+                setJoinLaunchDesk(e.target.checked);
+              }}
+            />
+            Launch personal My Desk workspace on this candidate branch
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setJoinOpen(false);
+              }}
+              className="border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={joinTopicMutation.isPending}
+              className="border border-zinc-100 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-zinc-200 disabled:opacity-50"
+            >
+              {joinTopicMutation.isPending ? "Joining..." : "Create Branch"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {topicsQuery.isError && (
+        <div
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-200"
+        >
+          {topicsQuery.error.message}
+        </div>
+      )}
+
+      {detailQuery.isError && (
+        <div
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-200"
+        >
+          {detailQuery.error.message}
+        </div>
+      )}
+
+      {!topicsQuery.isLoading && topics.length === 0 && (
+        <div className="border border-zinc-800/80 bg-zinc-900/20 p-6 text-xs text-zinc-400">
+          No multi-branch explorations started yet. Create a topic above so team
+          members can branch from the same base commit and compare Web/API
+          previews side by side.
+        </div>
+      )}
+
+      {detail !== undefined && (
+        <div className="space-y-4">
+          <section
+            aria-label="Origin branch tree summary"
+            className="flex flex-wrap items-center justify-between gap-2 border border-zinc-800/80 bg-zinc-900/20 px-4 py-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono text-zinc-400">
+                base:{" "}
+                <strong className="font-normal text-zinc-100">
+                  {detail.topic.baseBranch}
+                </strong>
+                {detail.topic.baseCommitSha !== ""
+                  ? ` @ ${detail.topic.baseCommitSha.slice(0, 7)}`
+                  : ""}
+              </span>
+              <span className="text-zinc-600">|</span>
+              <span className="text-zinc-300">
+                {String(detail.candidates.length)} branches ·{" "}
+                {String(detail.topic.voteCount)} total votes ·{" "}
+                {String(detail.pins.length)} review pins
+              </span>
+            </div>
+            {detail.topic.description !== "" && (
+              <span className="text-zinc-400">{detail.topic.description}</span>
+            )}
+          </section>
+
+          {comparePinsEnabled && comparedCandidates.length === 2 && (
+            <section
+              aria-label="Side-by-side preview comparison"
+              className="space-y-3 border border-zinc-700 bg-zinc-950 p-4 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-medium text-zinc-100">
+                  <ColumnsIcon className="h-3.5 w-3.5" />
+                  Comparator: {comparedCandidates[0]?.label} vs{" "}
+                  {comparedCandidates[1]?.label}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompareMode("split");
+                    }}
+                    className={`border px-2 py-0.5 ${
+                      compareMode === "split"
+                        ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                        : "border-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompareMode("slider");
+                    }}
+                    className={`border px-2 py-0.5 ${
+                      compareMode === "slider"
+                        ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                        : "border-zinc-800 text-zinc-400"
+                    }`}
+                  >
+                    Slider
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompareIds([]);
+                    }}
+                    className="border border-zinc-800 px-2 py-0.5 text-zinc-400 hover:text-zinc-200"
+                  >
+                    Clear Compare
+                  </button>
+                </div>
+              </div>
+
+              {compareMode === "slider" && (
+                <label className="flex items-center gap-3 text-zinc-400">
+                  <span>Reveal balance ({String(sliderPct)}%)</span>
+                  <input
+                    type="range"
+                    aria-label="Compare slider balance"
+                    min={10}
+                    max={90}
+                    value={sliderPct}
+                    onChange={(e) => {
+                      setSliderPct(Number(e.target.value));
+                    }}
+                    className="w-48"
+                  />
+                </label>
+              )}
+
+              <div className="grid gap-3 md:grid-cols-2">
+                {comparedCandidates.map((cand, index) => (
+                  <div
+                    key={cand.id}
+                    style={
+                      compareMode === "slider"
+                        ? {
+                            opacity:
+                              index === 0
+                                ? Math.max(0.35, sliderPct / 100)
+                                : Math.max(0.35, (100 - sliderPct) / 100),
+                          }
+                        : undefined
+                    }
+                    className="space-y-2 border border-zinc-800 p-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-zinc-100">
+                        {cand.label}
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-400">
+                        {cand.branchName}
+                      </span>
+                    </div>
+                    <PreviewCardStage
+                      candidate={cand}
+                      pins={detail.pins.filter((p) => p.candidateId === cand.id)}
+                      interactive={comparePinsEnabled}
+                      onStageClick={(xPct, yPct) => {
+                        setPinCandidateId(cand.id);
+                        setPinXPct(xPct);
+                        setPinYPct(yPct);
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {detail.candidates.map((cand) => {
+              const candPins = detail.pins.filter(
+                (p) => p.candidateId === cand.id,
+              );
+              const isSelectedForCompare = compareIds.includes(cand.id);
+              const isEliminated = cand.status === "eliminated";
+              return (
+                <article
+                  key={cand.id}
+                  className={`space-y-3 border p-4 text-xs ${
+                    cand.status === "adopted"
+                      ? "border-emerald-700/70 bg-emerald-950/10"
+                      : isEliminated
+                        ? "border-zinc-900 bg-zinc-950/40 opacity-75"
+                        : "border-zinc-800/80 bg-zinc-900/20"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-medium text-zinc-100">
+                          {cand.label}
+                        </h3>
+                        <span className="border border-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                          {cand.status}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
+                        {cand.branchName} · by {cand.memberDisplayName}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {comparePinsEnabled && (
+                        <button
+                          type="button"
+                          disabled={isEliminated}
+                          onClick={() => {
+                            voteMutation.mutate({
+                              candidateId: cand.id,
+                              voted: !cand.callerVoted,
+                            });
+                          }}
+                          className={`inline-flex items-center gap-1 border px-2 py-1 font-mono text-[11px] disabled:opacity-40 ${
+                            cand.callerVoted
+                              ? "border-emerald-700 bg-emerald-950/40 text-emerald-200"
+                              : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-900"
+                          }`}
+                        >
+                          <ThumbsUpIcon className="h-3 w-3" />
+                          <span>{String(cand.voteCount)}</span>
+                        </button>
+                      )}
+
+                      {comparePinsEnabled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleToggleCompare(cand.id);
+                          }}
+                          className={`inline-flex items-center gap-1 border px-2 py-1 text-[11px] ${
+                            isSelectedForCompare
+                              ? "border-zinc-400 bg-zinc-800 text-zinc-100"
+                              : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-900"
+                          }`}
+                        >
+                          <ColumnsIcon className="h-3 w-3" />
+                          {isSelectedForCompare ? "Comparing" : "Compare"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <PreviewCardStage
+                    candidate={cand}
+                    pins={candPins}
+                    interactive={comparePinsEnabled && !isEliminated}
+                    onStageClick={(xPct, yPct) => {
+                      setPinCandidateId(cand.id);
+                      setPinXPct(xPct);
+                      setPinYPct(yPct);
+                    }}
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {cand.workspaceId !== undefined &&
+                        cand.workspaceId !== "" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (cand.workspaceId !== undefined) {
+                                onOpenDeskForWorkspace(cand.workspaceId);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                          >
+                            <PlayIcon className="h-3 w-3" />
+                            Open Desk
+                          </button>
+                        )}
+
+                      {artifactsEnabled && !isEliminated && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArtifactCandidateId(
+                              artifactCandidateId === cand.id ? null : cand.id,
+                            );
+                          }}
+                          className="border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                        >
+                          Report Artifact
+                        </button>
+                      )}
+
+                      {comparePinsEnabled && !isEliminated && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPinCandidateId(cand.id);
+                            setPinXPct(50);
+                            setPinYPct(50);
+                          }}
+                          className="inline-flex items-center gap-1 border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                        >
+                          <PinIcon className="h-3 w-3" />
+                          Add Pin
+                        </button>
+                      )}
+                    </div>
+
+                    {adoptCleanupEnabled &&
+                      detail.topic.status === "open" &&
+                      !isEliminated && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdoptCandidateId(
+                              adoptCandidateId === cand.id ? null : cand.id,
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-zinc-200"
+                        >
+                          <CheckIcon className="h-3 w-3" />
+                          Adopt & Merge
+                        </button>
+                      )}
+                  </div>
+
+                  {cand.cleanupStatus !== "none" && (
+                    <p
+                      className={`font-mono text-[11px] ${
+                        cand.cleanupStatus === "cleanup_failed"
+                          ? "text-amber-300"
+                          : "text-zinc-500"
+                      }`}
+                    >
+                      cleanup: {cand.cleanupStatus}
+                      {cand.cleanupError !== "" ? ` · ${cand.cleanupError}` : ""}
+                    </p>
+                  )}
+
+                  {artifactCandidateId === cand.id && (
+                    <form
+                      onSubmit={(e: SubmitEvent<HTMLFormElement>) => {
+                        e.preventDefault();
+                        reportArtifactMutation.mutate();
+                      }}
+                      className="space-y-2 border border-zinc-800 bg-zinc-950 p-3"
+                    >
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-zinc-400">Artifact type</span>
+                          <select
+                            value={artifactType}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (v === "web" || v === "api") {
+                                setArtifactType(v);
+                              }
+                            }}
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-100"
+                          >
+                            <option value="web">web</option>
+                            <option value="api">api</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-zinc-400">Status</span>
+                          <select
+                            value={artifactStatus}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (
+                                v === "building" ||
+                                v === "ready" ||
+                                v === "failed" ||
+                                v === "destroyed"
+                              ) {
+                                setArtifactStatus(v);
+                              }
+                            }}
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-100"
+                          >
+                            <option value="ready">ready</option>
+                            <option value="building">building</option>
+                            <option value="failed">failed</option>
+                          </select>
+                        </label>
+                      </div>
+
+                      {artifactType === "web" ? (
+                        <div className="space-y-2">
+                          <input
+                            value={artifactPreviewUrl}
+                            onChange={(e) => {
+                              setArtifactPreviewUrl(e.target.value);
+                            }}
+                            placeholder={`https://${cand.canonicalPreviewHost}`}
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <input
+                            value={artifactScreenshotUrl}
+                            onChange={(e) => {
+                              setArtifactScreenshotUrl(e.target.value);
+                            }}
+                            placeholder="Screenshot URL (optional)"
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <input
+                            value={artifactContainerId}
+                            onChange={(e) => {
+                              setArtifactContainerId(e.target.value);
+                            }}
+                            placeholder="Preview container ID (for auto cleanup)"
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <textarea
+                            rows={2}
+                            value={artifactPerfMetrics}
+                            onChange={(e) => {
+                              setArtifactPerfMetrics(e.target.value);
+                            }}
+                            placeholder='Perf metrics JSON e.g. {"p95Ms": 42}'
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <textarea
+                            rows={2}
+                            value={artifactSampleResp}
+                            onChange={(e) => {
+                              setArtifactSampleResp(e.target.value);
+                            }}
+                            placeholder='Sample response JSON e.g. {"ok": true}'
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <textarea
+                            rows={2}
+                            value={artifactOpenapiDiff}
+                            onChange={(e) => {
+                              setArtifactOpenapiDiff(e.target.value);
+                            }}
+                            placeholder="OpenAPI diff JSON"
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArtifactCandidateId(null);
+                          }}
+                          className="border border-zinc-800 px-2.5 py-1 text-zinc-300"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={reportArtifactMutation.isPending}
+                          className="border border-zinc-200 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950"
+                        >
+                          Save Artifact
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {pinCandidateId === cand.id && (
+                    <form
+                      onSubmit={(e: SubmitEvent<HTMLFormElement>) => {
+                        e.preventDefault();
+                        createPinMutation.mutate();
+                      }}
+                      className="space-y-2 border border-zinc-800 bg-zinc-950 p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                        <span>
+                          Pin coordinates: ({String(pinXPct)}%,{" "}
+                          {String(pinYPct)}%)
+                        </span>
+                        <input
+                          value={pinAnchorPath}
+                          onChange={(e) => {
+                            setPinAnchorPath(e.target.value);
+                          }}
+                          placeholder="DOM/JSON anchor path (optional)"
+                          className="border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-zinc-100"
+                        />
+                      </div>
+                      <input
+                        required
+                        aria-label="Review pin comment"
+                        value={pinBody}
+                        onChange={(e) => {
+                          setPinBody(e.target.value);
+                        }}
+                        placeholder="Leave coordinate review feedback..."
+                        className="w-full border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPinCandidateId(null);
+                          }}
+                          className="border border-zinc-800 px-2.5 py-1 text-zinc-300"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={createPinMutation.isPending}
+                          className="border border-zinc-200 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950"
+                        >
+                          Save Pin
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {adoptCandidateId === cand.id && (
+                    <form
+                      onSubmit={(e: SubmitEvent<HTMLFormElement>) => {
+                        e.preventDefault();
+                        adoptMutation.mutate();
+                      }}
+                      className="space-y-2 border border-emerald-900/70 bg-zinc-950 p-3"
+                    >
+                      <p className="text-zinc-200">
+                        Merge{" "}
+                        <code className="font-mono">{cand.branchName}</code>{" "}
+                        into{" "}
+                        <code className="font-mono">
+                          {detail.topic.baseBranch}
+                        </code>{" "}
+                        and eliminate sibling explorations?
+                      </p>
+                      <input
+                        value={adoptCommitTitle}
+                        onChange={(e) => {
+                          setAdoptCommitTitle(e.target.value);
+                        }}
+                        placeholder="Merge commit title (optional)"
+                        className="w-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-100"
+                      />
+                      <label className="flex items-center gap-2 text-zinc-300">
+                        <input
+                          type="checkbox"
+                          checked={adoptCleanupWorkspaces}
+                          onChange={(e) => {
+                            setAdoptCleanupWorkspaces(e.target.checked);
+                          }}
+                        />
+                        Auto-sleep sibling desks & destroy sibling preview
+                        containers
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdoptCandidateId(null);
+                          }}
+                          className="border border-zinc-800 px-2.5 py-1 text-zinc-300"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={adoptMutation.isPending}
+                          className="border border-emerald-400 bg-emerald-300 px-2.5 py-1 font-medium text-zinc-950"
+                        >
+                          {adoptMutation.isPending
+                            ? "Merging..."
+                            : "Confirm Adopt & Cleanup"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {candPins.length > 0 && (
+                    <ul className="space-y-1.5 border-t border-zinc-800/70 pt-2">
+                      {candPins.map((pin, idx) => (
+                        <li
+                          key={pin.id}
+                          className="flex items-start justify-between gap-2 bg-zinc-950/70 px-2.5 py-1.5"
+                        >
+                          <div className="space-y-0.5">
+                            <p
+                              className={
+                                pin.resolved
+                                  ? "text-zinc-500 line-through"
+                                  : "text-zinc-200"
+                              }
+                            >
+                              <span className="mr-1.5 font-mono text-[11px] text-zinc-400">
+                                #{String(idx + 1)} ({String(pin.xPct)}%,{" "}
+                                {String(pin.yPct)}%)
+                              </span>
+                              {pin.body}
+                            </p>
+                            <p className="font-mono text-[10px] text-zinc-500">
+                              {pin.authorDisplayName}
+                              {pin.anchorPath !== ""
+                                ? ` · ${pin.anchorPath}`
+                                : ""}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              togglePinResolvedMutation.mutate({
+                                pinId: pin.id,
+                                resolved: !pin.resolved,
+                              });
+                            }}
+                            className="shrink-0 border border-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-900"
+                          >
+                            {pin.resolved ? "Reopen" : "Resolve"}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

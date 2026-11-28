@@ -40,6 +40,11 @@ type fakeRepo struct {
 	tasks       map[string]store.TaskCardRecord
 	taskSeq     map[string]int32
 	workspaces  map[string]store.WorkspaceRecord
+	arenaTopics map[string]store.ArenaTopicRecord
+	arenaCands  map[string]store.ArenaCandidateRecord
+	arenaArts   map[string]store.PreviewArtifactRecord
+	arenaPins   map[string]store.ArenaPinCommentRecord
+	arenaVotes  map[string]store.ArenaVoteRecord
 }
 
 func newFakeRepo() *fakeRepo {
@@ -58,6 +63,11 @@ func newFakeRepo() *fakeRepo {
 		tasks:       make(map[string]store.TaskCardRecord),
 		taskSeq:     make(map[string]int32),
 		workspaces:  make(map[string]store.WorkspaceRecord),
+		arenaTopics: make(map[string]store.ArenaTopicRecord),
+		arenaCands:  make(map[string]store.ArenaCandidateRecord),
+		arenaArts:   make(map[string]store.PreviewArtifactRecord),
+		arenaPins:   make(map[string]store.ArenaPinCommentRecord),
+		arenaVotes:  make(map[string]store.ArenaVoteRecord),
 	}
 }
 
@@ -996,6 +1006,488 @@ func (f *fakeRepo) ListIdleRunningWorkspaces(_ context.Context, cutoff time.Time
 	return out, nil
 }
 
+func (f *fakeRepo) ListArenaTopics(_ context.Context, teamID string) ([]store.ArenaTopicRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.ArenaTopicRecord
+	for _, topic := range f.arenaTopics {
+		if topic.TeamID == teamID {
+			out = append(out, f.hydrateTopicCounts(topic))
+		}
+	}
+	slices.SortFunc(out, func(a, b store.ArenaTopicRecord) int {
+		if b.CreatedAt.After(a.CreatedAt) {
+			return 1
+		}
+		if a.CreatedAt.After(b.CreatedAt) {
+			return -1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateArenaTopic(_ context.Context, params store.CreateArenaTopicParams) (store.ArenaTopicRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaTopicRecord{}, store.ErrDatabaseUnavailable
+	}
+	now := time.Now().UTC()
+	baseBranch := params.BaseBranch
+	if baseBranch == "" {
+		baseBranch = "main"
+	}
+	rec := store.ArenaTopicRecord{
+		ID:                f.nextUUID(),
+		TeamID:            params.TeamID,
+		RepoID:            params.RepoID,
+		TaskID:            params.TaskID,
+		Title:             params.Title,
+		Description:       params.Description,
+		BaseBranch:        baseBranch,
+		BaseCommitSHA:     params.BaseCommitSHA,
+		Status:            "open",
+		CreatedByMemberID: params.CreatedByMemberID,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	f.arenaTopics[rec.ID] = rec
+	return f.hydrateTopicCounts(rec), nil
+}
+
+func (f *fakeRepo) GetArenaTopic(_ context.Context, teamID, topicID string) (store.ArenaTopicRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaTopicRecord{}, store.ErrDatabaseUnavailable
+	}
+	topic, ok := f.arenaTopics[topicID]
+	if !ok || topic.TeamID != teamID {
+		return store.ArenaTopicRecord{}, store.ErrNotFound
+	}
+	return f.hydrateTopicCounts(topic), nil
+}
+
+func (f *fakeRepo) hydrateTopicCounts(topic store.ArenaTopicRecord) store.ArenaTopicRecord {
+	var cCount, vCount int32
+	for _, c := range f.arenaCands {
+		if c.TopicID == topic.ID {
+			cCount++
+		}
+	}
+	for _, v := range f.arenaVotes {
+		if v.TopicID == topic.ID {
+			vCount++
+		}
+	}
+	topic.CandidateCount = cCount
+	topic.VoteCount = vCount
+	return topic
+}
+
+func (f *fakeRepo) CreateArenaCandidate(_ context.Context, params store.CreateArenaCandidateParams) (store.ArenaCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaCandidateRecord{}, store.ErrDatabaseUnavailable
+	}
+	for _, existing := range f.arenaCands {
+		if existing.TopicID == params.TopicID && existing.BranchName == params.BranchName {
+			return store.ArenaCandidateRecord{}, store.ErrConflict
+		}
+		if params.PreviewRouteSlug != "" && existing.TeamID == params.TeamID && existing.PreviewRouteSlug == params.PreviewRouteSlug {
+			return store.ArenaCandidateRecord{}, store.ErrConflict
+		}
+	}
+	now := time.Now().UTC()
+	status := params.Status
+	if status == "" {
+		status = "exploring"
+	}
+	rec := store.ArenaCandidateRecord{
+		ID:                 f.nextUUID(),
+		TeamID:             params.TeamID,
+		TopicID:            params.TopicID,
+		MemberID:           params.MemberID,
+		BranchName:         params.BranchName,
+		Label:              params.Label,
+		WorkspaceID:        params.WorkspaceID,
+		PreviewContainerID: params.PreviewContainerID,
+		PreviewRouteSlug:   params.PreviewRouteSlug,
+		Status:             status,
+		CleanupStatus:      "none",
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	f.arenaCands[rec.ID] = rec
+	return f.hydrateCandidateMember(rec), nil
+}
+
+func (f *fakeRepo) GetArenaCandidate(_ context.Context, teamID, candidateID string) (store.ArenaCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaCandidateRecord{}, store.ErrDatabaseUnavailable
+	}
+	c, ok := f.arenaCands[candidateID]
+	if !ok || c.TeamID != teamID {
+		return store.ArenaCandidateRecord{}, store.ErrNotFound
+	}
+	return f.hydrateCandidateMember(c), nil
+}
+
+func (f *fakeRepo) GetArenaCandidateByPreviewSlug(_ context.Context, teamID, slug string) (store.ArenaCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaCandidateRecord{}, store.ErrDatabaseUnavailable
+	}
+	for _, c := range f.arenaCands {
+		if c.TeamID == teamID && c.PreviewRouteSlug == slug {
+			return f.hydrateCandidateMember(c), nil
+		}
+	}
+	return store.ArenaCandidateRecord{}, store.ErrNotFound
+}
+
+func (f *fakeRepo) ListArenaCandidatesByTopic(_ context.Context, teamID, topicID string) ([]store.ArenaCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.ArenaCandidateRecord
+	for _, c := range f.arenaCands {
+		if c.TeamID == teamID && c.TopicID == topicID {
+			out = append(out, f.hydrateCandidateMember(c))
+		}
+	}
+	slices.SortFunc(out, func(a, b store.ArenaCandidateRecord) int {
+		if a.CreatedAt.Before(b.CreatedAt) {
+			return -1
+		}
+		if b.CreatedAt.Before(a.CreatedAt) {
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) UpdateArenaCandidateCleanup(_ context.Context, teamID, candidateID, cleanupStatus, cleanupError string) (store.ArenaCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaCandidateRecord{}, store.ErrDatabaseUnavailable
+	}
+	c, ok := f.arenaCands[candidateID]
+	if !ok || c.TeamID != teamID {
+		return store.ArenaCandidateRecord{}, store.ErrNotFound
+	}
+	c.CleanupStatus = cleanupStatus
+	c.CleanupError = cleanupError
+	c.UpdatedAt = time.Now().UTC()
+	f.arenaCands[c.ID] = c
+	return f.hydrateCandidateMember(c), nil
+}
+
+func (f *fakeRepo) CreatePreviewArtifact(_ context.Context, params store.CreatePreviewArtifactParams) (store.PreviewArtifactRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.PreviewArtifactRecord{}, store.ErrDatabaseUnavailable
+	}
+	c, ok := f.arenaCands[params.CandidateID]
+	if !ok || c.TeamID != params.TeamID {
+		return store.PreviewArtifactRecord{}, store.ErrNotFound
+	}
+	art := store.PreviewArtifactRecord{
+		ID:                 f.nextUUID(),
+		TeamID:             params.TeamID,
+		CandidateID:        params.CandidateID,
+		ArtifactType:       params.ArtifactType,
+		Status:             params.Status,
+		PreviewURL:         params.PreviewURL,
+		ScreenshotURL:      params.ScreenshotURL,
+		OpenAPIDiffJSON:    params.OpenAPIDiffJSON,
+		PerfMetricsJSON:    params.PerfMetricsJSON,
+		SampleResponseJSON: params.SampleResponseJSON,
+		CreatedByMemberID:  params.CreatedByMemberID,
+		CreatedAt:          time.Now().UTC(),
+	}
+	f.arenaArts[art.ID] = art
+	if params.Status == "ready" && c.Status == "exploring" {
+		c.Status = "ready"
+	}
+	if params.PreviewContainerID != "" {
+		c.PreviewContainerID = params.PreviewContainerID
+	}
+	c.UpdatedAt = time.Now().UTC()
+	f.arenaCands[c.ID] = c
+	return art, nil
+}
+
+func (f *fakeRepo) ListPreviewArtifactsByCandidate(_ context.Context, teamID, candidateID string) ([]store.PreviewArtifactRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.PreviewArtifactRecord
+	for _, a := range f.arenaArts {
+		if a.TeamID == teamID && a.CandidateID == candidateID {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.PreviewArtifactRecord) int {
+		if b.CreatedAt.After(a.CreatedAt) {
+			return 1
+		}
+		if a.CreatedAt.After(b.CreatedAt) {
+			return -1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) ListPreviewArtifactsByTopic(_ context.Context, teamID, topicID string) ([]store.PreviewArtifactRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.PreviewArtifactRecord
+	for _, a := range f.arenaArts {
+		c, ok := f.arenaCands[a.CandidateID]
+		if ok && a.TeamID == teamID && c.TopicID == topicID {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.PreviewArtifactRecord) int {
+		if b.CreatedAt.After(a.CreatedAt) {
+			return 1
+		}
+		if a.CreatedAt.After(b.CreatedAt) {
+			return -1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateArenaPinComment(_ context.Context, params store.CreateArenaPinParams) (store.ArenaPinCommentRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaPinCommentRecord{}, store.ErrDatabaseUnavailable
+	}
+	now := time.Now().UTC()
+	pin := store.ArenaPinCommentRecord{
+		ID:             f.nextUUID(),
+		TeamID:         params.TeamID,
+		TopicID:        params.TopicID,
+		CandidateID:    params.CandidateID,
+		AuthorMemberID: params.AuthorMemberID,
+		ArtifactID:     params.ArtifactID,
+		XPct:           params.XPct,
+		YPct:           params.YPct,
+		AnchorPath:     params.AnchorPath,
+		Body:           params.Body,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	f.arenaPins[pin.ID] = pin
+	return f.hydratePinAuthor(pin), nil
+}
+
+func (f *fakeRepo) GetArenaPinComment(_ context.Context, teamID, pinID string) (store.ArenaPinCommentRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaPinCommentRecord{}, store.ErrDatabaseUnavailable
+	}
+	p, ok := f.arenaPins[pinID]
+	if !ok || p.TeamID != teamID {
+		return store.ArenaPinCommentRecord{}, store.ErrNotFound
+	}
+	return f.hydratePinAuthor(p), nil
+}
+
+func (f *fakeRepo) ListArenaPinCommentsByTopic(_ context.Context, teamID, topicID string) ([]store.ArenaPinCommentRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.ArenaPinCommentRecord
+	for _, p := range f.arenaPins {
+		if p.TeamID == teamID && p.TopicID == topicID {
+			out = append(out, f.hydratePinAuthor(p))
+		}
+	}
+	slices.SortFunc(out, func(a, b store.ArenaPinCommentRecord) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) UpdateArenaPinComment(_ context.Context, teamID, pinID, body string, resolved bool) (store.ArenaPinCommentRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaPinCommentRecord{}, store.ErrDatabaseUnavailable
+	}
+	p, ok := f.arenaPins[pinID]
+	if !ok || p.TeamID != teamID {
+		return store.ArenaPinCommentRecord{}, store.ErrNotFound
+	}
+	p.Body = body
+	p.Resolved = resolved
+	p.UpdatedAt = time.Now().UTC()
+	f.arenaPins[p.ID] = p
+	return f.hydratePinAuthor(p), nil
+}
+
+func (f *fakeRepo) SetArenaVote(_ context.Context, teamID, topicID, candidateID, memberID string, voted bool) (int32, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return 0, store.ErrDatabaseUnavailable
+	}
+	key := candidateID + ":" + memberID
+	if voted {
+		f.arenaVotes[key] = store.ArenaVoteRecord{
+			ID:          key,
+			TeamID:      teamID,
+			TopicID:     topicID,
+			CandidateID: candidateID,
+			MemberID:    memberID,
+			CreatedAt:   time.Now().UTC(),
+		}
+	} else {
+		delete(f.arenaVotes, key)
+	}
+	var count int32
+	for _, v := range f.arenaVotes {
+		if v.TeamID == teamID && v.CandidateID == candidateID {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (f *fakeRepo) ListArenaVotesByTopic(_ context.Context, teamID, topicID string) ([]store.ArenaVoteRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.ArenaVoteRecord
+	for _, v := range f.arenaVotes {
+		if v.TeamID == teamID && v.TopicID == topicID {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) AdoptArenaCandidate(_ context.Context, params store.AdoptArenaParams) (store.AdoptArenaResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.AdoptArenaResult{}, store.ErrDatabaseUnavailable
+	}
+	topic, ok := f.arenaTopics[params.TopicID]
+	if !ok || topic.TeamID != params.TeamID {
+		return store.AdoptArenaResult{}, store.ErrNotFound
+	}
+	if topic.Status != "open" {
+		return store.AdoptArenaResult{}, store.ErrConflict
+	}
+
+	var winner store.ArenaCandidateRecord
+	winnerFound := false
+	var eliminated []store.ArenaCandidateRecord
+	for id, cand := range f.arenaCands {
+		if cand.TeamID != params.TeamID || cand.TopicID != params.TopicID {
+			continue
+		}
+		if id == params.CandidateID {
+			cand.Status = "adopted"
+			cand.UpdatedAt = time.Now().UTC()
+			f.arenaCands[id] = cand
+			winner = f.hydrateCandidateMember(cand)
+			winnerFound = true
+			continue
+		}
+		cand.Status = "eliminated"
+		cand.UpdatedAt = time.Now().UTC()
+		f.arenaCands[id] = cand
+		for artID, art := range f.arenaArts {
+			if art.TeamID == params.TeamID && art.CandidateID == id {
+				art.Status = "destroyed"
+				f.arenaArts[artID] = art
+			}
+		}
+		eliminated = append(eliminated, f.hydrateCandidateMember(cand))
+	}
+	if !winnerFound {
+		return store.AdoptArenaResult{}, store.ErrNotFound
+	}
+	slices.SortFunc(eliminated, func(a, b store.ArenaCandidateRecord) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+
+	topic.Status = "adopted"
+	topic.AdoptedCandidateID = winner.ID
+	topic.UpdatedAt = time.Now().UTC()
+	f.arenaTopics[topic.ID] = topic
+
+	if topic.TaskID != "" {
+		if task, ok := f.tasks[topic.TaskID]; ok && task.TeamID == params.TeamID {
+			task.Status = "done"
+			task.BranchName = winner.BranchName
+			if params.PRURL != "" {
+				task.PRURL = params.PRURL
+				task.PRStatus = "pr_merged"
+			}
+			task.UpdatedAt = time.Now().UTC()
+			f.tasks[task.ID] = task
+		}
+	}
+
+	return store.AdoptArenaResult{
+		Topic:                f.hydrateTopicCounts(topic),
+		AdoptedCandidate:     winner,
+		EliminatedCandidates: eliminated,
+	}, nil
+}
+
+func (f *fakeRepo) hydrateCandidateMember(cand store.ArenaCandidateRecord) store.ArenaCandidateRecord {
+	for _, m := range f.members {
+		if m.ID == cand.MemberID {
+			cand.MemberDisplayName = m.DisplayName
+			break
+		}
+	}
+	return cand
+}
+
+func (f *fakeRepo) hydratePinAuthor(pin store.ArenaPinCommentRecord) store.ArenaPinCommentRecord {
+	for _, m := range f.members {
+		if m.ID == pin.AuthorMemberID {
+			pin.AuthorDisplayName = m.DisplayName
+			break
+		}
+	}
+	return pin
+}
+
 func (f *fakeRepo) GetACLMode(_ context.Context, teamID string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1144,7 +1636,7 @@ func TestRegistrationModesAndSessionLifecycle(t *testing.T) {
 		if err := json.NewDecoder(cfgRec.Body).Decode(&authCfg); err != nil {
 			t.Fatalf("decode auth/config: %v", err)
 		}
-		if !authCfg.BootstrapRequired || !authCfg.DbAvailable || authCfg.RegistrationMode != api.InviteOnly {
+		if !authCfg.BootstrapRequired || !authCfg.DbAvailable || authCfg.RegistrationMode != api.RegistrationModeInviteOnly {
 			t.Fatalf("unexpected auth/config: %+v", authCfg)
 		}
 

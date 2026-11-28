@@ -29,6 +29,7 @@ const (
 
 // Config holds runtime settings for the Hymn server.
 type Config struct {
+	Domain                    string
 	HTTPAddr                  string
 	DatabaseURL               string
 	RegistrationMode          RegistrationMode
@@ -46,6 +47,14 @@ type Config struct {
 
 // Load reads environment variables and validates runtime configuration.
 func Load() (Config, error) {
+	domain := strings.ToLower(strings.TrimSpace(os.Getenv("HYMN_DOMAIN")))
+	if domain == "" {
+		domain = "localhost"
+	}
+	if err := validateDomain(domain); err != nil {
+		return Config{}, err
+	}
+
 	addr := strings.TrimSpace(os.Getenv("HYMN_HTTP_ADDR"))
 	if addr == "" {
 		addr = ":8080"
@@ -117,6 +126,7 @@ func Load() (Config, error) {
 	}
 
 	return Config{
+		Domain:                    domain,
 		HTTPAddr:                  addr,
 		DatabaseURL:               dbURL,
 		RegistrationMode:          regMode,
@@ -164,4 +174,15 @@ func parseTrustedOrigins(raw string) ([]string, error) {
 	}
 
 	return origins, nil
+}
+
+func validateDomain(domain string) error {
+	if strings.ContainsAny(domain, "/:?# \t\r\n") {
+		return fmt.Errorf("invalid HYMN_DOMAIN %q: must be a bare host without scheme or path", domain)
+	}
+	parsed, err := url.Parse("https://" + domain)
+	if err != nil || parsed.Host == "" || parsed.Hostname() == "" || parsed.Host != domain {
+		return fmt.Errorf("invalid HYMN_DOMAIN %q: must be a valid hostname", domain)
+	}
+	return nil
 }

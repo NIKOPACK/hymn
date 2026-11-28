@@ -94,6 +94,22 @@ func ValidateGatewayURL(raw string) (string, error) {
 	return strings.TrimRight(parsed.String(), "/"), nil
 }
 
+// ValidateSafeHTTPURL validates an HTTP/HTTPS URL against SSRF targets while optionally allowing query parameters.
+func ValidateSafeHTTPURL(raw string, forbidQueryFragment bool) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL: %w", err)
+	}
+	if err := validateSafeHTTPURL(parsed, forbidQueryFragment); err != nil {
+		return "", err
+	}
+	return parsed.String(), nil
+}
+
 // WrapHTTPClient returns a shallow-copied HTTP client enforcing safe redirect checks.
 func WrapHTTPClient(client *http.Client, defaultTimeout time.Duration, sameOriginOnly bool) *http.Client {
 	if client == nil {

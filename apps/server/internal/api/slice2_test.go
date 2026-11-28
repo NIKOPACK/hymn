@@ -22,10 +22,15 @@ import (
 )
 
 type fakeGitAdapter struct {
-	syncResult    gitadapter.SyncResult
-	syncErr       error
-	createdBranch []string
-	branchErr     error
+	syncResult     gitadapter.SyncResult
+	syncErr        error
+	createdBranch  []string
+	branchErr      error
+	headSHA        string
+	headErr        error
+	mergedBranches []string
+	mergeResult    gitadapter.MergeBranchResult
+	mergeErr       error
 }
 
 func (f *fakeGitAdapter) SyncSince(_ context.Context, _ gitadapter.Repository, _ string, _ gitadapter.SyncBookmark) (gitadapter.SyncResult, error) {
@@ -41,6 +46,30 @@ func (f *fakeGitAdapter) CreateBranch(_ context.Context, _ gitadapter.Repository
 	}
 	f.createdBranch = append(f.createdBranch, branchName)
 	return gitadapter.BranchResult{BranchName: branchName, CommitSHA: "deadbeef"}, nil
+}
+
+func (f *fakeGitAdapter) GetHeadCommitSHA(_ context.Context, _ gitadapter.Repository, _, _ string) (string, error) {
+	if f.headErr != nil {
+		return "", f.headErr
+	}
+	if f.headSHA != "" {
+		return f.headSHA, nil
+	}
+	return "basehead123", nil
+}
+
+func (f *fakeGitAdapter) MergeBranch(_ context.Context, _ gitadapter.Repository, _, _, headBranch, _ string) (gitadapter.MergeBranchResult, error) {
+	if f.mergeErr != nil {
+		return gitadapter.MergeBranchResult{}, f.mergeErr
+	}
+	f.mergedBranches = append(f.mergedBranches, headBranch)
+	if f.mergeResult.MergeCommitSHA != "" || f.mergeResult.PRURL != "" {
+		return f.mergeResult, nil
+	}
+	return gitadapter.MergeBranchResult{
+		MergeCommitSHA: "mergedsha999",
+		PRURL:          "https://github.com/acme/web/commit/mergedsha999",
+	}, nil
 }
 
 type fakeWorkspaceAdapter struct {
@@ -323,7 +352,7 @@ func TestSlice2ReposSyncTasksAndPartialPatch(t *testing.T) {
 	}
 	var patched api.TaskCard
 	_ = json.NewDecoder(patchTask.Body).Decode(&patched)
-	if patched.Title != "Implement dark header" || patched.Description != "Original details" || patched.Priority != api.High || patched.Status != api.InReview || patched.AssigneeMemberId != nil || patched.PrStatus != api.PrOpen {
+	if patched.Title != "Implement dark header" || patched.Description != "Original details" || patched.Priority != api.High || patched.Status != api.InReview || patched.AssigneeMemberId != nil || patched.PrStatus != api.TaskPrStatusPrOpen {
 		t.Fatalf("partial patch corrupted fields: %+v", patched)
 	}
 

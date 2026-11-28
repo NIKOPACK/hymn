@@ -1,6 +1,18 @@
 import type { components } from "./schema.d.ts";
 
+export type AdoptArenaCandidateResponse =
+  components["schemas"]["AdoptArenaCandidateResponse"];
 export type ApiError = components["schemas"]["Error"];
+export type ArenaCandidate = components["schemas"]["ArenaCandidate"];
+export type ArenaCandidateStatus =
+  components["schemas"]["ArenaCandidateStatus"];
+export type ArenaCleanupResult = components["schemas"]["ArenaCleanupResult"];
+export type ArenaCleanupStatus = components["schemas"]["ArenaCleanupStatus"];
+export type ArenaPinComment = components["schemas"]["ArenaPinComment"];
+export type ArenaTopicDetail = components["schemas"]["ArenaTopicDetail"];
+export type ArenaTopicStatus = components["schemas"]["ArenaTopicStatus"];
+export type ArenaTopicSummary = components["schemas"]["ArenaTopicSummary"];
+export type ArenaVoteResponse = components["schemas"]["ArenaVoteResponse"];
 export type AuthConfig = components["schemas"]["AuthConfig"];
 export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
 export type ByosAccountSharing = components["schemas"]["ByosAccountSharing"];
@@ -14,6 +26,12 @@ export type LaunchTaskDeskResponse = components["schemas"]["LaunchTaskDeskRespon
 export type ModelAuthMode = components["schemas"]["ModelAuthMode"];
 export type ModelGatewayCheckResponse = components["schemas"]["ModelGatewayCheckResponse"];
 export type PersonalWorkspace = components["schemas"]["PersonalWorkspace"];
+export type PreviewArtifact = components["schemas"]["PreviewArtifact"];
+export type PreviewArtifactStatus =
+  components["schemas"]["PreviewArtifactStatus"];
+export type PreviewArtifactType = components["schemas"]["PreviewArtifactType"];
+export type PreviewRouteResolution =
+  components["schemas"]["PreviewRouteResolution"];
 export type RegistrationMode = components["schemas"]["RegistrationMode"];
 export type SyncGitRepoResponse = components["schemas"]["SyncGitRepoResponse"];
 export type TaskCard = components["schemas"]["TaskCard"];

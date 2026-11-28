@@ -15,6 +15,7 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/harness"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
+	"github.com/hymn-dev/hymn/apps/server/internal/preview"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
 	"github.com/hymn-dev/hymn/apps/server/internal/workspace"
@@ -26,6 +27,7 @@ const defaultSessionTTL = 7 * 24 * time.Hour
 
 // ServerOptions configures the Hymn control plane API server.
 type ServerOptions struct {
+	Domain                    string
 	Version                   string
 	Pool                      *pgxpool.Pool
 	Repo                      store.Repository
@@ -35,6 +37,7 @@ type ServerOptions struct {
 	GitAdapter                gitadapter.Adapter
 	HarnessAdapter            harness.Adapter
 	WorkspaceAdapter          workspace.Adapter
+	PreviewRuntime            preview.RuntimeAdapter
 	SleepManager              *workspace.SleepManager
 	RegistrationMode          config.RegistrationMode
 	LiteLLMBaseURL            string
@@ -50,6 +53,7 @@ type ServerOptions struct {
 
 // Server implements StrictServerInterface for the Hymn control plane API.
 type Server struct {
+	domain           string
 	version          string
 	pool             *pgxpool.Pool
 	repo             store.Repository
@@ -59,7 +63,9 @@ type Server struct {
 	gitAdapter       gitadapter.Adapter
 	harnessAdapter   harness.Adapter
 	workspaceAdapter workspace.Adapter
+	previewRuntime   preview.RuntimeAdapter
 	sleepManager     *workspace.SleepManager
+	arenaMu          sync.Mutex
 	workspaceMu      sync.Mutex
 	registrationMode config.RegistrationMode
 	liteLLMBaseURL   string
@@ -111,6 +117,16 @@ func NewServer(opts ServerOptions) *Server {
 		workspaceAdapter = workspace.NewCoderAdapter(opts.CoderAccessURL, opts.CoderSessionToken, nil)
 	}
 
+	previewRuntime := opts.PreviewRuntime
+	if previewRuntime == nil {
+		previewRuntime = preview.NewCoderRuntimeAdapter(workspaceAdapter)
+	}
+
+	domain := opts.Domain
+	if domain == "" {
+		domain = "localhost"
+	}
+
 	sleepManager := opts.SleepManager
 	if sleepManager == nil {
 		sleepManager = workspace.NewSleepManager(NewRepoSleepStore(repo), workspaceAdapter, opts.WorkspaceMaxTotalMemoryMB)
@@ -127,6 +143,7 @@ func NewServer(opts ServerOptions) *Server {
 	}
 
 	return &Server{
+		domain:           domain,
 		version:          opts.Version,
 		pool:             opts.Pool,
 		repo:             repo,
@@ -136,6 +153,7 @@ func NewServer(opts ServerOptions) *Server {
 		gitAdapter:       gitAdapter,
 		harnessAdapter:   harnessAdapter,
 		workspaceAdapter: workspaceAdapter,
+		previewRuntime:   previewRuntime,
 		sleepManager:     sleepManager,
 		registrationMode: regMode,
 		liteLLMBaseURL:   opts.LiteLLMBaseURL,
@@ -320,7 +338,7 @@ func toAPIGitRepo(r store.GitRepoRecord) GitRepository {
 func toAPITaskCard(t store.TaskCardRecord) TaskCard {
 	prStatus := TaskPrStatus(t.PRStatus)
 	if prStatus == "" {
-		prStatus = None
+		prStatus = TaskPrStatusNone
 	}
 	return TaskCard{
 		Id:                  parseOpenAPIUUID(t.ID),

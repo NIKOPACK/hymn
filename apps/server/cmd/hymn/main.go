@@ -55,6 +55,7 @@ func run(logger *slog.Logger) error {
 	}
 
 	srv := api.NewServer(api.ServerOptions{
+		Domain:                    cfg.Domain,
 		Version:                   cfg.Version,
 		Pool:                      pool,
 		RegistrationMode:          cfg.RegistrationMode,

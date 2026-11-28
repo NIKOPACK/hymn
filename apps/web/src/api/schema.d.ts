@@ -469,6 +469,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/arena/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Branch Arena exploration topics for a team */
+        get: operations["listArenaTopics"];
+        put?: never;
+        /** Create a same-baseline multi-branch exploration topic */
+        post: operations["createArenaTopic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get exploration topic detail with candidates, artifacts, pins, and votes */
+        get: operations["getArenaTopic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join an exploration topic by creating a candidate branch from the shared baseline */
+        post: operations["joinArenaTopic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a Web or API PreviewArtifact for an exploration candidate */
+        post: operations["reportPreviewArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/preview/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a candidate preview route slug to its target preview status and URL */
+        get: operations["resolveArenaPreviewRoute"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a coordinate or contract path pin comment on a candidate preview */
+        post: operations["createArenaPinComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/pins/{pinId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update pin comment body or resolution state */
+        patch: operations["updateArenaPinComment"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Toggle caller vote on an exploration candidate */
+        put: operations["toggleArenaVote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adopt a candidate branch, merge it to baseBranch, and clean up sibling previews */
+        post: operations["adoptArenaCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -819,6 +973,205 @@ export interface components {
         WorkspaceActionResponse: {
             workspace: components["schemas"]["PersonalWorkspace"];
             sleptWorkspaceIds: string[];
+        };
+        /** @enum {string} */
+        ArenaTopicStatus: "open" | "adopted" | "archived";
+        /** @enum {string} */
+        ArenaCandidateStatus: "exploring" | "ready" | "adopted" | "eliminated";
+        /** @enum {string} */
+        ArenaCleanupStatus: "none" | "cleaned" | "cleanup_failed";
+        /** @enum {string} */
+        PreviewArtifactType: "web" | "api";
+        /** @enum {string} */
+        PreviewArtifactStatus: "building" | "ready" | "failed" | "destroyed";
+        ArenaTopicSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            taskId?: string;
+            title: string;
+            description: string;
+            baseBranch: string;
+            baseCommitSha: string;
+            status: components["schemas"]["ArenaTopicStatus"];
+            /** Format: uuid */
+            adoptedCandidateId?: string;
+            /** Format: int32 */
+            candidateCount: number;
+            /** Format: int32 */
+            voteCount: number;
+            /** Format: uuid */
+            createdByMemberId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ArenaTopicListResponse: {
+            items: components["schemas"]["ArenaTopicSummary"][];
+        };
+        CreateArenaTopicRequest: {
+            title: string;
+            description?: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            taskId?: string;
+            baseBranch?: string;
+        };
+        PreviewArtifact: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            candidateId: string;
+            artifactType: components["schemas"]["PreviewArtifactType"];
+            status: components["schemas"]["PreviewArtifactStatus"];
+            previewUrl: string;
+            screenshotUrl: string;
+            openapiDiffJson: string;
+            perfMetricsJson: string;
+            sampleResponseJson: string;
+            /** Format: uuid */
+            createdByMemberId: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ReportPreviewArtifactRequest: {
+            artifactType: components["schemas"]["PreviewArtifactType"];
+            status: components["schemas"]["PreviewArtifactStatus"];
+            previewUrl?: string;
+            screenshotUrl?: string;
+            openapiDiffJson?: string;
+            perfMetricsJson?: string;
+            sampleResponseJson?: string;
+            previewContainerId?: string;
+        };
+        PreviewRouteResolution: {
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: uuid */
+            topicId: string;
+            branchName: string;
+            slug: string;
+            canonicalHost: string;
+            previewUrl: string;
+            status: components["schemas"]["PreviewArtifactStatus"];
+        };
+        ArenaPinComment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            topicId: string;
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: uuid */
+            authorMemberId: string;
+            authorDisplayName: string;
+            /** Format: uuid */
+            artifactId?: string;
+            /** Format: double */
+            xPct: number;
+            /** Format: double */
+            yPct: number;
+            anchorPath: string;
+            body: string;
+            resolved: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CreateArenaPinCommentRequest: {
+            /** Format: uuid */
+            artifactId?: string;
+            /** Format: double */
+            xPct?: number;
+            /** Format: double */
+            yPct?: number;
+            anchorPath?: string;
+            body: string;
+        };
+        UpdateArenaPinCommentRequest: {
+            body?: string;
+            resolved?: boolean;
+        };
+        ArenaCandidate: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            topicId: string;
+            /** Format: uuid */
+            memberId: string;
+            memberDisplayName: string;
+            branchName: string;
+            label: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            previewContainerId: string;
+            previewRouteSlug: string;
+            canonicalPreviewHost: string;
+            status: components["schemas"]["ArenaCandidateStatus"];
+            cleanupStatus: components["schemas"]["ArenaCleanupStatus"];
+            cleanupError: string;
+            /** Format: int32 */
+            voteCount: number;
+            callerVoted: boolean;
+            artifacts: components["schemas"]["PreviewArtifact"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        JoinArenaTopicRequest: {
+            label: string;
+            branchName?: string;
+            launchDesk?: boolean;
+        };
+        ArenaTopicDetail: {
+            topic: components["schemas"]["ArenaTopicSummary"];
+            candidates: components["schemas"]["ArenaCandidate"][];
+            pins: components["schemas"]["ArenaPinComment"][];
+        };
+        ToggleArenaVoteRequest: {
+            voted: boolean;
+        };
+        ArenaVoteResponse: {
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: int32 */
+            voteCount: number;
+            callerVoted: boolean;
+        };
+        AdoptArenaCandidateRequest: {
+            /** Format: uuid */
+            candidateId: string;
+            commitTitle?: string;
+            cleanupWorkspaces?: boolean;
+        };
+        ArenaCleanupResult: {
+            /** Format: uuid */
+            candidateId: string;
+            branchName: string;
+            cleanupStatus: components["schemas"]["ArenaCleanupStatus"];
+            cleanupError: string;
+            workspaceSlept: boolean;
+            previewDestroyed: boolean;
+        };
+        AdoptArenaCandidateResponse: {
+            detail: components["schemas"]["ArenaTopicDetail"];
+            mergeCommitSha: string;
+            prUrl: string;
+            cleanupResults: components["schemas"]["ArenaCleanupResult"][];
         };
         Error: {
             /** @enum {string} */
@@ -2599,6 +2952,703 @@ export interface operations {
                 };
             };
             /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listArenaTopics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of exploration topics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaTopicListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createArenaTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateArenaTopicRequest"];
+            };
+        };
+        responses: {
+            /** @description Created exploration topic */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaTopicSummary"];
+                };
+            };
+            /** @description Invalid topic request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getArenaTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exploration topic detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaTopicDetail"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    joinArenaTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinArenaTopicRequest"];
+            };
+        };
+        responses: {
+            /** @description Created candidate branch */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaCandidate"];
+                };
+            };
+            /** @description Invalid branch or label */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic closed or branch already exists in topic */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Upstream git or workspace source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    reportPreviewArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportPreviewArtifactRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded preview artifact */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewArtifact"];
+                };
+            };
+            /** @description Invalid preview URL or JSON payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Candidate is eliminated or topic is closed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resolveArenaPreviewRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Preview route resolution */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewRouteResolution"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Preview route not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createArenaPinComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateArenaPinCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created pin comment */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaPinComment"];
+                };
+            };
+            /** @description Invalid pin comment coordinates or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateArenaPinComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                pinId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateArenaPinCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated pin comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaPinComment"];
+                };
+            };
+            /** @description Invalid pin update */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Pin comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    toggleArenaVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                candidateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToggleArenaVoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated vote count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaVoteResponse"];
+                };
+            };
+            /** @description Invalid vote request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Candidate is eliminated or topic is closed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    adoptArenaCandidate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdoptArenaCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Adopted candidate with merge metadata and per-sibling cleanup report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptArenaCandidateResponse"];
+                };
+            };
+            /** @description Invalid adopt request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic or candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic already adopted or upstream git merge conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Git upstream or control-plane source unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

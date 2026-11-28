@@ -302,6 +302,156 @@ type UpdateWorkspaceLimitsParams struct {
 	IdleTimeoutMinutes int32
 }
 
+// ArenaTopicRecord represents a same-baseline multi-branch exploration topic.
+type ArenaTopicRecord struct {
+	ID                 string
+	TeamID             string
+	RepoID             string
+	TaskID             string
+	Title              string
+	Description        string
+	BaseBranch         string
+	BaseCommitSHA      string
+	Status             string
+	AdoptedCandidateID string
+	CandidateCount     int32
+	VoteCount          int32
+	CreatedByMemberID  string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// CreateArenaTopicParams captures inputs for creating a Branch Arena topic.
+type CreateArenaTopicParams struct {
+	TeamID            string
+	RepoID            string
+	TaskID            string
+	Title             string
+	Description       string
+	BaseBranch        string
+	BaseCommitSHA     string
+	CreatedByMemberID string
+}
+
+// ArenaCandidateRecord represents a candidate exploration branch within a topic.
+type ArenaCandidateRecord struct {
+	ID                 string
+	TeamID             string
+	TopicID            string
+	MemberID           string
+	MemberDisplayName  string
+	BranchName         string
+	Label              string
+	WorkspaceID        string
+	PreviewContainerID string
+	PreviewRouteSlug   string
+	Status             string
+	CleanupStatus      string
+	CleanupError       string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// CreateArenaCandidateParams captures inputs for joining a topic with a candidate branch.
+type CreateArenaCandidateParams struct {
+	TeamID             string
+	TopicID            string
+	MemberID           string
+	BranchName         string
+	Label              string
+	WorkspaceID        string
+	PreviewContainerID string
+	PreviewRouteSlug   string
+	Status             string
+}
+
+// PreviewArtifactRecord represents a Web or API preview artifact for a candidate branch.
+type PreviewArtifactRecord struct {
+	ID                 string
+	TeamID             string
+	CandidateID        string
+	ArtifactType       string
+	Status             string
+	PreviewURL         string
+	ScreenshotURL      string
+	OpenAPIDiffJSON    string
+	PerfMetricsJSON    string
+	SampleResponseJSON string
+	CreatedByMemberID  string
+	CreatedAt          time.Time
+}
+
+// CreatePreviewArtifactParams captures inputs for recording a PreviewArtifact.
+type CreatePreviewArtifactParams struct {
+	TeamID             string
+	CandidateID        string
+	ArtifactType       string
+	Status             string
+	PreviewURL         string
+	ScreenshotURL      string
+	OpenAPIDiffJSON    string
+	PerfMetricsJSON    string
+	SampleResponseJSON string
+	PreviewContainerID string
+	CreatedByMemberID  string
+}
+
+// ArenaPinCommentRecord represents a coordinate or API path pin comment on a preview.
+type ArenaPinCommentRecord struct {
+	ID                string
+	TeamID            string
+	TopicID           string
+	CandidateID       string
+	AuthorMemberID    string
+	AuthorDisplayName string
+	ArtifactID        string
+	XPct              float64
+	YPct              float64
+	AnchorPath        string
+	Body              string
+	Resolved          bool
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// CreateArenaPinParams captures inputs for creating an Arena pin comment.
+type CreateArenaPinParams struct {
+	TeamID         string
+	TopicID        string
+	CandidateID    string
+	AuthorMemberID string
+	ArtifactID     string
+	XPct           float64
+	YPct           float64
+	AnchorPath     string
+	Body           string
+}
+
+// ArenaVoteRecord represents a member vote for a candidate branch.
+type ArenaVoteRecord struct {
+	ID          string
+	TeamID      string
+	TopicID     string
+	CandidateID string
+	MemberID    string
+	CreatedAt   time.Time
+}
+
+// AdoptArenaParams captures inputs for atomically adopting a candidate in PostgreSQL.
+type AdoptArenaParams struct {
+	TeamID      string
+	TopicID     string
+	CandidateID string
+	PRURL       string
+}
+
+// AdoptArenaResult holds the updated winner and list of eliminated sibling candidates.
+type AdoptArenaResult struct {
+	Topic                ArenaTopicRecord
+	AdoptedCandidate     ArenaCandidateRecord
+	EliminatedCandidates []ArenaCandidateRecord
+}
+
 // Repository defines transactional persistence operations for Hymn control plane.
 type Repository interface {
 	Ping(ctx context.Context) error
@@ -349,4 +499,28 @@ type Repository interface {
 	SumRunningWorkspaceMemoryMB(ctx context.Context) (int64, error)
 	ListRunningWorkspacesLRU(ctx context.Context) ([]WorkspaceRecord, error)
 	ListIdleRunningWorkspaces(ctx context.Context, cutoff time.Time) ([]WorkspaceRecord, error)
+
+	ListArenaTopics(ctx context.Context, teamID string) ([]ArenaTopicRecord, error)
+	CreateArenaTopic(ctx context.Context, params CreateArenaTopicParams) (ArenaTopicRecord, error)
+	GetArenaTopic(ctx context.Context, teamID, topicID string) (ArenaTopicRecord, error)
+
+	CreateArenaCandidate(ctx context.Context, params CreateArenaCandidateParams) (ArenaCandidateRecord, error)
+	GetArenaCandidate(ctx context.Context, teamID, candidateID string) (ArenaCandidateRecord, error)
+	GetArenaCandidateByPreviewSlug(ctx context.Context, teamID, slug string) (ArenaCandidateRecord, error)
+	ListArenaCandidatesByTopic(ctx context.Context, teamID, topicID string) ([]ArenaCandidateRecord, error)
+	UpdateArenaCandidateCleanup(ctx context.Context, teamID, candidateID, cleanupStatus, cleanupError string) (ArenaCandidateRecord, error)
+
+	CreatePreviewArtifact(ctx context.Context, params CreatePreviewArtifactParams) (PreviewArtifactRecord, error)
+	ListPreviewArtifactsByCandidate(ctx context.Context, teamID, candidateID string) ([]PreviewArtifactRecord, error)
+	ListPreviewArtifactsByTopic(ctx context.Context, teamID, topicID string) ([]PreviewArtifactRecord, error)
+
+	CreateArenaPinComment(ctx context.Context, params CreateArenaPinParams) (ArenaPinCommentRecord, error)
+	GetArenaPinComment(ctx context.Context, teamID, pinID string) (ArenaPinCommentRecord, error)
+	ListArenaPinCommentsByTopic(ctx context.Context, teamID, topicID string) ([]ArenaPinCommentRecord, error)
+	UpdateArenaPinComment(ctx context.Context, teamID, pinID, body string, resolved bool) (ArenaPinCommentRecord, error)
+
+	SetArenaVote(ctx context.Context, teamID, topicID, candidateID, memberID string, voted bool) (int32, error)
+	ListArenaVotesByTopic(ctx context.Context, teamID, topicID string) ([]ArenaVoteRecord, error)
+
+	AdoptArenaCandidate(ctx context.Context, params AdoptArenaParams) (AdoptArenaResult, error)
 }

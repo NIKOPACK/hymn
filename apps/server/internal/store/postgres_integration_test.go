@@ -37,7 +37,7 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	repo := store.NewPostgresRepository(pool)
 
 	if os.Getenv("HYMN_TEST_CLEAN_DB") == "1" {
-		if _, execErr := pool.Exec(ctx, "TRUNCATE TABLE hymn.task_cards, hymn.personal_workspaces, hymn.git_sync_events, hymn.git_repositories, hymn.team_model_configs, hymn.team_invites, hymn.team_capabilities, hymn.team_members, hymn.team_spaces, hymn.sessions, hymn.users CASCADE"); execErr != nil {
+		if _, execErr := pool.Exec(ctx, "TRUNCATE TABLE hymn.arena_votes, hymn.arena_pin_comments, hymn.preview_artifacts, hymn.arena_candidates, hymn.arena_topics, hymn.task_cards, hymn.personal_workspaces, hymn.git_sync_events, hymn.git_repositories, hymn.team_model_configs, hymn.team_invites, hymn.team_capabilities, hymn.team_members, hymn.team_spaces, hymn.sessions, hymn.users CASCADE"); execErr != nil {
 			t.Fatalf("truncate tables: %v", execErr)
 		}
 
@@ -425,5 +425,121 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 		DirectLoginAllowed:    updatedWS.DirectLoginAllowed,
 	}); err != nil {
 		t.Fatalf("UpdateWorkspaceState(sleeping) error = %v", err)
+	}
+
+	// Slice 3: Branch Arena topic, multi-branch candidates, artifacts, route slug, pin, vote, adopt & cleanup.
+	topic, err := repo.CreateArenaTopic(ctx, store.CreateArenaTopicParams{
+		TeamID:            team.ID,
+		RepoID:            repoRec.ID,
+		TaskID:            taskRec.ID,
+		Title:             "Checkout flow v2",
+		Description:       "Compare Web & API variants",
+		BaseBranch:        "main",
+		BaseCommitSHA:     "deadbeef1234",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || topic.Status != "open" {
+		t.Fatalf("CreateArenaTopic() = %+v, err = %v", topic, err)
+	}
+	candA, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID:             team.ID,
+		TopicID:            topic.ID,
+		MemberID:           team.CurrentMemberID,
+		BranchName:         "arena/checkout-clean",
+		Label:              "Clean Web Variant",
+		WorkspaceID:        wsRec.ID,
+		PreviewContainerID: "ctr-cand-a",
+		PreviewRouteSlug:   "arena-pg01",
+		Status:             "exploring",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(A) error = %v", err)
+	}
+	candB, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID:             team.ID,
+		TopicID:            topic.ID,
+		MemberID:           memberRec.ID,
+		BranchName:         "arena/checkout-fast",
+		Label:              "API Optimized Variant",
+		PreviewContainerID: "ctr-cand-b",
+		PreviewRouteSlug:   "arena-pg02",
+		Status:             "exploring",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(B) error = %v", err)
+	}
+
+	artA, err := repo.CreatePreviewArtifact(ctx, store.CreatePreviewArtifactParams{
+		TeamID:            team.ID,
+		CandidateID:       candA.ID,
+		ArtifactType:      "web",
+		Status:            "ready",
+		PreviewURL:        "https://arena-pg01.preview.localhost",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreatePreviewArtifact(A) error = %v", err)
+	}
+	if _, err := repo.CreatePreviewArtifact(ctx, store.CreatePreviewArtifactParams{
+		TeamID:             team.ID,
+		CandidateID:        candB.ID,
+		ArtifactType:       "api",
+		Status:             "ready",
+		PerfMetricsJSON:    `{"qps":2400,"p99_ms":14}`,
+		OpenAPIDiffJSON:    `{"added":["POST /checkout/v2"],"modified":[],"breaking":[]}`,
+		SampleResponseJSON: `{"ok":true}`,
+		CreatedByMemberID:  memberRec.ID,
+	}); err != nil {
+		t.Fatalf("CreatePreviewArtifact(B) error = %v", err)
+	}
+
+	resolvedCand, err := repo.GetArenaCandidateByPreviewSlug(ctx, team.ID, "arena-pg01")
+	if err != nil || resolvedCand.ID != candA.ID || resolvedCand.Status != "ready" {
+		t.Fatalf("GetArenaCandidateByPreviewSlug() = %+v, err = %v", resolvedCand, err)
+	}
+
+	pin, err := repo.CreateArenaPinComment(ctx, store.CreateArenaPinParams{
+		TeamID:         team.ID,
+		TopicID:        topic.ID,
+		CandidateID:    candA.ID,
+		AuthorMemberID: memberRec.ID,
+		ArtifactID:     artA.ID,
+		XPct:           42.5,
+		YPct:           18.0,
+		Body:           "Hero spacing looks crisp",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaPinComment() error = %v", err)
+	}
+	if updPin, err := repo.UpdateArenaPinComment(ctx, team.ID, pin.ID, pin.Body, true); err != nil || !updPin.Resolved {
+		t.Fatalf("UpdateArenaPinComment() = %+v, err = %v", updPin, err)
+	}
+
+	if vCount, err := repo.SetArenaVote(ctx, team.ID, topic.ID, candA.ID, memberRec.ID, true); err != nil || vCount != 1 {
+		t.Fatalf("SetArenaVote(true) = %d, err = %v", vCount, err)
+	}
+	if vCount, err := repo.SetArenaVote(ctx, team.ID, topic.ID, candA.ID, memberRec.ID, true); err != nil || vCount != 1 {
+		t.Fatalf("SetArenaVote(idempotent) = %d, err = %v", vCount, err)
+	}
+
+	adoptRes, err := repo.AdoptArenaCandidate(ctx, store.AdoptArenaParams{
+		TeamID:      team.ID,
+		TopicID:     topic.ID,
+		CandidateID: candA.ID,
+		PRURL:       "https://github.com/acme/web/commit/merged99",
+	})
+	if err != nil || adoptRes.Topic.Status != "adopted" || adoptRes.AdoptedCandidate.Status != "adopted" || len(adoptRes.EliminatedCandidates) != 1 {
+		t.Fatalf("AdoptArenaCandidate() = %+v, err = %v", adoptRes, err)
+	}
+	destroyedArts, err := repo.ListPreviewArtifactsByCandidate(ctx, team.ID, candB.ID)
+	if err != nil || len(destroyedArts) != 1 || destroyedArts[0].Status != "destroyed" {
+		t.Fatalf("eliminated artifacts = %+v, err = %v", destroyedArts, err)
+	}
+	if cleanedCand, err := repo.UpdateArenaCandidateCleanup(ctx, team.ID, candB.ID, "cleaned", ""); err != nil || cleanedCand.CleanupStatus != "cleaned" {
+		t.Fatalf("UpdateArenaCandidateCleanup() = %+v, err = %v", cleanedCand, err)
+	}
+	doneTask, err := repo.GetTaskCard(ctx, team.ID, taskRec.ID)
+	if err != nil || doneTask.Status != "done" || doneTask.PRStatus != "pr_merged" {
+		t.Fatalf("linked task after adopt = %+v, err = %v", doneTask, err)
 	}
 }

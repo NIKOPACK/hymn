@@ -1,0 +1,331 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/acl"
+	"github.com/hymn-dev/hymn/apps/server/internal/api"
+	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
+	"github.com/hymn-dev/hymn/apps/server/internal/harness"
+	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
+)
+
+type fakePreviewRuntime struct {
+	destroyed []string
+	failID    string
+}
+
+func (f *fakePreviewRuntime) DestroyPreview(_ context.Context, containerID string) error {
+	if f.failID != "" && containerID == f.failID {
+		return errors.New("container daemon unreachable")
+	}
+	f.destroyed = append(f.destroyed, containerID)
+	return nil
+}
+
+func newSlice3Server(
+	t *testing.T,
+	repo *fakeRepo,
+	gitAd *fakeGitAdapter,
+	wsAd *fakeWorkspaceAdapter,
+	previewRt *fakePreviewRuntime,
+) http.Handler {
+	t.Helper()
+	gwAd := &fakeGateway{}
+	srv := api.NewServer(api.ServerOptions{
+		Domain:                    "hymn.dev",
+		Version:                   "0.1.0-test",
+		Repo:                      repo,
+		ACLEngine:                 acl.NewEgalitarianEngine(repo),
+		GatewayAdapter:            gwAd,
+		Sealer:                    testSealer(t),
+		GitAdapter:                gitAd,
+		HarnessAdapter:            harness.NewT3CodeAdapter(gwAd, "http://litellm:4000"),
+		WorkspaceAdapter:          wsAd,
+		PreviewRuntime:            previewRt,
+		RegistrationMode:          config.RegistrationOpen,
+		LiteLLMBaseURL:            "http://litellm:4000",
+		WorkspaceMaxTotalMemoryMB: 8192,
+	})
+	return api.NewHTTPHandler(srv)
+}
+
+func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
+	repo := newFakeRepo()
+	gitAd := &fakeGitAdapter{headSHA: "baseabc123"}
+	wsAd := &fakeWorkspaceAdapter{}
+	previewRt := &fakePreviewRuntime{}
+	h := newSlice3Server(t, repo, gitAd, wsAd, previewRt)
+
+	ownerCookie, teamA := registerAndCreateTeam(t, h, "owner3@hymn.dev", "Alice", "Arena Team", "byos")
+	otherCookie, teamB := registerAndCreateTeam(t, h, "other3@hymn.dev", "Other", "Other Team", "byos")
+
+	// Invite Bob into Arena Team.
+	invRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/invites", map[string]any{"maxUses": 3}, ownerCookie)
+	var inv api.TeamInvite
+	_ = json.NewDecoder(invRes.Body).Decode(&inv)
+	bobCookie := func() *http.Cookie {
+		reg := doJSONRequest(t, h, http.MethodPost, "/api/v1/auth/register", map[string]any{
+			"email":       "bob3@hymn.dev",
+			"displayName": "Bob",
+			"password":    "correct-horse-battery",
+		})
+		c := sessionCookieFromRec(t, reg)
+		if j := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/join", map[string]any{"code": inv.Code}, c); j.Code != http.StatusOK {
+			t.Fatalf("bob join = %d", j.Code)
+		}
+		return c
+	}()
+
+	// Connect repository & create linked task.
+	repoRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos", map[string]any{
+		"name":      "acme/web",
+		"owner":     "acme",
+		"repoName":  "web",
+		"remoteUrl": "https://github.com/acme/web",
+	}, ownerCookie)
+	var connectedRepo api.GitRepository
+	_ = json.NewDecoder(repoRes.Body).Decode(&connectedRepo)
+
+	taskRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/tasks", map[string]any{
+		"repoId": connectedRepo.Id,
+		"title":  "Redesign checkout hero",
+	}, ownerCookie)
+	var linkedTask api.TaskCard
+	_ = json.NewDecoder(taskRes.Body).Decode(&linkedTask)
+
+	// F4.1: Create exploration topic capturing baseline commit SHA.
+	topicRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics", map[string]any{
+		"title":       "Checkout Hero Redesign",
+		"description": "Compare clean layout vs API fast-path",
+		"repoId":      connectedRepo.Id,
+		"taskId":      linkedTask.Id,
+	}, ownerCookie)
+	if topicRes.Code != http.StatusCreated {
+		t.Fatalf("create topic = %d: %s", topicRes.Code, topicRes.Body.String())
+	}
+	var topic api.ArenaTopicSummary
+	_ = json.NewDecoder(topicRes.Body).Decode(&topic)
+	if topic.BaseCommitSha != "baseabc123" || topic.BaseBranch != "main" {
+		t.Fatalf("unexpected topic baseline: %+v", topic)
+	}
+
+	// Cross-team read must return 403 ACL_DENIED.
+	crossTopic := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics", nil, otherCookie)
+	if crossTopic.Code != http.StatusForbidden {
+		t.Fatalf("cross-team list topics = %d, want 403", crossTopic.Code)
+	}
+	_ = teamB
+
+	// Two members join with distinct candidate branches (Bob launches My Desk too).
+	candARes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Clean Minimal Layout",
+		"branchName": "arena/clean-layout",
+		"launchDesk": false,
+	}, ownerCookie)
+	if candARes.Code != http.StatusCreated {
+		t.Fatalf("join candidate A = %d: %s", candARes.Code, candARes.Body.String())
+	}
+	var candA api.ArenaCandidate
+	_ = json.NewDecoder(candARes.Body).Decode(&candA)
+	if candA.CanonicalPreviewHost != candA.PreviewRouteSlug+".preview.hymn.dev" {
+		t.Fatalf("unexpected canonical host %q", candA.CanonicalPreviewHost)
+	}
+
+	// Duplicate branch returns 409 CONFLICT.
+	dupCand := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Duplicate",
+		"branchName": "arena/clean-layout",
+	}, bobCookie)
+	if dupCand.Code != http.StatusConflict {
+		t.Fatalf("duplicate branch = %d, want 409", dupCand.Code)
+	}
+
+	candBRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Fast API Path",
+		"branchName": "arena/fast-api",
+		"launchDesk": true,
+	}, bobCookie)
+	if candBRes.Code != http.StatusCreated {
+		t.Fatalf("join candidate B = %d: %s", candBRes.Code, candBRes.Body.String())
+	}
+	var candB api.ArenaCandidate
+	_ = json.NewDecoder(candBRes.Body).Decode(&candB)
+	if candB.WorkspaceId == nil {
+		t.Fatalf("expected WorkspaceId populated when launchDesk=true")
+	}
+
+	// Third candidate whose preview destroy will intentionally fail during cleanup.
+	candCRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Third Variant",
+		"branchName": "arena/third-variant",
+	}, bobCookie)
+	var candC api.ArenaCandidate
+	_ = json.NewDecoder(candCRes.Body).Decode(&candC)
+
+	// F4.2: Report Web + API PreviewArtifacts (reject SSRF metadata URL and invalid JSON).
+	ssrfArt := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/artifacts", map[string]any{
+		"artifactType": "web",
+		"status":       "ready",
+		"previewUrl":   "http://169.254.169.254/latest/meta-data",
+	}, ownerCookie)
+	if ssrfArt.Code != http.StatusBadRequest {
+		t.Fatalf("SSRF previewUrl = %d, want 400", ssrfArt.Code)
+	}
+
+	badJSONArt := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candB.Id.String()+"/artifacts", map[string]any{
+		"artifactType":    "api",
+		"status":          "ready",
+		"openapiDiffJson": "{broken",
+	}, bobCookie)
+	if badJSONArt.Code != http.StatusBadRequest {
+		t.Fatalf("invalid JSON artifact = %d, want 400", badJSONArt.Code)
+	}
+
+	artARes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/artifacts", map[string]any{
+		"artifactType":       "web",
+		"status":             "ready",
+		"previewUrl":         "https://" + candA.CanonicalPreviewHost + "/checkout",
+		"previewContainerId": "preview-ctr-a",
+	}, ownerCookie)
+	if artARes.Code != http.StatusCreated {
+		t.Fatalf("report web artifact A = %d: %s", artARes.Code, artARes.Body.String())
+	}
+	var artA api.PreviewArtifact
+	_ = json.NewDecoder(artARes.Body).Decode(&artA)
+
+	artBRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candB.Id.String()+"/artifacts", map[string]any{
+		"artifactType":       "api",
+		"status":             "ready",
+		"openapiDiffJson":    `{"added":["POST /v2/checkout"],"modified":[],"breaking":[]}`,
+		"perfMetricsJson":    `{"qps":2200,"p99_ms":15}`,
+		"sampleResponseJson": `{"status":"ok","latencyMs":15}`,
+		"previewContainerId": "preview-ctr-b",
+	}, bobCookie)
+	if artBRes.Code != http.StatusCreated {
+		t.Fatalf("report api artifact B = %d: %s", artBRes.Code, artBRes.Body.String())
+	}
+
+	_ = doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candC.Id.String()+"/artifacts", map[string]any{
+		"artifactType":       "web",
+		"status":             "ready",
+		"previewUrl":         "https://" + candC.CanonicalPreviewHost + "/checkout",
+		"previewContainerId": "preview-ctr-fail",
+	}, bobCookie)
+
+	// Resolve preview route returns ready status and canonical host.
+	routeB := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/arena/preview/"+candB.PreviewRouteSlug, nil, ownerCookie)
+	if routeB.Code != http.StatusOK {
+		t.Fatalf("resolve route B = %d: %s", routeB.Code, routeB.Body.String())
+	}
+
+	// F4.3: Pin comments (bounds check + author edit guard + resolve) & idempotent vote toggle.
+	badPin := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/pins", map[string]any{
+		"xPct": 150,
+		"yPct": 50,
+		"body": "out of bounds",
+	}, bobCookie)
+	if badPin.Code != http.StatusBadRequest {
+		t.Fatalf("out-of-bounds pin = %d, want 400", badPin.Code)
+	}
+
+	pinRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/pins", map[string]any{
+		"artifactId": artA.Id,
+		"xPct":       33.5,
+		"yPct":       64.0,
+		"anchorPath": "hero.cta",
+		"body":       "Contrast feels crisp",
+	}, bobCookie)
+	if pinRes.Code != http.StatusCreated {
+		t.Fatalf("create pin = %d: %s", pinRes.Code, pinRes.Body.String())
+	}
+	var pin api.ArenaPinComment
+	_ = json.NewDecoder(pinRes.Body).Decode(&pin)
+
+	resolvePin := doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/arena/pins/"+pin.Id.String(), map[string]any{
+		"resolved": true,
+	}, ownerCookie)
+	if resolvePin.Code != http.StatusOK {
+		t.Fatalf("resolve pin = %d: %s", resolvePin.Code, resolvePin.Body.String())
+	}
+
+	vote1 := doJSONRequest(t, h, http.MethodPut, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/vote", map[string]any{"voted": true}, bobCookie)
+	if vote1.Code != http.StatusOK {
+		t.Fatalf("vote1 = %d", vote1.Code)
+	}
+	vote2 := doJSONRequest(t, h, http.MethodPut, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/vote", map[string]any{"voted": true}, bobCookie)
+	var voteResp api.ArenaVoteResponse
+	_ = json.NewDecoder(vote2.Body).Decode(&voteResp)
+	if voteResp.VoteCount != 1 || !voteResp.CallerVoted {
+		t.Fatalf("idempotent vote = %+v", voteResp)
+	}
+
+	// F4.4: Merge conflict fails closed 409 without mutating topic or destroying previews.
+	gitAd.mergeErr = gitadapter.ErrMergeConflict
+	conflictAdopt := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
+		"candidateId": candA.Id,
+	}, ownerCookie)
+	if conflictAdopt.Code != http.StatusConflict {
+		t.Fatalf("merge conflict adopt = %d, want 409", conflictAdopt.Code)
+	}
+	if len(previewRt.destroyed) != 0 {
+		t.Fatalf("no previews should be destroyed on merge conflict")
+	}
+	gitAd.mergeErr = nil
+
+	// Successful adopt merges winner, marks task done, destroys candB container + sleeps candB workspace,
+	// and honestly marks candC as cleanup_failed when preview-ctr-fail errors while still completing cleanup!
+	previewRt.failID = "preview-ctr-fail"
+	adoptRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
+		"candidateId":       candA.Id,
+		"cleanupWorkspaces": true,
+	}, ownerCookie)
+	if adoptRes.Code != http.StatusOK {
+		t.Fatalf("adopt candidate A = %d: %s", adoptRes.Code, adoptRes.Body.String())
+	}
+	var adoptBody api.AdoptArenaCandidateResponse
+	_ = json.NewDecoder(adoptRes.Body).Decode(&adoptBody)
+	if adoptBody.Detail.Topic.Status != api.ArenaTopicStatusAdopted || adoptBody.MergeCommitSha != "mergedsha999" {
+		t.Fatalf("unexpected adopt response: %+v", adoptBody.Detail.Topic)
+	}
+	if len(adoptBody.CleanupResults) != 2 {
+		t.Fatalf("expected 2 cleanup results, got %d", len(adoptBody.CleanupResults))
+	}
+	seenCleanedB := false
+	seenFailedC := false
+	for _, cr := range adoptBody.CleanupResults {
+		if cr.CandidateId == candB.Id && cr.CleanupStatus == api.ArenaCleanupStatusCleaned && cr.WorkspaceSlept && cr.PreviewDestroyed {
+			seenCleanedB = true
+		}
+		if cr.CandidateId == candC.Id && cr.CleanupStatus == api.ArenaCleanupStatusCleanupFailed && cr.CleanupError != "" {
+			seenFailedC = true
+		}
+	}
+	if !seenCleanedB || !seenFailedC {
+		t.Fatalf("unexpected per-sibling cleanup results: %+v", adoptBody.CleanupResults)
+	}
+
+	// Route resolution for eliminated candB reports destroyed, and voting on eliminated candB returns 409.
+	routeBAfter := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/arena/preview/"+candB.PreviewRouteSlug, nil, ownerCookie)
+	var resolvedAfter api.PreviewRouteResolution
+	_ = json.NewDecoder(routeBAfter.Body).Decode(&resolvedAfter)
+	if resolvedAfter.Status != api.PreviewArtifactStatusDestroyed {
+		t.Fatalf("eliminated route status = %s, want destroyed", resolvedAfter.Status)
+	}
+	voteElim := doJSONRequest(t, h, http.MethodPut, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candB.Id.String()+"/vote", map[string]any{"voted": true}, ownerCookie)
+	if voteElim.Code != http.StatusConflict {
+		t.Fatalf("vote eliminated candidate = %d, want 409", voteElim.Code)
+	}
+
+	// Capability gates: disabling arena_adopt_cleanup blocks adopt with 403 CAPABILITY_DISABLED.
+	_ = doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/arena_adopt_cleanup", map[string]any{"enabled": false}, ownerCookie)
+	blockedAdopt := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{"candidateId": candA.Id}, ownerCookie)
+	if blockedAdopt.Code != http.StatusForbidden || !strings.Contains(blockedAdopt.Body.String(), "CAPABILITY_DISABLED") {
+		t.Fatalf("disabled arena_adopt_cleanup = %d: %s", blockedAdopt.Code, blockedAdopt.Body.String())
+	}
+}

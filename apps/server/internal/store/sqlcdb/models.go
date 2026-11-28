@@ -8,6 +8,64 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type HymnArenaCandidate struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	TopicID            pgtype.UUID        `json:"topic_id"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	BranchName         string             `json:"branch_name"`
+	Label              string             `json:"label"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	PreviewContainerID string             `json:"preview_container_id"`
+	PreviewRouteSlug   string             `json:"preview_route_slug"`
+	Status             string             `json:"status"`
+	CleanupStatus      string             `json:"cleanup_status"`
+	CleanupError       string             `json:"cleanup_error"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnArenaPinComment struct {
+	ID             pgtype.UUID        `json:"id"`
+	TeamID         pgtype.UUID        `json:"team_id"`
+	TopicID        pgtype.UUID        `json:"topic_id"`
+	CandidateID    pgtype.UUID        `json:"candidate_id"`
+	AuthorMemberID pgtype.UUID        `json:"author_member_id"`
+	ArtifactID     pgtype.UUID        `json:"artifact_id"`
+	XPct           float64            `json:"x_pct"`
+	YPct           float64            `json:"y_pct"`
+	AnchorPath     string             `json:"anchor_path"`
+	Body           string             `json:"body"`
+	Resolved       bool               `json:"resolved"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnArenaTopic struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	RepoID             pgtype.UUID        `json:"repo_id"`
+	TaskID             pgtype.UUID        `json:"task_id"`
+	Title              string             `json:"title"`
+	Description        string             `json:"description"`
+	BaseBranch         string             `json:"base_branch"`
+	BaseCommitSha      string             `json:"base_commit_sha"`
+	Status             string             `json:"status"`
+	AdoptedCandidateID pgtype.UUID        `json:"adopted_candidate_id"`
+	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnArenaVote struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	TopicID     pgtype.UUID        `json:"topic_id"`
+	CandidateID pgtype.UUID        `json:"candidate_id"`
+	MemberID    pgtype.UUID        `json:"member_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type HymnGitRepository struct {
 	ID                    pgtype.UUID        `json:"id"`
 	TeamID                pgtype.UUID        `json:"team_id"`
@@ -55,6 +113,21 @@ type HymnPersonalWorkspace struct {
 	LastSleptAt                pgtype.Timestamptz `json:"last_slept_at"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnPreviewArtifact struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	CandidateID        pgtype.UUID        `json:"candidate_id"`
+	ArtifactType       string             `json:"artifact_type"`
+	Status             string             `json:"status"`
+	PreviewUrl         string             `json:"preview_url"`
+	ScreenshotUrl      string             `json:"screenshot_url"`
+	OpenapiDiffJson    string             `json:"openapi_diff_json"`
+	PerfMetricsJson    string             `json:"perf_metrics_json"`
+	SampleResponseJson string             `json:"sample_response_json"`
+	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
 type HymnSession struct {

@@ -29,6 +29,9 @@ func TestBranchHelpersAndRepoURLValidation(t *testing.T) {
 	if got := gitadapter.BuildTaskBranchName("doc", 7, "Update API Docs"); got != "docs/task-7-update-api-docs" {
 		t.Fatalf("BuildTaskBranchName(doc) = %q", got)
 	}
+	if got := gitadapter.BuildArenaBranchName("11111111-2222-3333-4444-555555555555", "Neon Hero Layout"); got != "arena/11111111-neon-hero-layout" {
+		t.Fatalf("BuildArenaBranchName() = %q", got)
+	}
 
 	branchTests := []struct {
 		branch  string
@@ -240,6 +243,58 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			DefaultBranch: "main",
 		}, "tok", gitadapter.SyncBookmark{}); !errors.Is(err, gitadapter.ErrSourceUnavailable) {
 			t.Fatalf("metadata redirect err = %v, want ErrSourceUnavailable", err)
+		}
+	})
+
+	t.Run("head sha and merge branch success, conflict, and unavailable", func(t *testing.T) {
+		t.Parallel()
+		client := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/git/ref/heads/main"):
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"object":{"sha":"base1234"}}`)),
+						Header:     make(http.Header),
+					}, nil
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/merges"):
+					raw, _ := io.ReadAll(req.Body)
+					if strings.Contains(string(raw), `"conflict"`) {
+						return &http.Response{
+							StatusCode: http.StatusConflict,
+							Body:       io.NopCloser(strings.NewReader(`{"message":"Merge conflict"}`)),
+							Header:     make(http.Header),
+						}, nil
+					}
+					return &http.Response{
+						StatusCode: http.StatusCreated,
+						Body:       io.NopCloser(strings.NewReader(`{"sha":"merged5678","html_url":"https://github.com/acme/web/commit/merged5678"}`)),
+						Header:     make(http.Header),
+					}, nil
+				default:
+					return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				}
+			}),
+		}
+
+		adapter := gitadapter.NewHTTPAdapter(client)
+		repo := gitadapter.Repository{
+			Provider:      "github",
+			RemoteURL:     "https://github.com/acme/web",
+			Owner:         "acme",
+			RepoName:      "web",
+			DefaultBranch: "main",
+		}
+		sha, err := adapter.GetHeadCommitSHA(context.Background(), repo, "tok", "main")
+		if err != nil || sha != "base1234" {
+			t.Fatalf("GetHeadCommitSHA() = %q, err = %v", sha, err)
+		}
+		res, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "arena/11111111-clean", "Adopt clean")
+		if err != nil || res.MergeCommitSHA != "merged5678" {
+			t.Fatalf("MergeBranch() = %+v, err = %v", res, err)
+		}
+		if _, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "conflict", "Adopt conflict"); !errors.Is(err, gitadapter.ErrMergeConflict) {
+			t.Fatalf("MergeBranch(conflict) err = %v, want ErrMergeConflict", err)
 		}
 	})
 }

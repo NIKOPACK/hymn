@@ -19,6 +19,13 @@
 - `F1.3 (my_desk_cli)`: Coder workspace orchestrator (`internal/workspace.CoderAdapter`) + `T3 Code` (`internal/harness.T3CodeAdapter`) mounting zero-secret BYOS volumes (`per_member_volume`, `team_shared_locked_volume`) or ephemeral LiteLLM virtual keys (`gateway_virtual_key_only`, `T3_ALLOW_DIRECT_LOGIN=false`), exposed in the minimalist 3-column `My Desk` UI.
 - `F1.5 (workspace_sleep_limit)`: Workspace Start/Wake, Sleep (0 MB RAM), Stop, activity heartbeat (`POST /workspaces/{workspaceId}/heartbeat`), per-workspace CPU/RAM/idle-timeout limits (`PATCH /workspaces/{workspaceId}/limits`), host-wide memory budget LRU eviction (`SleepManager.EnsureMemoryBudget`), and 60-second background idle-sleep sweeper.
 
+## Implemented Engineering Capabilities (Slice 3)
+
+- `F4.1 (branch_arena_core)`: Same-origin multi-branch exploration topics (`GET/POST /api/v1/teams/{teamId}/arena/topics`, `GET /api/v1/teams/{teamId}/arena/topics/{topicId}`) & branch candidates (`POST /api/v1/teams/{teamId}/arena/topics/{topicId}/candidates`) anchored to a shared `base_branch` / `base_commit_sha` via `GitAndIssueAdapter.GetHeadCommitSHA`, with optional personal My Desk launch.
+- `F4.2 (preview_artifacts)`: Hybrid Web/API `PreviewArtifact` reporting (`POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts`) with SSRF URL validation, JSON payload validation, canonical preview hosts (`previewSlug + "." + HYMN_DOMAIN`), and preview route resolution (`GET /api/v1/teams/{teamId}/arena/preview/{slug}`).
+- `F4.3 (arena_compare_pins)`: Side-by-side Split & Slider Web/API comparator in `BranchArenaView`, interactive `(xPct, yPct)` pin comments (`POST .../pins`, author/owner `PATCH /pins/{pinId}` resolve/reopen), and idempotent optimistic `<50 ms` voting (`PUT .../vote`).
+- `F4.4 (arena_adopt_cleanup)`: One-click `POST /api/v1/teams/{teamId}/arena/topics/{topicId}/adopt` merging the winning branch via Git provider (`ErrMergeConflict` fail-closed 409), transitioning linked task to `done`, destroying sibling preview containers (`internal/preview.RuntimeAdapter`), and auto-sleeping sibling desks under strict lock ordering while reporting honest per-sibling `cleaned` vs `cleanup_failed` outcomes.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
@@ -42,10 +49,10 @@
 | F3.1 | Simple Task Board & Git Adapter | `simple_task_board` | v0.1 | on | shipped | L1 Nav: Branch Arena / Tasks |
 | F3.2 | Task-to-Branch & Desk Launch | `task_branch_launch` | v0.1 | on | shipped | Task Card Action |
 | F3.6 | Live File-Lane Guardrails | `file_lane_guard` | v0.3 | off | planned | My Desk Collision Pill |
-| F4.1 | Multi-Branch Exploration | `branch_arena_core` | v0.1 | on | planned | L1 Nav: Branch Arena |
-| F4.2 | Hybrid Preview Artifacts | `preview_artifacts` | v0.1 | on | planned | L1 Nav: Branch Arena |
-| F4.3 | Split Compare, Pins & Voting | `arena_compare_pins` | v0.1 | on | planned | Branch Arena Comparator |
-| F4.4 | One-Click Adopt & Cleanup | `arena_adopt_cleanup` | v0.1 | on | planned | Branch Arena Card |
+| F4.1 | Multi-Branch Exploration | `branch_arena_core` | v0.1 | on | shipped | L1 Nav: Branch Arena |
+| F4.2 | Hybrid Preview Artifacts | `preview_artifacts` | v0.1 | on | shipped | L1 Nav: Branch Arena |
+| F4.3 | Split Compare, Pins & Voting | `arena_compare_pins` | v0.1 | on | shipped | Branch Arena Comparator |
+| F4.4 | One-Click Adopt & Cleanup | `arena_adopt_cleanup` | v0.1 | on | shipped | Branch Arena Card |
 | F4.6 | Hybrid Synthesis | `hybrid_synthesis` | v0.3 | off | planned | Branch Arena Comparator |
 | F4.7 | Shareable Review Link | `shareable_review_link` | v0.3 | off | planned | Branch Arena Top Bar |
 | F5.1 | QA Dual Desk & Preview View | `qa_desk_view` | v0.2 | off | planned | My Desk / Arena Filter |
