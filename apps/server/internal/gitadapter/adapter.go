@@ -310,12 +310,25 @@ func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, to
 			url.QueryEscape(baseBranch),
 		)
 		var existing []struct {
-			IID    int    `json:"iid"`
-			WebURL string `json:"web_url"`
+			IID             int    `json:"iid"`
+			WebURL          string `json:"web_url"`
+			SourceBranch    string `json:"source_branch"`
+			TargetBranch    string `json:"target_branch"`
+			SourceProjectID int64  `json:"source_project_id"`
+			TargetProjectID int64  `json:"target_project_id"`
 		}
-		if listErr := a.doJSON(ctx, http.MethodGet, listURL, token, "Bearer", nil, &existing); listErr == nil && len(existing) > 0 && existing[0].IID != 0 {
-			mrResp = existing[0]
-		} else {
+		if listErr := a.doJSON(ctx, http.MethodGet, listURL, token, "Bearer", nil, &existing); listErr == nil {
+			for _, mr := range existing {
+				branchMatch := (mr.SourceBranch == "" || mr.SourceBranch == headBranch) && (mr.TargetBranch == "" || mr.TargetBranch == baseBranch)
+				sameProject := mr.SourceProjectID > 0 && mr.SourceProjectID == mr.TargetProjectID
+				if mr.IID != 0 && branchMatch && sameProject {
+					mrResp.IID = mr.IID
+					mrResp.WebURL = mr.WebURL
+					break
+				}
+			}
+		}
+		if mrResp.IID == 0 {
 			return MergeBranchResult{}, fmt.Errorf("%w: gitlab merge request conflict", ErrMergeConflict)
 		}
 	} else if status < http.StatusOK || status >= http.StatusMultipleChoices {
@@ -370,21 +383,10 @@ func (a *HTTPAdapter) mergeForgejoBranch(ctx context.Context, repo Repository, t
 	}
 	if status == http.StatusConflict {
 		listURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/pulls?state=open&limit=50", origin, ownerPath, repoPath)
-		var openPRs []struct {
-			Number  int    `json:"number"`
-			HTMLURL string `json:"html_url"`
-			Base    struct {
-				Ref string `json:"ref"`
-			} `json:"base"`
-			Head struct {
-				Ref   string `json:"ref"`
-				Label string `json:"label"`
-			} `json:"head"`
-		}
+		var openPRs []forgejoPullRequest
 		if listErr := a.doJSON(ctx, http.MethodGet, listURL, token, "token", nil, &openPRs); listErr == nil {
 			for _, pr := range openPRs {
-				headMatch := pr.Head.Ref == headBranch || pr.Head.Label == headBranch || pr.Head.Label == repo.Owner+":"+headBranch
-				if pr.Base.Ref == baseBranch && headMatch && pr.Number != 0 {
+				if isSameRepoForgejoPR(repo, baseBranch, headBranch, pr) {
 					prResp.Number = pr.Number
 					prResp.HTMLURL = pr.HTMLURL
 					break
@@ -416,6 +418,64 @@ func (a *HTTPAdapter) mergeForgejoBranch(ctx context.Context, repo Repository, t
 		return MergeBranchResult{}, fmt.Errorf("%w: forgejo merge conflict", ErrMergeConflict)
 	}
 	return MergeBranchResult{}, fmt.Errorf("%w: forgejo merge status %d", ErrSourceUnavailable, mStatus)
+}
+
+type forgejoPRBranchRef struct {
+	Ref    string `json:"ref"`
+	Label  string `json:"label"`
+	RepoID int64  `json:"repo_id"`
+	Repo   *struct {
+		ID       int64  `json:"id"`
+		FullName string `json:"full_name"`
+	} `json:"repo"`
+}
+
+type forgejoPullRequest struct {
+	Number  int                `json:"number"`
+	HTMLURL string             `json:"html_url"`
+	Base    forgejoPRBranchRef `json:"base"`
+	Head    forgejoPRBranchRef `json:"head"`
+}
+
+func isSameRepoForgejoPR(repo Repository, baseBranch, headBranch string, pr forgejoPullRequest) bool {
+	if pr.Number == 0 || pr.Base.Ref != baseBranch || pr.Head.Ref != headBranch {
+		return false
+	}
+	if pr.Head.Label != "" {
+		exactBranch := pr.Head.Label == headBranch
+		ownerSuffix := ":" + headBranch
+		sameOwnerLabel := strings.HasSuffix(pr.Head.Label, ownerSuffix) &&
+			strings.EqualFold(strings.TrimSuffix(pr.Head.Label, ownerSuffix), repo.Owner)
+		if !exactBranch && !sameOwnerLabel {
+			return false
+		}
+	}
+
+	headRepoID := pr.Head.RepoID
+	if headRepoID == 0 && pr.Head.Repo != nil {
+		headRepoID = pr.Head.Repo.ID
+	}
+	baseRepoID := pr.Base.RepoID
+	if baseRepoID == 0 && pr.Base.Repo != nil {
+		baseRepoID = pr.Base.Repo.ID
+	}
+	if headRepoID != 0 || baseRepoID != 0 {
+		if headRepoID <= 0 || headRepoID != baseRepoID {
+			return false
+		}
+	}
+
+	expectedFullName := repo.Owner + "/" + repo.RepoName
+	if pr.Head.Repo != nil && pr.Head.Repo.FullName != "" && !strings.EqualFold(pr.Head.Repo.FullName, expectedFullName) {
+		return false
+	}
+	if pr.Base.Repo != nil && pr.Base.Repo.FullName != "" && !strings.EqualFold(pr.Base.Repo.FullName, expectedFullName) {
+		return false
+	}
+
+	hasRepoIDProof := headRepoID > 0 && headRepoID == baseRepoID
+	hasFullNameProof := pr.Head.Repo != nil && strings.EqualFold(pr.Head.Repo.FullName, expectedFullName)
+	return hasRepoIDProof || hasFullNameProof
 }
 
 func (a *HTTPAdapter) syncGitHub(ctx context.Context, repo Repository, token string, bookmark SyncBookmark) (SyncResult, error) {

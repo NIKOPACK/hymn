@@ -379,7 +379,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			t.Fatalf("github 204 MergeBranch = %+v, err = %v", ghRes, err)
 		}
 
-		// GitLab: POST MR returns 409 -> reuses existing open MR -> PUT merge succeeds.
+		// GitLab: POST MR returns 409 -> skips fork MR (!13) and reuses same-project open MR (!42) -> PUT merge succeeds.
 		glClient := &http.Client{
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				switch {
@@ -388,9 +388,15 @@ func TestHTTPAdapterProviders(t *testing.T) {
 				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/merge_requests"):
 					return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(`{"message":"Another open merge request already exists"}`)), Header: make(http.Header)}, nil
 				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/merge_requests"):
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"iid":42,"web_url":"https://gitlab.example.com/acme/web/-/merge_requests/42"}]`)), Header: make(http.Header)}, nil
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[
+						{"iid":13,"web_url":"https://gitlab.example.com/attacker/web/-/merge_requests/13","source_branch":"arena/branch","target_branch":"main","source_project_id":999,"target_project_id":10},
+						{"iid":42,"web_url":"https://gitlab.example.com/acme/web/-/merge_requests/42","source_branch":"arena/branch","target_branch":"main","source_project_id":10,"target_project_id":10}
+					]`)), Header: make(http.Header)}, nil
 				case req.Method == http.MethodPut && strings.HasSuffix(req.URL.Path, "/merge_requests/42/merge"):
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"merge_commit_sha":"glmerged42"}`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodPut && strings.HasSuffix(req.URL.Path, "/merge_requests/13/merge"):
+					t.Fatalf("merged fork MR !13 instead of same-project MR !42")
+					return nil, nil
 				default:
 					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 				}
@@ -406,7 +412,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			t.Fatalf("gitlab MergeBranch retry = %+v, err = %v", glMerged, err)
 		}
 
-		// Forgejo: POST pull returns 409 -> reuses matching open PR -> merge succeeds.
+		// Forgejo: POST pull returns 409 -> skips fork PR (#66) and reuses same-repo open PR (#77) -> merge succeeds.
 		fjClient := &http.Client{
 			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				switch {
@@ -415,9 +421,15 @@ func TestHTTPAdapterProviders(t *testing.T) {
 				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/pulls"):
 					return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(`{"message":"pull request already exists"}`)), Header: make(http.Header)}, nil
 				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/pulls"):
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"number":77,"html_url":"http://forgejo:3000/acme/web/pulls/77","base":{"ref":"main"},"head":{"ref":"arena/branch","label":"acme:arena/branch"}}]`)), Header: make(http.Header)}, nil
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[
+						{"number":66,"html_url":"http://forgejo:3000/acme/web/pulls/66","base":{"ref":"main","repo_id":10,"repo":{"id":10,"full_name":"acme/web"}},"head":{"ref":"arena/branch","label":"attacker:arena/branch","repo_id":99,"repo":{"id":99,"full_name":"attacker/web"}}},
+						{"number":77,"html_url":"http://forgejo:3000/acme/web/pulls/77","base":{"ref":"main","repo_id":10,"repo":{"id":10,"full_name":"acme/web"}},"head":{"ref":"arena/branch","label":"acme:arena/branch","repo_id":10,"repo":{"id":10,"full_name":"acme/web"}}}
+					]`)), Header: make(http.Header)}, nil
 				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/pulls/77/merge"):
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/pulls/66/merge"):
+					t.Fatalf("merged fork PR #66 instead of same-repo PR #77")
+					return nil, nil
 				default:
 					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 				}
@@ -431,6 +443,62 @@ func TestHTTPAdapterProviders(t *testing.T) {
 		fjMerged, err := fjAdapter.MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "Retry FJ merge")
 		if err != nil || fjMerged.MergeCommitSHA != "fjmerged77" || fjMerged.PRURL == "" {
 			t.Fatalf("forgejo MergeBranch retry = %+v, err = %v", fjMerged, err)
+		}
+
+		// Forgejo negative cases: foreign fork, same-owner different-repo fork, or missing repo metadata must fail closed with ErrMergeConflict and NEVER call /merge.
+		for _, tc := range []struct {
+			name    string
+			pullsJS string
+		}{
+			{
+				name:    "foreign fork same head ref",
+				pullsJS: `[{"number":81,"html_url":"http://forgejo:3000/acme/web/pulls/81","base":{"ref":"main","repo_id":10,"repo":{"id":10,"full_name":"acme/web"}},"head":{"ref":"arena/branch","label":"mallory:arena/branch","repo_id":999,"repo":{"id":999,"full_name":"mallory/web"}}}]`,
+			},
+			{
+				name:    "same owner fork with mismatched repo_id and label without owner prefix",
+				pullsJS: `[{"number":82,"html_url":"http://forgejo:3000/acme/web/pulls/82","base":{"ref":"main","repo_id":10,"repo":{"id":10,"full_name":"acme/web"}},"head":{"ref":"arena/branch","label":"acme:arena/branch","repo_id":88,"repo":{"id":88,"full_name":"acme/web-fork"}}}]`,
+			},
+			{
+				name:    "missing same-repo metadata fails closed",
+				pullsJS: `[{"number":83,"html_url":"http://forgejo:3000/acme/web/pulls/83","base":{"ref":"main"},"head":{"ref":"arena/branch","label":"arena/branch"}}]`,
+			},
+		} {
+			forkOnlyClient := &http.Client{
+				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/pulls") {
+						return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+					}
+					if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/pulls") {
+						return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.pullsJS)), Header: make(http.Header)}, nil
+					}
+					if strings.HasSuffix(req.URL.Path, "/merge") {
+						t.Fatalf("%s: attempted to merge unverified PR %s", tc.name, req.URL.Path)
+					}
+					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				}),
+			}
+			if _, err := gitadapter.NewHTTPAdapter(forkOnlyClient).MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "Reject fork"); !errors.Is(err, gitadapter.ErrMergeConflict) {
+				t.Fatalf("%s: err = %v, want ErrMergeConflict", tc.name, err)
+			}
+		}
+
+		// GitLab negative case: only fork MR (source_project_id != target_project_id) fails closed with ErrMergeConflict and NEVER calls /merge.
+		glForkClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/merge_requests") {
+					return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+				}
+				if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/merge_requests") {
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"iid":91,"web_url":"https://gitlab.example.com/fork/web/-/merge_requests/91","source_branch":"arena/branch","target_branch":"main","source_project_id":555,"target_project_id":10}]`)), Header: make(http.Header)}, nil
+				}
+				if strings.HasSuffix(req.URL.Path, "/merge") {
+					t.Fatalf("attempted to merge fork GitLab MR %s", req.URL.Path)
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+			}),
+		}
+		if _, err := gitadapter.NewHTTPAdapter(glForkClient).MergeBranch(context.Background(), glRepo, "tok", "main", "arena/branch", "Reject fork MR"); !errors.Is(err, gitadapter.ErrMergeConflict) {
+			t.Fatalf("gitlab fork MR err = %v, want ErrMergeConflict", err)
 		}
 	})
 }
