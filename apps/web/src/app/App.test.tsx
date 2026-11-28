@@ -1,38 +1,412 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { App } from "./App.tsx";
+import { HealthStatusCard } from "../features/health/HealthStatusCard.tsx";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
-describe("App progressive shell", () => {
-  it("renders exactly 2 primary navigation buttons plus settings", () => {
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.toString();
+  }
+  return input.url;
+}
+
+const sampleTeams = [
+  {
+    id: "11111111-1111-1111-1111-111111111111",
+    name: "Core-App",
+    gitProvider: "github",
+    modelAuthMode: "byos",
+    byosAccountSharing: "strict_personal",
+    aclMode: "egalitarian",
+    enabledCapabilities: [
+      "team_space_core",
+      "my_desk_cli",
+      "workspace_sleep_limit",
+      "model_auth_core",
+      "simple_task_board",
+      "task_branch_launch",
+      "branch_arena_core",
+      "preview_artifacts",
+      "arena_compare_pins",
+      "arena_adopt_cleanup",
+    ],
+    currentMemberId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    currentMemberIsOwner: true,
+    createdAt: "2026-11-28T00:00:00Z",
+  },
+  {
+    id: "22222222-2222-2222-2222-222222222222",
+    name: "Infra-Lab",
+    gitProvider: "forgejo",
+    modelAuthMode: "litellm_gateway",
+    byosAccountSharing: "strict_personal",
+    aclMode: "egalitarian",
+    enabledCapabilities: [
+      "team_space_core",
+      "my_desk_cli",
+      "workspace_sleep_limit",
+      "simple_task_board",
+      "task_branch_launch",
+      "branch_arena_core",
+      "preview_artifacts",
+      "arena_compare_pins",
+      "arena_adopt_cleanup",
+    ],
+    currentMemberId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    currentMemberIsOwner: false,
+    createdAt: "2026-11-28T00:01:00Z",
+  },
+];
+
+describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
+  it("renders invite-only registration gate when unauthenticated", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({ status: "ok", version: "0.1.0-test", db: "disabled" }),
-            {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            },
-          ),
-        ),
-      ),
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse(
+              { code: "UNAUTHENTICATED", message: "authentication required" },
+              401,
+            ),
+          );
+        }
+        if (url.endsWith("/api/v1/auth/config")) {
+          return Promise.resolve(
+            jsonResponse({
+              registrationMode: "invite_only",
+              bootstrapRequired: false,
+              dbAvailable: true,
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({}));
+      }),
     );
 
     render(<App />);
 
-    const nav = screen.getByRole("complementary", { name: "Primary navigation" });
-    const buttons = nav.querySelectorAll("button");
-    expect(buttons).toHaveLength(3);
+    await screen.findByText("Invite-only registration");
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+
+    const inviteInput = screen.getByLabelText(/Invite code/i);
+    expect(inviteInput).toBeTruthy();
+    expect((inviteInput as HTMLInputElement).required).toBe(true);
+  });
+
+  it("renders 10-second onboarding screen for zero-team users", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              user: {
+                id: "99999999-9999-9999-9999-999999999999",
+                email: "founder@hymn.dev",
+                displayName: "Founder",
+                createdAt: "2026-11-28T00:00:00Z",
+              },
+              teams: [],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({}));
+      }),
+    );
+
+    render(<App />);
+
+    await screen.findByText("Create or join a Team Space");
+    expect(screen.getByRole("button", { name: "GitHub" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "GitLab" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Forgejo" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "BYOS Subscription" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "LiteLLM Gateway" }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Invite code")).toBeTruthy();
+  });
+
+  it("renders 2 L1 nav icons + settings, switches teams, gates capabilities, classifies invites, and surfaces errors", async () => {
+    const pastIso = "2020-01-01T00:00:00Z";
+    const futureIso = "2099-01-01T00:00:00Z";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              user: {
+                id: "99999999-9999-9999-9999-999999999999",
+                email: "alice@hymn.dev",
+                displayName: "Alice",
+                createdAt: "2026-11-28T00:00:00Z",
+              },
+              teams: sampleTeams,
+            }),
+          );
+        }
+        if (url.endsWith("/api/v1/healthz")) {
+          return Promise.resolve(
+            jsonResponse({ status: "ok", version: "0.1.0-test", db: "ok" }),
+          );
+        }
+        if (url.endsWith("/api/v1/capabilities")) {
+          return Promise.resolve(
+            jsonResponse({
+              items: [
+                {
+                  key: "team_space_core",
+                  featureId: "F1.1",
+                  release: "v0.1",
+                  defaultEnabled: true,
+                },
+                {
+                  key: "model_auth_core",
+                  featureId: "F2.5",
+                  release: "v0.1",
+                  defaultEnabled: true,
+                },
+              ],
+            }),
+          );
+        }
+        if (url.includes("/model-auth")) {
+          return Promise.resolve(
+            jsonResponse({
+              teamId: sampleTeams[0]?.id,
+              modelAuthMode: "byos",
+              byosAccountSharing: "strict_personal",
+              gatewayBaseUrl: "",
+              defaultModel: "",
+              rpmLimit: 0,
+              monthlyBudgetCents: 0,
+              gatewayConfigured: false,
+              workspacePolicy: {
+                credentialMountPolicy: "per_member_volume",
+                directLoginAllowed: true,
+                staticCredentialCopyForbidden: true,
+                injectGatewayEnv: false,
+                upstreamSecretsInWorkspace: false,
+              },
+            }),
+          );
+        }
+        if (url.includes(`/teams/${sampleTeams[1]?.id ?? ""}/members`)) {
+          return Promise.resolve(
+            jsonResponse(
+              { code: "SOURCE_UNAVAILABLE", message: "db down" },
+              503,
+            ),
+          );
+        }
+        if (url.includes("/members")) {
+          return Promise.resolve(
+            jsonResponse({
+              items: [
+                {
+                  id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                  teamId: sampleTeams[0]?.id,
+                  memberType: "human",
+                  displayName: "Alice",
+                  email: "alice@hymn.dev",
+                  isOwner: true,
+                  createdAt: "2026-11-28T00:00:00Z",
+                },
+              ],
+            }),
+          );
+        }
+        if (url.includes("/invites")) {
+          return Promise.resolve(
+            jsonResponse({
+              items: [
+                {
+                  id: "inv-active",
+                  teamId: sampleTeams[0]?.id,
+                  code: "HYMN-ACTV-0001-0001",
+                  maxUses: 5,
+                  useCount: 1,
+                  expiresAt: futureIso,
+                  revoked: false,
+                  createdAt: "2026-11-28T00:00:00Z",
+                },
+                {
+                  id: "inv-expired",
+                  teamId: sampleTeams[0]?.id,
+                  code: "HYMN-EXPD-0002-0002",
+                  maxUses: 5,
+                  useCount: 0,
+                  expiresAt: pastIso,
+                  revoked: false,
+                  createdAt: "2026-11-28T00:00:00Z",
+                },
+                {
+                  id: "inv-exhausted",
+                  teamId: sampleTeams[0]?.id,
+                  code: "HYMN-FULL-0003-0003",
+                  maxUses: 2,
+                  useCount: 2,
+                  expiresAt: futureIso,
+                  revoked: false,
+                  createdAt: "2026-11-28T00:00:00Z",
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({}));
+      }),
+    );
+
+    const { container } = render(<App />);
+
+    const nav = await screen.findByRole("complementary", {
+      name: "Primary navigation",
+    });
+    expect(nav.querySelectorAll("button")).toHaveLength(3);
     expect(screen.getByRole("button", { name: "My Desk" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Branch Arena" })).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Capability Blocks Settings" }),
     ).toBeTruthy();
+
+    // Keyboard chord G 2 switches to Branch Arena; G 1 switches back to My Desk.
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "2" });
+    expect(screen.getByRole("heading", { name: "Branch Arena" })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "1" });
+    expect(screen.getByRole("heading", { name: "My Desk" })).toBeTruthy();
+
+    // Cmd+K opens command palette.
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(
+      screen.getByRole("dialog", { name: "Command palette" }),
+    ).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // Open settings drawer on Core-App (model_auth_core enabled) and inspect all 3 tabs + invite statuses.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    await screen.findByText("Opt-in blocks (v0.2 – v0.3)");
+    expect(screen.getByRole("button", { name: "Model Gateway" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Model Gateway" }));
+    await screen.findByText("Workspace zero-secret enforcement");
+
+    fireEvent.click(screen.getByRole("button", { name: "Team & Invites" }));
+    await screen.findByText("HYMN-ACTV-0001-0001");
+    expect(screen.getByText(/1\/5 used · active/i)).toBeTruthy();
+    expect(screen.getByText(/0\/5 used · expired/i)).toBeTruthy();
+    expect(screen.getByText(/2\/2 used · exhausted/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close settings drawer" }));
+
+    // Switch team to Infra-Lab (model_auth_core disabled, members query fails with 503).
+    fireEvent.click(screen.getByRole("button", { name: "Active team Core-App" }));
+    fireEvent.click(screen.getByRole("option", { name: /Infra-Lab/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Active team Infra-Lab" }),
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    await screen.findByText("Opt-in blocks (v0.2 – v0.3)");
+    expect(screen.queryByRole("button", { name: "Model Gateway" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Team & Invites" }));
+    await screen.findByRole("alert");
+    expect(screen.getByRole("alert").textContent).toContain("SOURCE_UNAVAILABLE");
+
+    // Ensure zero native emoji characters are rendered in production DOM.
+    const emojiPattern = /\p{Extended_Pictographic}/u;
+    expect(emojiPattern.test(container.textContent)).toBe(false);
+  });
+
+  it("renders honest non-green health status when db is unavailable or disabled", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          jsonResponse({
+            status: "ok",
+            version: "0.1.0-test",
+            db: "unavailable",
+          }),
+        ),
+      ),
+    );
+
+    const qc1 = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { container, unmount } = render(
+      <QueryClientProvider client={qc1}>
+        <HealthStatusCard />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("SOURCE_UNAVAILABLE · db: unavailable");
+    expect(container.querySelector(".bg-emerald-400")).toBeNull();
+    expect(container.querySelector(".bg-red-400")).toBeTruthy();
+    unmount();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          jsonResponse({
+            status: "ok",
+            version: "0.1.0-test",
+            db: "disabled",
+          }),
+        ),
+      ),
+    );
+    const qc2 = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const res2 = render(
+      <QueryClientProvider client={qc2}>
+        <HealthStatusCard />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("db: disabled · degraded");
+    expect(res2.container.querySelector(".bg-emerald-400")).toBeNull();
+    expect(res2.container.querySelector(".bg-amber-400")).toBeTruthy();
   });
 });

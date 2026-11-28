@@ -7,11 +7,16 @@
 - `acl.Engine.Check`: Unified authorization stub (`apps/server/internal/acl`) enforcing cross-team isolation, fail-closed `SOURCE_UNAVAILABLE`, and governance `Team Owner` protection.
 - PostgreSQL schema & migrations (`hymn.users`, `hymn.team_spaces`, `hymn.team_members`, `hymn.team_capabilities`) via `goose` + `sqlc`.
 
+## Implemented Engineering Capabilities (Slice 1)
+
+- `F1.1 (team_space_core)`: Registration & login (`POST /api/v1/auth/register`, `/login`, `/logout`, `/me`, `/config`) gated by `HYMN_REGISTRATION_MODE` (`invite_only` with advisory-locked first-user bootstrap | `open`), PBKDF2-HMAC-SHA256 passwords, opaque HTTP-only cookie sessions with same-origin CSRF middleware (`HYMN_TRUSTED_ORIGINS`), 10-second team creation (`github|gitlab|forgejo` × `byos|litellm_gateway`), invite code join/revoke, top-bar multi-team isolation switcher, bottom-left capability blocks drawer, and PostgreSQL-backed `acl.Directory` (`store.NewACLDirectory`, verified against PostgreSQL 16).
+- `F2.5 Base (model_auth_core)`: Dual-track team model auth configuration (`GET/PATCH /api/v1/teams/{teamId}/model-auth`, `POST /api/v1/teams/{teamId}/model-auth/check`) gated by `requireTeamCapability("model_auth_core")`, supporting BYOS (`strict_personal` | `team_shared`) and LiteLLM Gateway (`gateway_virtual_key_only`) policies with fail-closed `SOURCE_UNAVAILABLE` health checks and zero upstream secret leakage.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| F1.1 | Team Space & Auth | `team_space_core` | v0.1 | on | planned | Top-bar Team Switcher |
+| F1.1 | Team Space & Auth | `team_space_core` | v0.1 | on | shipped | Top-bar Team Switcher |
 | F1.2 | Workspace Blueprints | `workspace_blueprints` | v0.2 | off | planned | Settings -> Capability Blocks |
 | F1.3 | Personal Workspace (`My Desk`) | `my_desk_cli` | v0.1 | on | planned | L1 Nav: My Desk |
 | F1.4 | Workspace Snapshot & Handoff | `workspace_snapshot_handoff` | v0.2 | off | planned | My Desk Top Bar |
@@ -25,7 +30,7 @@
 | F2.2 | Zero-Key SSH Proxy | `ssh_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
 | F2.3 | Zero-Password SQL AST Proxy | `sql_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
 | F2.4 | Container Controlled Actions | `container_action_proxy` | v0.2 | off | planned | Access & Resource Map |
-| F2.5 | Dual-Track Model Auth & HTTP Proxy | `model_auth_core` | v0.1 | on | planned | Settings -> Model Gateway |
+| F2.5 | Dual-Track Model Auth & HTTP Proxy | `model_auth_core` | v0.1 | on | shipped | Settings -> Model Gateway |
 | F2.6 | High-Risk Approval & Audit | `high_risk_approval` | v0.3 | off | planned | Real-time Approval Overlay |
 | F3.1 | Simple Task Board & Git Adapter | `simple_task_board` | v0.1 | on | planned | L1 Nav: Branch Arena / Tasks |
 | F3.2 | Task-to-Branch & Desk Launch | `task_branch_launch` | v0.1 | on | planned | Task Card Action |

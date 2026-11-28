@@ -1,0 +1,1062 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
+import {
+  hasCapability,
+  type ByosAccountSharing,
+  type CapabilityKey,
+  type ModelAuthMode,
+  type ModelGatewayCheckResponse,
+  type Team,
+  type TeamInvite,
+} from "../../api/types.ts";
+import {
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  RefreshIcon,
+  ShieldIcon,
+  SlidersIcon,
+  TrashIcon,
+  UsersIcon,
+} from "../../shared/ui/Icons.tsx";
+
+export type SettingsTab = "capabilities" | "model_auth" | "members";
+type InviteStatus = "revoked" | "expired" | "exhausted" | "active";
+
+interface SettingsDrawerProps {
+  open: boolean;
+  activeTab: SettingsTab;
+  onTabChange: (tab: SettingsTab) => void;
+  team: Team;
+  onTeamUpdated: (team: Team) => void;
+  onClose: () => void;
+}
+
+interface ModelAuthDraft {
+  teamId: string;
+  modelMode: ModelAuthMode;
+  byosSharing: ByosAccountSharing;
+  gatewayBaseUrl: string;
+  defaultModel: string;
+  rpmLimit: string;
+  monthlyBudgetCents: string;
+}
+
+interface ScopedNotice {
+  teamId: string;
+  message: string;
+}
+
+const OPT_IN_GROUPS: ReadonlyArray<{
+  id: string;
+  label: string;
+  release: "v0.2" | "v0.3";
+}> = [
+  { id: "tree_acl", label: "Tree ACL & Custom Roles", release: "v0.2" },
+  {
+    id: "secret_proxies",
+    label: "Zero-Secret SSH, SQL & Container Proxy",
+    release: "v0.2",
+  },
+  {
+    id: "snapshot_blueprints",
+    label: "Workspace Blueprints & Snapshot Relay",
+    release: "v0.2",
+  },
+  {
+    id: "qa_bug_ball",
+    label: "Preview Bug Ball & 60s Replay",
+    release: "v0.2",
+  },
+  {
+    id: "delivery_gates",
+    label: "Trust Proof Card, DCO & Doc Gates",
+    release: "v0.3",
+  },
+  {
+    id: "lane_context",
+    label: "Live File-Lane Guardrails & Context Freshness",
+    release: "v0.3",
+  },
+  {
+    id: "team_bots",
+    label: "Team Bot Members & Async Queue",
+    release: "v0.3",
+  },
+];
+
+function getInviteStatus(inv: TeamInvite): InviteStatus {
+  if (inv.revoked) {
+    return "revoked";
+  }
+  const expiresMs = Date.parse(inv.expiresAt);
+  if (!Number.isNaN(expiresMs) && expiresMs <= Date.now()) {
+    return "expired";
+  }
+  if (inv.useCount >= inv.maxUses) {
+    return "exhausted";
+  }
+  return "active";
+}
+
+function readScopedMessage(notice: ScopedNotice | null, teamId: string): string | null {
+  if (notice === null || notice.teamId !== teamId) {
+    return null;
+  }
+  return notice.message;
+}
+
+export function SettingsDrawer({
+  open,
+  activeTab,
+  onTabChange,
+  team,
+  onTeamUpdated,
+  onClose,
+}: SettingsDrawerProps) {
+  const queryClient = useQueryClient();
+  const [capErrorNotice, setCapErrorNotice] = useState<ScopedNotice | null>(null);
+  const [modelDraft, setModelDraft] = useState<ModelAuthDraft | null>(null);
+  const [modelMsgNotice, setModelMsgNotice] = useState<ScopedNotice | null>(null);
+  const [modelErrNotice, setModelErrNotice] = useState<ScopedNotice | null>(null);
+  const [gatewayProbe, setGatewayProbe] = useState<{
+    teamId: string;
+    ok: boolean;
+    result?: ModelGatewayCheckResponse;
+    error?: string;
+  } | null>(null);
+  const [inviteMaxUses, setInviteMaxUses] = useState("5");
+  const [inviteHours, setInviteHours] = useState("72");
+  const [inviteErrNotice, setInviteErrNotice] = useState<ScopedNotice | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+
+  const modelAuthEnabled = hasCapability(team, "model_auth_core");
+  const effectiveTab: SettingsTab =
+    !modelAuthEnabled && activeTab === "model_auth"
+      ? "capabilities"
+      : activeTab;
+
+  const capError = readScopedMessage(capErrorNotice, team.id);
+  const modelMsg = readScopedMessage(modelMsgNotice, team.id);
+  const modelErr = readScopedMessage(modelErrNotice, team.id);
+  const inviteErr = readScopedMessage(inviteErrNotice, team.id);
+
+  const capabilitiesQuery = useQuery({
+    queryKey: ["capabilities"],
+    enabled: open && effectiveTab === "capabilities",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/capabilities");
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load capabilities catalog"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const modelAuthQuery = useQuery({
+    queryKey: ["team-model-auth", team.id],
+    enabled: open && modelAuthEnabled && effectiveTab === "model_auth",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/model-auth", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load model auth config"),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const membersQuery = useQuery({
+    queryKey: ["team-members", team.id],
+    enabled: open && effectiveTab === "members",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/members", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load team members"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const invitesQuery = useQuery({
+    queryKey: ["team-invites", team.id],
+    enabled: open && effectiveTab === "members",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/invites", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load team invites"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const baseModelDraft: ModelAuthDraft = {
+    teamId: team.id,
+    modelMode: modelAuthQuery.data?.modelAuthMode ?? team.modelAuthMode,
+    byosSharing:
+      modelAuthQuery.data?.byosAccountSharing ?? team.byosAccountSharing,
+    gatewayBaseUrl: modelAuthQuery.data?.gatewayBaseUrl ?? "",
+    defaultModel: modelAuthQuery.data?.defaultModel ?? "",
+    rpmLimit: String(modelAuthQuery.data?.rpmLimit ?? 0),
+    monthlyBudgetCents: String(modelAuthQuery.data?.monthlyBudgetCents ?? 0),
+  };
+
+  const activeDraft =
+    modelDraft !== null && modelDraft.teamId === team.id
+      ? modelDraft
+      : baseModelDraft;
+
+  const activeProbe =
+    gatewayProbe !== null && gatewayProbe.teamId === team.id
+      ? gatewayProbe
+      : null;
+
+  const updateDraft = (patch: Partial<Omit<ModelAuthDraft, "teamId">>) => {
+    setModelDraft({
+      ...activeDraft,
+      ...patch,
+      teamId: team.id,
+    });
+  };
+
+  const toggleCapabilityMutation = useMutation({
+    mutationFn: async (vars: { key: CapabilityKey; enabled: boolean }) => {
+      const res = await apiClient.PATCH(
+        "/api/v1/teams/{teamId}/capabilities/{capabilityKey}",
+        {
+          params: { path: { teamId: team.id, capabilityKey: vars.key } },
+          body: { enabled: vars.enabled },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to update capability"),
+        );
+      }
+      return res.data;
+    },
+    onMutate: (vars) => {
+      setCapErrorNotice(null);
+      const previous = team;
+      const nextCaps = vars.enabled
+        ? Array.from(new Set([...team.enabledCapabilities, vars.key])).sort()
+        : team.enabledCapabilities.filter((k) => k !== vars.key);
+      onTeamUpdated({ ...team, enabledCapabilities: nextCaps });
+      return { previous };
+    },
+    onError: (err, _vars, context) => {
+      if (context?.previous !== undefined) {
+        onTeamUpdated(context.previous);
+      }
+      setCapErrorNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to update capability"),
+      });
+    },
+    onSuccess: (updatedTeam) => {
+      onTeamUpdated(updatedTeam);
+      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+    },
+  });
+
+  const saveModelAuthMutation = useMutation({
+    mutationFn: async () => {
+      const parsedRpm = Number.parseInt(activeDraft.rpmLimit, 10);
+      const parsedBudget = Number.parseInt(activeDraft.monthlyBudgetCents, 10);
+      const res = await apiClient.PATCH("/api/v1/teams/{teamId}/model-auth", {
+        params: { path: { teamId: team.id } },
+        body: {
+          modelAuthMode: activeDraft.modelMode,
+          byosAccountSharing: activeDraft.byosSharing,
+          gatewayBaseUrl: activeDraft.gatewayBaseUrl.trim(),
+          defaultModel: activeDraft.defaultModel.trim(),
+          rpmLimit: Number.isNaN(parsedRpm) ? 0 : parsedRpm,
+          monthlyBudgetCents: Number.isNaN(parsedBudget) ? 0 : parsedBudget,
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to save model auth"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (data) => {
+      setModelErrNotice(null);
+      setModelMsgNotice({ teamId: team.id, message: "Model auth policy saved" });
+      setModelDraft(null);
+      setGatewayProbe(null);
+      queryClient.setQueryData(["team-model-auth", team.id], data);
+      onTeamUpdated({
+        ...team,
+        modelAuthMode: data.modelAuthMode,
+        byosAccountSharing: data.byosAccountSharing,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+    },
+    onError: (err) => {
+      setModelMsgNotice(null);
+      setModelErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to save model auth"),
+      });
+    },
+  });
+
+  const checkGatewayMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/model-auth/check",
+        {
+          params: { path: { teamId: team.id } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Gateway check failed"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (result) => {
+      setGatewayProbe({ teamId: team.id, ok: true, result });
+    },
+    onError: (err) => {
+      setGatewayProbe({
+        teamId: team.id,
+        ok: false,
+        error: extractApiErrorMessage(err, "SOURCE_UNAVAILABLE"),
+      });
+    },
+  });
+
+  const createInviteMutation = useMutation({
+    mutationFn: async () => {
+      const parsedUses = Number.parseInt(inviteMaxUses, 10);
+      const parsedHours = Number.parseInt(inviteHours, 10);
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/invites", {
+        params: { path: { teamId: team.id } },
+        body: {
+          maxUses: Number.isNaN(parsedUses) ? 5 : parsedUses,
+          expiresInHours: Number.isNaN(parsedHours) ? 72 : parsedHours,
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to create invite"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setInviteErrNotice(null);
+      void queryClient.invalidateQueries({ queryKey: ["team-invites", team.id] });
+    },
+    onError: (err) => {
+      setInviteErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to create invite"),
+      });
+    },
+  });
+
+  const revokeInviteMutation = useMutation({
+    mutationFn: async (inviteId: string) => {
+      const res = await apiClient.DELETE(
+        "/api/v1/teams/{teamId}/invites/{inviteId}",
+        {
+          params: { path: { teamId: team.id, inviteId } },
+        },
+      );
+      if (!res.response.ok) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to revoke invite"),
+        );
+      }
+    },
+    onSuccess: () => {
+      setInviteErrNotice(null);
+      void queryClient.invalidateQueries({ queryKey: ["team-invites", team.id] });
+    },
+    onError: (err) => {
+      setInviteErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to revoke invite"),
+      });
+    },
+  });
+
+  const handleCopyInvite = async (inviteId: string, code: string) => {
+    setInviteErrNotice(null);
+    if (
+      typeof navigator === "undefined" ||
+      typeof navigator.clipboard === "undefined"
+    ) {
+      setInviteErrNotice({
+        teamId: team.id,
+        message: "Clipboard access unavailable in this browser context",
+      });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedInviteId(inviteId);
+    } catch (err) {
+      setInviteErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to copy invite code"),
+      });
+    }
+  };
+
+  if (!open) {
+    return null;
+  }
+
+  const v01Capabilities = (capabilitiesQuery.data ?? []).filter(
+    (c) => c.release === "v0.1",
+  );
+
+  const visibleTabs = [
+    {
+      id: "capabilities" as const,
+      label: "Capability Blocks",
+      Icon: SlidersIcon,
+    },
+    ...(modelAuthEnabled
+      ? [
+          {
+            id: "model_auth" as const,
+            label: "Model Gateway",
+            Icon: ShieldIcon,
+          },
+        ]
+      : []),
+    {
+      id: "members" as const,
+      label: "Team & Invites",
+      Icon: UsersIcon,
+    },
+  ];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Team settings and capability blocks"
+      className="fixed inset-0 z-40 flex justify-end bg-black/50"
+      onClick={onClose}
+    >
+      <div
+        className="flex h-full w-full max-w-lg flex-col border-l border-zinc-800 bg-zinc-950 text-zinc-100"
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+      >
+        <header className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold tracking-tight text-zinc-100">
+              {team.name} · Settings
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              {team.aclMode} ·{" "}
+              {team.currentMemberIsOwner ? "Team Owner" : "Egalitarian member"}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close settings drawer"
+            onClick={onClose}
+            className="flex h-7 w-7 items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+          >
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        </header>
+
+        <nav
+          aria-label="Settings sections"
+          className={`grid border-b border-zinc-800/80 text-xs ${
+            visibleTabs.length === 3 ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
+          {visibleTabs.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-selected={effectiveTab === id}
+              onClick={() => {
+                onTabChange(id);
+              }}
+              className={`flex items-center justify-center gap-1.5 border-b-2 py-2.5 font-medium transition-colors ${
+                effectiveTab === id
+                  ? "border-zinc-100 text-zinc-100"
+                  : "border-transparent text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {effectiveTab === "capabilities" && (
+            <div className="space-y-6">
+              <section>
+                <div className="flex items-center justify-between border-b border-zinc-800/70 pb-2">
+                  <h3 className="text-[13px] font-medium text-zinc-100">
+                    Opt-in blocks (v0.2 – v0.3)
+                  </h3>
+                  <span className="font-mono text-xs text-zinc-500">
+                    default off
+                  </span>
+                </div>
+                <ul className="divide-y divide-zinc-900">
+                  {OPT_IN_GROUPS.map((group) => (
+                    <li
+                      key={group.id}
+                      className="flex items-center justify-between py-2.5 text-[13px]"
+                    >
+                      <div>
+                        <span className="text-zinc-200">{group.label}</span>
+                        <span className="ml-2 font-mono text-xs text-zinc-500">
+                          {group.release}
+                        </span>
+                      </div>
+                      <span className="font-mono text-xs text-zinc-500">
+                        off
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <section>
+                <div className="flex items-center justify-between border-b border-zinc-800/70 pb-2">
+                  <h3 className="text-[13px] font-medium text-zinc-100">
+                    Day-0 core blocks (v0.1)
+                  </h3>
+                  <span className="font-mono text-xs text-zinc-500">
+                    {String(team.enabledCapabilities.length)}/10 active
+                  </span>
+                </div>
+
+                {capError !== null && (
+                  <p role="alert" className="mt-2 text-xs text-red-400">
+                    {capError}
+                  </p>
+                )}
+
+                {capabilitiesQuery.isPending ? (
+                  <p className="py-3 text-xs text-zinc-400">
+                    Loading capabilities...
+                  </p>
+                ) : capabilitiesQuery.isError ? (
+                  <p role="alert" className="py-3 text-xs text-red-400">
+                    {extractApiErrorMessage(
+                      capabilitiesQuery.error,
+                      "Failed to load capabilities catalog",
+                    )}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-zinc-900">
+                    {v01Capabilities.map((cap) => {
+                      const enabled = team.enabledCapabilities.includes(cap.key);
+                      const locked =
+                        !team.currentMemberIsOwner ||
+                        cap.key === "team_space_core";
+                      return (
+                        <li
+                          key={cap.key}
+                          className="flex items-center justify-between py-2.5 text-[13px]"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono text-xs text-zinc-500">
+                              {cap.featureId}
+                            </span>{" "}
+                            <span className="text-zinc-200">{cap.key}</span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            aria-label={`Toggle ${cap.key}`}
+                            disabled={locked}
+                            onClick={() => {
+                              toggleCapabilityMutation.mutate({
+                                key: cap.key,
+                                enabled: !enabled,
+                              });
+                            }}
+                            className={`border px-2 py-0.5 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              enabled
+                                ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-300"
+                                : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                            }`}
+                          >
+                            {enabled ? "on" : "off"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </div>
+          )}
+
+          {effectiveTab === "model_auth" && (
+            <div className="space-y-5">
+              {modelAuthQuery.isPending ? (
+                <p className="text-xs text-zinc-400">
+                  Loading model gateway policy...
+                </p>
+              ) : modelAuthQuery.isError ? (
+                <p role="alert" className="text-xs text-red-400">
+                  {extractApiErrorMessage(
+                    modelAuthQuery.error,
+                    "Failed to load model auth config",
+                  )}
+                </p>
+              ) : (
+                <>
+                  <form
+                    className="space-y-4"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      saveModelAuthMutation.mutate();
+                    }}
+                  >
+                    <div>
+                      <span className="block text-xs text-zinc-400">
+                        Model auth mode
+                      </span>
+                      <div className="mt-1 grid grid-cols-2 gap-1.5">
+                        {(["byos", "litellm_gateway"] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            disabled={!team.currentMemberIsOwner}
+                            aria-pressed={activeDraft.modelMode === mode}
+                            onClick={() => {
+                              updateDraft({ modelMode: mode });
+                            }}
+                            className={`border px-2.5 py-1.5 font-mono text-xs transition-colors disabled:opacity-60 ${
+                              activeDraft.modelMode === mode
+                                ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                                : "border-zinc-800 bg-zinc-900/40 text-zinc-400"
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs text-zinc-400">
+                        BYOS credential isolation
+                      </span>
+                      <div className="mt-1 grid grid-cols-2 gap-1.5">
+                        {(["strict_personal", "team_shared"] as const).map(
+                          (sharing) => (
+                            <button
+                              key={sharing}
+                              type="button"
+                              disabled={!team.currentMemberIsOwner}
+                              aria-pressed={activeDraft.byosSharing === sharing}
+                              onClick={() => {
+                                updateDraft({ byosSharing: sharing });
+                              }}
+                              className={`border px-2.5 py-1.5 font-mono text-xs transition-colors disabled:opacity-60 ${
+                                activeDraft.byosSharing === sharing
+                                  ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                                  : "border-zinc-800 bg-zinc-900/40 text-zinc-400"
+                              }`}
+                            >
+                              {sharing}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="settings-gateway-url"
+                          className="block text-xs text-zinc-400"
+                        >
+                          Gateway URL
+                        </label>
+                        <input
+                          id="settings-gateway-url"
+                          type="url"
+                          disabled={!team.currentMemberIsOwner}
+                          value={activeDraft.gatewayBaseUrl}
+                          onChange={(e) => {
+                            updateDraft({ gatewayBaseUrl: e.target.value });
+                          }}
+                          placeholder="http://litellm:4000"
+                          className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 disabled:opacity-60"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="settings-default-model"
+                          className="block text-xs text-zinc-400"
+                        >
+                          Default model
+                        </label>
+                        <input
+                          id="settings-default-model"
+                          type="text"
+                          disabled={!team.currentMemberIsOwner}
+                          value={activeDraft.defaultModel}
+                          onChange={(e) => {
+                            updateDraft({ defaultModel: e.target.value });
+                          }}
+                          placeholder="claude-sonnet-4"
+                          className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 disabled:opacity-60"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="settings-rpm-limit"
+                          className="block text-xs text-zinc-400"
+                        >
+                          RPM limit
+                        </label>
+                        <input
+                          id="settings-rpm-limit"
+                          type="number"
+                          min={0}
+                          disabled={!team.currentMemberIsOwner}
+                          value={activeDraft.rpmLimit}
+                          onChange={(e) => {
+                            updateDraft({ rpmLimit: e.target.value });
+                          }}
+                          className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-xs tabular-nums text-zinc-100 disabled:opacity-60"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="settings-budget-cents"
+                          className="block text-xs text-zinc-400"
+                        >
+                          Monthly budget (cents)
+                        </label>
+                        <input
+                          id="settings-budget-cents"
+                          type="number"
+                          min={0}
+                          disabled={!team.currentMemberIsOwner}
+                          value={activeDraft.monthlyBudgetCents}
+                          onChange={(e) => {
+                            updateDraft({ monthlyBudgetCents: e.target.value });
+                          }}
+                          className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-xs tabular-nums text-zinc-100 disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    {modelErr !== null && (
+                      <p role="alert" className="text-xs text-red-400">
+                        {modelErr}
+                      </p>
+                    )}
+                    {modelMsg !== null && (
+                      <p className="text-xs text-emerald-400">{modelMsg}</p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={checkGatewayMutation.isPending}
+                        onClick={() => {
+                          checkGatewayMutation.mutate();
+                        }}
+                        className="inline-flex items-center gap-1.5 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-900 disabled:opacity-50"
+                      >
+                        <RefreshIcon className="h-3.5 w-3.5" />
+                        <span>Check gateway</span>
+                      </button>
+
+                      {team.currentMemberIsOwner && (
+                        <button
+                          type="submit"
+                          disabled={saveModelAuthMutation.isPending}
+                          className="border border-zinc-700 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                        >
+                          {saveModelAuthMutation.isPending
+                            ? "Saving..."
+                            : "Save policy"}
+                        </button>
+                      )}
+                    </div>
+                  </form>
+
+                  {activeProbe !== null && (
+                    <div className="flex items-center gap-2 border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-xs">
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          activeProbe.ok ? "bg-emerald-400" : "bg-red-400"
+                        }`}
+                      />
+                      <span className="font-mono text-zinc-200">
+                        {activeProbe.ok
+                          ? `${activeProbe.result?.status ?? "ok"} · ${activeProbe.result?.message ?? ""}`
+                          : activeProbe.error}
+                      </span>
+                    </div>
+                  )}
+
+                  <section className="border-t border-zinc-800/80 pt-4">
+                    <h3 className="text-xs font-medium text-zinc-300">
+                      Workspace zero-secret enforcement
+                    </h3>
+                    <dl className="mt-2 space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <dt className="text-zinc-500">Credential mount</dt>
+                        <dd className="font-mono text-zinc-200">
+                          {modelAuthQuery.data.workspacePolicy.credentialMountPolicy}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-zinc-500">Direct BYOS login</dt>
+                        <dd className="font-mono text-zinc-200">
+                          {String(
+                            modelAuthQuery.data.workspacePolicy.directLoginAllowed,
+                          )}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-zinc-500">
+                          Static token copy forbidden
+                        </dt>
+                        <dd className="font-mono text-zinc-200">
+                          {String(
+                            modelAuthQuery.data.workspacePolicy
+                              .staticCredentialCopyForbidden,
+                          )}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-zinc-500">
+                          Upstream secrets in container
+                        </dt>
+                        <dd className="font-mono text-zinc-200">
+                          {String(
+                            modelAuthQuery.data.workspacePolicy
+                              .upstreamSecretsInWorkspace,
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+                </>
+              )}
+            </div>
+          )}
+
+          {effectiveTab === "members" && (
+            <div className="space-y-6">
+              <section>
+                <div className="flex items-center justify-between border-b border-zinc-800/70 pb-2">
+                  <h3 className="text-[13px] font-medium text-zinc-100">
+                    Members
+                  </h3>
+                  <span className="font-mono text-xs text-zinc-500">
+                    {String(membersQuery.data?.length ?? 0)}
+                  </span>
+                </div>
+
+                {membersQuery.isPending ? (
+                  <p className="py-3 text-xs text-zinc-400">
+                    Loading team members...
+                  </p>
+                ) : membersQuery.isError ? (
+                  <p role="alert" className="py-3 text-xs text-red-400">
+                    {extractApiErrorMessage(
+                      membersQuery.error,
+                      "Failed to load team members",
+                    )}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-zinc-900">
+                    {membersQuery.data.map((m) => (
+                      <li
+                        key={m.id}
+                        className="flex items-center justify-between py-2.5 text-[13px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-zinc-200">
+                            {m.displayName}
+                          </div>
+                          <div className="truncate text-xs text-zinc-500">
+                            {m.memberType} · {m.email}
+                          </div>
+                        </div>
+                        {m.isOwner && (
+                          <span className="border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-200">
+                            Owner
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section>
+                <div className="border-b border-zinc-800/70 pb-2">
+                  <h3 className="text-[13px] font-medium text-zinc-100">
+                    Invite codes
+                  </h3>
+                </div>
+
+                <form
+                  className="mt-3 flex items-end gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    createInviteMutation.mutate();
+                  }}
+                >
+                  <div className="w-24">
+                    <label
+                      htmlFor="invite-max-uses"
+                      className="block text-xs text-zinc-400"
+                    >
+                      Max uses
+                    </label>
+                    <input
+                      id="invite-max-uses"
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={inviteMaxUses}
+                      onChange={(e) => {
+                        setInviteMaxUses(e.target.value);
+                      }}
+                      className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-xs tabular-nums text-zinc-100"
+                    />
+                  </div>
+                  <div className="w-24">
+                    <label
+                      htmlFor="invite-hours"
+                      className="block text-xs text-zinc-400"
+                    >
+                      Hours
+                    </label>
+                    <input
+                      id="invite-hours"
+                      type="number"
+                      min={1}
+                      max={720}
+                      value={inviteHours}
+                      onChange={(e) => {
+                        setInviteHours(e.target.value);
+                      }}
+                      className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-xs tabular-nums text-zinc-100"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={createInviteMutation.isPending}
+                    className="border border-zinc-700 bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                  >
+                    Generate invite
+                  </button>
+                </form>
+
+                {inviteErr !== null && (
+                  <p role="alert" className="mt-2 text-xs text-red-400">
+                    {inviteErr}
+                  </p>
+                )}
+
+                {invitesQuery.isPending ? (
+                  <p className="py-3 text-xs text-zinc-400">
+                    Loading invite codes...
+                  </p>
+                ) : invitesQuery.isError ? (
+                  <p role="alert" className="py-3 text-xs text-red-400">
+                    {extractApiErrorMessage(
+                      invitesQuery.error,
+                      "Failed to load team invites",
+                    )}
+                  </p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-zinc-900">
+                    {invitesQuery.data.map((inv) => {
+                      const status = getInviteStatus(inv);
+                      return (
+                        <li
+                          key={inv.id}
+                          className="flex items-center justify-between py-2.5 text-xs"
+                        >
+                          <div>
+                            <div className="font-mono text-zinc-100">
+                              {inv.code}
+                            </div>
+                            <div className="mt-0.5 font-mono text-zinc-500 tabular-nums">
+                              {String(inv.useCount)}/{String(inv.maxUses)} used
+                              {" · "}
+                              {status}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Copy invite ${inv.code}`}
+                              onClick={() => {
+                                void handleCopyInvite(inv.id, inv.code);
+                              }}
+                              className="border border-zinc-800 p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+                            >
+                              {copiedInviteId === inv.id ? (
+                                <CheckIcon className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <CopyIcon className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            {team.currentMemberIsOwner && status === "active" && (
+                              <button
+                                type="button"
+                                aria-label={`Revoke invite ${inv.code}`}
+                                onClick={() => {
+                                  revokeInviteMutation.mutate(inv.id);
+                                }}
+                                className="border border-zinc-800 p-1.5 text-zinc-400 hover:border-red-900 hover:text-red-300"
+                              >
+                                <TrashIcon className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

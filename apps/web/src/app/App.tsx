@@ -1,9 +1,50 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
+import { apiClient, extractApiErrorMessage } from "../api/client.ts";
+import {
+  hasCapability,
+  type AuthSessionResponse,
+  type Team,
+} from "../api/types.ts";
+import { AuthScreen } from "../features/auth/AuthScreen.tsx";
 import { HealthStatusCard } from "../features/health/HealthStatusCard.tsx";
-import { ArenaIcon, DeskIcon, SettingsIcon } from "../shared/ui/Icons.tsx";
+import {
+  CreateTeamForm,
+  JoinTeamForm,
+  TeamOnboardingScreen,
+} from "../features/onboarding/TeamOnboardingScreen.tsx";
+import {
+  SettingsDrawer,
+  type SettingsTab,
+} from "../features/settings/SettingsDrawer.tsx";
+import { TeamSwitcher } from "../features/teams/TeamSwitcher.tsx";
+import { useKeyboardShortcuts } from "../shared/hooks/useKeyboardShortcuts.ts";
+import {
+  CommandPalette,
+  type CommandItem,
+} from "../shared/ui/CommandPalette.tsx";
+import {
+  ArenaIcon,
+  CloseIcon,
+  CommandIcon,
+  DeskIcon,
+  LogOutIcon,
+  SettingsIcon,
+} from "../shared/ui/Icons.tsx";
 
 type ViewKey = "desk" | "arena";
+type TeamModalMode = "create" | "join" | null;
+
+class UnauthenticatedError extends Error {
+  constructor() {
+    super("unauthenticated");
+  }
+}
 
 function createQueryClient() {
   return new QueryClient({
@@ -15,8 +56,255 @@ function createQueryClient() {
   });
 }
 
-export function Shell() {
+function readStoredTeamId(userId: string): string | null {
+  try {
+    return window.localStorage.getItem(`hymn.activeTeamId.${userId}`);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTeamId(userId: string, teamId: string): void {
+  try {
+    window.localStorage.setItem(`hymn.activeTeamId.${userId}`, teamId);
+  } catch {
+    // Ignore storage quota or sandbox restrictions.
+  }
+}
+
+function AuthenticatedShell({
+  session,
+  onSessionReplaced,
+  onLoggedOut,
+}: {
+  session: AuthSessionResponse;
+  onSessionReplaced: (next: AuthSessionResponse) => void;
+  onLoggedOut: () => void;
+}) {
+  const queryClient = useQueryClient();
   const [activeView, setActiveView] = useState<ViewKey>("desk");
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(() =>
+    readStoredTeamId(session.user.id),
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("capabilities");
+  const [teamModal, setTeamModal] = useState<TeamModalMode>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+
+  const activeTeam: Team | undefined = useMemo(() => {
+    if (session.teams.length === 0) {
+      return undefined;
+    }
+    if (selectedTeamId !== null) {
+      const match = session.teams.find((t) => t.id === selectedTeamId);
+      if (match !== undefined) {
+        return match;
+      }
+    }
+    return session.teams[0];
+  }, [selectedTeamId, session.teams]);
+
+  const deskEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "my_desk_cli");
+  const arenaEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "branch_arena_core");
+  const modelAuthEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "model_auth_core");
+
+  const effectiveView: ViewKey | null = useMemo(() => {
+    if (activeView === "desk" && deskEnabled) {
+      return "desk";
+    }
+    if (activeView === "arena" && arenaEnabled) {
+      return "arena";
+    }
+    if (deskEnabled) {
+      return "desk";
+    }
+    if (arenaEnabled) {
+      return "arena";
+    }
+    return null;
+  }, [activeView, arenaEnabled, deskEnabled]);
+
+  const handleSelectTeam = useCallback(
+    (teamId: string) => {
+      setSelectedTeamId(teamId);
+      writeStoredTeamId(session.user.id, teamId);
+      void queryClient.invalidateQueries({ queryKey: ["team-members"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-invites"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-model-auth"] });
+    },
+    [queryClient, session.user.id],
+  );
+
+  const handleTeamAdded = useCallback(
+    (team: Team) => {
+      const exists = session.teams.some((t) => t.id === team.id);
+      const nextTeams = exists
+        ? session.teams.map((t) => (t.id === team.id ? team : t))
+        : [...session.teams, team];
+      onSessionReplaced({
+        ...session,
+        teams: nextTeams,
+      });
+      setSelectedTeamId(team.id);
+      writeStoredTeamId(session.user.id, team.id);
+      setTeamModal(null);
+      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+    },
+    [onSessionReplaced, queryClient, session],
+  );
+
+  const handleTeamUpdated = useCallback(
+    (updated: Team) => {
+      onSessionReplaced({
+        ...session,
+        teams: session.teams.map((t) => (t.id === updated.id ? updated : t)),
+      });
+    },
+    [onSessionReplaced, session],
+  );
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await apiClient.POST("/api/v1/auth/logout");
+    } finally {
+      onLoggedOut();
+    }
+  }, [onLoggedOut]);
+
+  const shortcutOptions = useMemo(
+    () => ({
+      enabled: activeTeam !== undefined,
+      onToggleCommandPalette: () => {
+        setCommandOpen((prev) => !prev);
+      },
+      onNavigateDesk: () => {
+        if (deskEnabled) {
+          setActiveView("desk");
+        }
+      },
+      onNavigateArena: () => {
+        if (arenaEnabled) {
+          setActiveView("arena");
+        }
+      },
+      onEscape: () => {
+        if (commandOpen) {
+          setCommandOpen(false);
+          return;
+        }
+        if (teamModal !== null) {
+          setTeamModal(null);
+          return;
+        }
+        if (settingsOpen) {
+          setSettingsOpen(false);
+        }
+      },
+    }),
+    [activeTeam, arenaEnabled, commandOpen, deskEnabled, settingsOpen, teamModal],
+  );
+
+  useKeyboardShortcuts(shortcutOptions);
+
+  const commands: CommandItem[] = useMemo(() => {
+    const base: CommandItem[] = [];
+    if (deskEnabled) {
+      base.push({
+        id: "nav-desk",
+        label: "Go to My Desk",
+        hint: "G 1",
+        onSelect: () => {
+          setActiveView("desk");
+        },
+      });
+    }
+    if (arenaEnabled) {
+      base.push({
+        id: "nav-arena",
+        label: "Go to Branch Arena",
+        hint: "G 2",
+        onSelect: () => {
+          setActiveView("arena");
+        },
+      });
+    }
+
+    base.push({
+      id: "open-capabilities",
+      label: "Open Capability Blocks",
+      hint: "Settings",
+      onSelect: () => {
+        setSettingsTab("capabilities");
+        setSettingsOpen(true);
+      },
+    });
+
+    if (modelAuthEnabled) {
+      base.push({
+        id: "open-model-auth",
+        label: "Open Model Gateway Policy",
+        hint: "F2.5",
+        onSelect: () => {
+          setSettingsTab("model_auth");
+          setSettingsOpen(true);
+        },
+      });
+    }
+
+    base.push(
+      {
+        id: "open-members",
+        label: "Open Team & Invites",
+        hint: "F1.1",
+        onSelect: () => {
+          setSettingsTab("members");
+          setSettingsOpen(true);
+        },
+      },
+      {
+        id: "create-team",
+        label: "Create team space",
+        onSelect: () => {
+          setTeamModal("create");
+        },
+      },
+      {
+        id: "join-team",
+        label: "Join team with invite code",
+        onSelect: () => {
+          setTeamModal("join");
+        },
+      },
+    );
+
+    for (const t of session.teams) {
+      base.push({
+        id: `switch-team-${t.id}`,
+        label: `Switch team: ${t.name}`,
+        hint: t.gitProvider,
+        onSelect: () => {
+          handleSelectTeam(t.id);
+        },
+      });
+    }
+
+    return base;
+  }, [arenaEnabled, deskEnabled, handleSelectTeam, modelAuthEnabled, session.teams]);
+
+  if (activeTeam === undefined) {
+    return (
+      <TeamOnboardingScreen
+        user={session.user}
+        onTeamSelected={handleTeamAdded}
+        onLogout={() => {
+          void handleLogout();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-zinc-950 text-zinc-100">
@@ -25,68 +313,306 @@ export function Shell() {
         className="flex w-14 flex-col items-center justify-between border-r border-zinc-800/80 bg-zinc-950 py-3"
       >
         <div className="flex flex-col items-center gap-2">
-          <button
-            type="button"
-            aria-label="My Desk"
-            title="My Desk"
-            aria-pressed={activeView === "desk"}
-            onClick={() => {
-              setActiveView("desk");
-            }}
-            className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-              activeView === "desk"
-                ? "bg-zinc-800 text-zinc-50"
-                : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-            }`}
-          >
-            <DeskIcon className="h-5 w-5" />
-          </button>
+          {deskEnabled && (
+            <button
+              type="button"
+              aria-label="My Desk"
+              title="My Desk (G 1)"
+              aria-pressed={effectiveView === "desk"}
+              onClick={() => {
+                setActiveView("desk");
+              }}
+              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                effectiveView === "desk"
+                  ? "bg-zinc-800 text-zinc-50"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <DeskIcon className="h-4 w-4" />
+            </button>
+          )}
 
-          <button
-            type="button"
-            aria-label="Branch Arena"
-            title="Branch Arena"
-            aria-pressed={activeView === "arena"}
-            onClick={() => {
-              setActiveView("arena");
-            }}
-            className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-              activeView === "arena"
-                ? "bg-zinc-800 text-zinc-50"
-                : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
-            }`}
-          >
-            <ArenaIcon className="h-5 w-5" />
-          </button>
+          {arenaEnabled && (
+            <button
+              type="button"
+              aria-label="Branch Arena"
+              title="Branch Arena (G 2)"
+              aria-pressed={effectiveView === "arena"}
+              onClick={() => {
+                setActiveView("arena");
+              }}
+              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                effectiveView === "arena"
+                  ? "bg-zinc-800 text-zinc-50"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <ArenaIcon className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <button
           type="button"
           aria-label="Capability Blocks Settings"
-          title="Capability Blocks Settings"
+          title="Capability Blocks & Settings"
+          onClick={() => {
+            setSettingsTab("capabilities");
+            setSettingsOpen(true);
+          }}
           className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
         >
-          <SettingsIcon className="h-5 w-5" />
+          <SettingsIcon className="h-4 w-4" />
         </button>
       </aside>
 
-      <main className="flex-1 p-6">
-        <header className="mb-6 flex items-center justify-between border-b border-zinc-800/80 pb-4">
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-zinc-100">
-              {activeView === "desk" ? "My Desk" : "Branch Arena"}
-            </h1>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              Hymn Day-0 progressive shell
-            </p>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 items-center justify-between border-b border-zinc-800/80 px-5">
+          <div className="flex items-center gap-3">
+            <TeamSwitcher
+              teams={session.teams}
+              activeTeam={activeTeam}
+              onSelectTeam={handleSelectTeam}
+              onOpenCreateTeam={() => {
+                setTeamModal("create");
+              }}
+              onOpenJoinTeam={() => {
+                setTeamModal("join");
+              }}
+            />
+            <span className="hidden font-mono text-xs text-zinc-500 sm:inline">
+              {activeTeam.aclMode} · {activeTeam.byosAccountSharing}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Command palette"
+              onClick={() => {
+                setCommandOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-900/40 px-2 py-1 font-mono text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+            >
+              <CommandIcon className="h-3.5 w-3.5" />
+              <span>K</span>
+            </button>
+
+            <span className="hidden text-xs text-zinc-400 md:inline">
+              {session.user.displayName}
+            </span>
+
+            <button
+              type="button"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => {
+                void handleLogout();
+              }}
+              className="flex h-7 w-7 items-center justify-center border border-zinc-800 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            >
+              <LogOutIcon className="h-3.5 w-3.5" />
+            </button>
           </div>
         </header>
 
-        <div className="max-w-xl">
-          <HealthStatusCard />
+        <main className="flex-1 p-6">
+          <div className="mx-auto max-w-4xl space-y-6">
+            <div className="flex items-baseline justify-between border-b border-zinc-800/70 pb-3">
+              <div>
+                <h1 className="text-[15px] font-semibold tracking-tight text-zinc-100">
+                  {effectiveView === "desk"
+                    ? "My Desk"
+                    : effectiveView === "arena"
+                      ? "Branch Arena"
+                      : "Team Space"}
+                </h1>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {effectiveView === "desk"
+                    ? `${activeTeam.name} · workspace container base ready for Slice 2`
+                    : effectiveView === "arena"
+                      ? `${activeTeam.name} · multi-branch preview gallery ready for Slice 3`
+                      : `${activeTeam.name} · enable My Desk or Branch Arena in Capability Blocks`}
+                </p>
+              </div>
+              <span className="font-mono text-xs text-zinc-500">
+                {String(activeTeam.enabledCapabilities.length)} blocks active
+              </span>
+            </div>
+
+            <div className="max-w-xl space-y-4">
+              <HealthStatusCard />
+
+              <section className="border border-zinc-800/80 bg-zinc-900/20 px-4 py-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-zinc-400">Team isolation boundary</span>
+                  <span className="font-mono text-zinc-200">
+                    {activeTeam.gitProvider} · {activeTeam.modelAuthMode}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center justify-between border-t border-zinc-800/70 pt-2 text-xs">
+                  <span className="text-zinc-400">Governance role</span>
+                  <span className="font-mono text-zinc-300">
+                    {activeTeam.currentMemberIsOwner
+                      ? "Team Owner"
+                      : "Egalitarian member"}
+                  </span>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <SettingsDrawer
+        open={settingsOpen}
+        activeTab={settingsTab}
+        onTabChange={setSettingsTab}
+        team={activeTeam}
+        onTeamUpdated={handleTeamUpdated}
+        onClose={() => {
+          setSettingsOpen(false);
+        }}
+      />
+
+      <CommandPalette
+        open={commandOpen}
+        items={commands}
+        onClose={() => {
+          setCommandOpen(false);
+        }}
+      />
+
+      {teamModal !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            teamModal === "create"
+              ? "Create team space"
+              : "Join team with invite code"
+          }
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => {
+            setTeamModal(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md border border-zinc-800 bg-zinc-950 p-5 text-zinc-100"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-zinc-800/80 pb-3">
+              <h2 className="text-[15px] font-semibold text-zinc-100">
+                {teamModal === "create"
+                  ? "Create team space"
+                  : "Join existing team"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => {
+                  setTeamModal(null);
+                }}
+                className="flex h-7 w-7 items-center justify-center text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+
+            {teamModal === "create" ? (
+              <CreateTeamForm
+                onCreated={handleTeamAdded}
+                onCancel={() => {
+                  setTeamModal(null);
+                }}
+              />
+            ) : (
+              <JoinTeamForm
+                onJoined={handleTeamAdded}
+                onCancel={() => {
+                  setTeamModal(null);
+                }}
+              />
+            )}
+          </div>
         </div>
-      </main>
+      )}
     </div>
+  );
+}
+
+export function Shell() {
+  const queryClient = useQueryClient();
+
+  const meQuery = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/auth/me");
+      if (res.response.status === 401) {
+        throw new UnauthenticatedError();
+      }
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Control plane unavailable"),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const handleAuthenticated = useCallback(
+    (session: AuthSessionResponse) => {
+      queryClient.setQueryData(["auth-me"], session);
+    },
+    [queryClient],
+  );
+
+  const handleLoggedOut = useCallback(() => {
+    queryClient.clear();
+    void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+  }, [queryClient]);
+
+  if (meQuery.isPending) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-xs text-zinc-400">
+        Loading session...
+      </div>
+    );
+  }
+
+  if (meQuery.isError) {
+    if (meQuery.error instanceof UnauthenticatedError) {
+      return <AuthScreen onAuthenticated={handleAuthenticated} />;
+    }
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+        <div className="w-full max-w-sm border border-red-900/70 bg-zinc-950 p-5 text-xs">
+          <div className="flex items-center gap-2 text-red-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+            <span>{meQuery.error.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void meQuery.refetch();
+            }}
+            className="mt-4 border border-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-900"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AuthenticatedShell
+      session={meQuery.data}
+      onSessionReplaced={handleAuthenticated}
+      onLoggedOut={handleLoggedOut}
+    />
   );
 }
 

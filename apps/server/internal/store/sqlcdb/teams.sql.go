@@ -43,6 +43,43 @@ func (q *Queries) AddTeamMember(ctx context.Context, arg AddTeamMemberParams) (H
 	return i, err
 }
 
+const createTeamInvite = `-- name: CreateTeamInvite :one
+INSERT INTO hymn.team_invites (team_id, code, created_by_member_id, max_uses, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, team_id, code, created_by_member_id, max_uses, use_count, expires_at, revoked_at, created_at
+`
+
+type CreateTeamInviteParams struct {
+	TeamID            pgtype.UUID        `json:"team_id"`
+	Code              string             `json:"code"`
+	CreatedByMemberID pgtype.UUID        `json:"created_by_member_id"`
+	MaxUses           int32              `json:"max_uses"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) CreateTeamInvite(ctx context.Context, arg CreateTeamInviteParams) (HymnTeamInvite, error) {
+	row := q.db.QueryRow(ctx, createTeamInvite,
+		arg.TeamID,
+		arg.Code,
+		arg.CreatedByMemberID,
+		arg.MaxUses,
+		arg.ExpiresAt,
+	)
+	var i HymnTeamInvite
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.Code,
+		&i.CreatedByMemberID,
+		&i.MaxUses,
+		&i.UseCount,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createTeamSpace = `-- name: CreateTeamSpace :one
 INSERT INTO hymn.team_spaces (name, git_provider, model_auth_mode, byos_account_sharing, acl_mode)
 VALUES ($1, $2, $3, $4, $5)
@@ -109,6 +146,30 @@ func (q *Queries) EnableCapability(ctx context.Context, arg EnableCapabilityPara
 	return err
 }
 
+const getTeamInviteByCodeForUpdate = `-- name: GetTeamInviteByCodeForUpdate :one
+SELECT id, team_id, code, created_by_member_id, max_uses, use_count, expires_at, revoked_at, created_at
+FROM hymn.team_invites
+WHERE code = $1
+FOR UPDATE
+`
+
+func (q *Queries) GetTeamInviteByCodeForUpdate(ctx context.Context, code string) (HymnTeamInvite, error) {
+	row := q.db.QueryRow(ctx, getTeamInviteByCodeForUpdate, code)
+	var i HymnTeamInvite
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.Code,
+		&i.CreatedByMemberID,
+		&i.MaxUses,
+		&i.UseCount,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getTeamMember = `-- name: GetTeamMember :one
 SELECT id, team_id, member_type, user_id, is_owner, created_at
 FROM hymn.team_members
@@ -134,6 +195,51 @@ func (q *Queries) GetTeamMember(ctx context.Context, arg GetTeamMemberParams) (H
 	return i, err
 }
 
+const getTeamMemberByUser = `-- name: GetTeamMemberByUser :one
+SELECT id, team_id, member_type, user_id, is_owner, created_at
+FROM hymn.team_members
+WHERE team_id = $1 AND user_id = $2
+`
+
+type GetTeamMemberByUserParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) GetTeamMemberByUser(ctx context.Context, arg GetTeamMemberByUserParams) (HymnTeamMember, error) {
+	row := q.db.QueryRow(ctx, getTeamMemberByUser, arg.TeamID, arg.UserID)
+	var i HymnTeamMember
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberType,
+		&i.UserID,
+		&i.IsOwner,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getTeamModelConfig = `-- name: GetTeamModelConfig :one
+SELECT team_id, gateway_base_url, default_model, rpm_limit, monthly_budget_cents, updated_at
+FROM hymn.team_model_configs
+WHERE team_id = $1
+`
+
+func (q *Queries) GetTeamModelConfig(ctx context.Context, teamID pgtype.UUID) (HymnTeamModelConfig, error) {
+	row := q.db.QueryRow(ctx, getTeamModelConfig, teamID)
+	var i HymnTeamModelConfig
+	err := row.Scan(
+		&i.TeamID,
+		&i.GatewayBaseUrl,
+		&i.DefaultModel,
+		&i.RpmLimit,
+		&i.MonthlyBudgetCents,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getTeamSpace = `-- name: GetTeamSpace :one
 SELECT id, name, git_provider, model_auth_mode, byos_account_sharing, acl_mode, created_at
 FROM hymn.team_spaces
@@ -153,6 +259,53 @@ func (q *Queries) GetTeamSpace(ctx context.Context, id pgtype.UUID) (HymnTeamSpa
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const incrementTeamInviteUseCount = `-- name: IncrementTeamInviteUseCount :one
+UPDATE hymn.team_invites
+SET use_count = use_count + 1
+WHERE id = $1
+  AND revoked_at IS NULL
+  AND expires_at > now()
+  AND use_count < max_uses
+RETURNING id, team_id, code, created_by_member_id, max_uses, use_count, expires_at, revoked_at, created_at
+`
+
+func (q *Queries) IncrementTeamInviteUseCount(ctx context.Context, id pgtype.UUID) (HymnTeamInvite, error) {
+	row := q.db.QueryRow(ctx, incrementTeamInviteUseCount, id)
+	var i HymnTeamInvite
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.Code,
+		&i.CreatedByMemberID,
+		&i.MaxUses,
+		&i.UseCount,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const isCapabilityEnabled = `-- name: IsCapabilityEnabled :one
+SELECT EXISTS (
+    SELECT 1
+    FROM hymn.team_capabilities
+    WHERE team_id = $1 AND capability_key = $2
+)
+`
+
+type IsCapabilityEnabledParams struct {
+	TeamID        pgtype.UUID `json:"team_id"`
+	CapabilityKey string      `json:"capability_key"`
+}
+
+func (q *Queries) IsCapabilityEnabled(ctx context.Context, arg IsCapabilityEnabledParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isCapabilityEnabled, arg.TeamID, arg.CapabilityKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listEnabledCapabilities = `-- name: ListEnabledCapabilities :many
@@ -180,4 +333,244 @@ func (q *Queries) ListEnabledCapabilities(ctx context.Context, teamID pgtype.UUI
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTeamInvites = `-- name: ListTeamInvites :many
+SELECT id, team_id, code, created_by_member_id, max_uses, use_count, expires_at, revoked_at, created_at
+FROM hymn.team_invites
+WHERE team_id = $1
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListTeamInvites(ctx context.Context, teamID pgtype.UUID) ([]HymnTeamInvite, error) {
+	rows, err := q.db.Query(ctx, listTeamInvites, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HymnTeamInvite
+	for rows.Next() {
+		var i HymnTeamInvite
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.Code,
+			&i.CreatedByMemberID,
+			&i.MaxUses,
+			&i.UseCount,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTeamMembers = `-- name: ListTeamMembers :many
+SELECT tm.id,
+       tm.team_id,
+       tm.member_type,
+       tm.user_id,
+       tm.is_owner,
+       tm.created_at,
+       COALESCE(u.display_name, 'Bot') AS display_name,
+       COALESCE(u.email, '') AS email
+FROM hymn.team_members tm
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE tm.team_id = $1
+ORDER BY tm.is_owner DESC, tm.created_at ASC
+`
+
+type ListTeamMembersRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	MemberType  string             `json:"member_type"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	IsOwner     bool               `json:"is_owner"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+}
+
+func (q *Queries) ListTeamMembers(ctx context.Context, teamID pgtype.UUID) ([]ListTeamMembersRow, error) {
+	rows, err := q.db.Query(ctx, listTeamMembers, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTeamMembersRow
+	for rows.Next() {
+		var i ListTeamMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.MemberType,
+			&i.UserID,
+			&i.IsOwner,
+			&i.CreatedAt,
+			&i.DisplayName,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTeamsForUser = `-- name: ListTeamsForUser :many
+SELECT ts.id,
+       ts.name,
+       ts.git_provider,
+       ts.model_auth_mode,
+       ts.byos_account_sharing,
+       ts.acl_mode,
+       ts.created_at,
+       tm.id AS current_member_id,
+       tm.is_owner AS current_member_is_owner
+FROM hymn.team_spaces ts
+JOIN hymn.team_members tm ON tm.team_id = ts.id
+WHERE tm.user_id = $1
+ORDER BY ts.created_at ASC, ts.id ASC
+`
+
+type ListTeamsForUserRow struct {
+	ID                   pgtype.UUID        `json:"id"`
+	Name                 string             `json:"name"`
+	GitProvider          string             `json:"git_provider"`
+	ModelAuthMode        string             `json:"model_auth_mode"`
+	ByosAccountSharing   string             `json:"byos_account_sharing"`
+	AclMode              string             `json:"acl_mode"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	CurrentMemberID      pgtype.UUID        `json:"current_member_id"`
+	CurrentMemberIsOwner bool               `json:"current_member_is_owner"`
+}
+
+func (q *Queries) ListTeamsForUser(ctx context.Context, userID pgtype.UUID) ([]ListTeamsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listTeamsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTeamsForUserRow
+	for rows.Next() {
+		var i ListTeamsForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.GitProvider,
+			&i.ModelAuthMode,
+			&i.ByosAccountSharing,
+			&i.AclMode,
+			&i.CreatedAt,
+			&i.CurrentMemberID,
+			&i.CurrentMemberIsOwner,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeTeamInvite = `-- name: RevokeTeamInvite :execrows
+UPDATE hymn.team_invites
+SET revoked_at = now()
+WHERE team_id = $1
+  AND id = $2
+  AND revoked_at IS NULL
+`
+
+type RevokeTeamInviteParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) RevokeTeamInvite(ctx context.Context, arg RevokeTeamInviteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeTeamInvite, arg.TeamID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateTeamModelAuthMode = `-- name: UpdateTeamModelAuthMode :one
+UPDATE hymn.team_spaces
+SET model_auth_mode = $2,
+    byos_account_sharing = $3
+WHERE id = $1
+RETURNING id, name, git_provider, model_auth_mode, byos_account_sharing, acl_mode, created_at
+`
+
+type UpdateTeamModelAuthModeParams struct {
+	ID                 pgtype.UUID `json:"id"`
+	ModelAuthMode      string      `json:"model_auth_mode"`
+	ByosAccountSharing string      `json:"byos_account_sharing"`
+}
+
+func (q *Queries) UpdateTeamModelAuthMode(ctx context.Context, arg UpdateTeamModelAuthModeParams) (HymnTeamSpace, error) {
+	row := q.db.QueryRow(ctx, updateTeamModelAuthMode, arg.ID, arg.ModelAuthMode, arg.ByosAccountSharing)
+	var i HymnTeamSpace
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.GitProvider,
+		&i.ModelAuthMode,
+		&i.ByosAccountSharing,
+		&i.AclMode,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const upsertTeamModelConfig = `-- name: UpsertTeamModelConfig :one
+INSERT INTO hymn.team_model_configs (team_id, gateway_base_url, default_model, rpm_limit, monthly_budget_cents, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (team_id) DO UPDATE
+SET gateway_base_url = EXCLUDED.gateway_base_url,
+    default_model = EXCLUDED.default_model,
+    rpm_limit = EXCLUDED.rpm_limit,
+    monthly_budget_cents = EXCLUDED.monthly_budget_cents,
+    updated_at = now()
+RETURNING team_id, gateway_base_url, default_model, rpm_limit, monthly_budget_cents, updated_at
+`
+
+type UpsertTeamModelConfigParams struct {
+	TeamID             pgtype.UUID `json:"team_id"`
+	GatewayBaseUrl     string      `json:"gateway_base_url"`
+	DefaultModel       string      `json:"default_model"`
+	RpmLimit           int32       `json:"rpm_limit"`
+	MonthlyBudgetCents int32       `json:"monthly_budget_cents"`
+}
+
+func (q *Queries) UpsertTeamModelConfig(ctx context.Context, arg UpsertTeamModelConfigParams) (HymnTeamModelConfig, error) {
+	row := q.db.QueryRow(ctx, upsertTeamModelConfig,
+		arg.TeamID,
+		arg.GatewayBaseUrl,
+		arg.DefaultModel,
+		arg.RpmLimit,
+		arg.MonthlyBudgetCents,
+	)
+	var i HymnTeamModelConfig
+	err := row.Scan(
+		&i.TeamID,
+		&i.GatewayBaseUrl,
+		&i.DefaultModel,
+		&i.RpmLimit,
+		&i.MonthlyBudgetCents,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

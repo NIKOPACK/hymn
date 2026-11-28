@@ -54,12 +54,19 @@ func run(logger *slog.Logger) error {
 		logger.Info("database migrations applied")
 	}
 
-	strictServer := api.NewServer(cfg.Version, pool)
-	strictHandler := api.NewStrictHandler(strictServer, nil)
-	apiHandler := api.Handler(strictHandler)
+	srv := api.NewServer(api.ServerOptions{
+		Version:          cfg.Version,
+		Pool:             pool,
+		RegistrationMode: cfg.RegistrationMode,
+		LiteLLMBaseURL:   cfg.LiteLLMBaseURL,
+		LiteLLMMasterKey: cfg.LiteLLMMasterKey,
+		SessionTTL:       cfg.SessionTTL,
+		TrustedOrigins:   cfg.TrustedOrigins,
+	})
+	apiHandler := api.NewHTTPHandler(srv)
 
 	rootHandler := httpserver.New(apiHandler, webui.Handler(), logger)
-	srv := &http.Server{
+	srvHTTP := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           rootHandler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -68,7 +75,7 @@ func run(logger *slog.Logger) error {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("hymn server listening", "addr", cfg.HTTPAddr, "registration_mode", cfg.RegistrationMode)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srvHTTP.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 		close(errCh)
@@ -79,7 +86,7 @@ func run(logger *slog.Logger) error {
 		logger.Info("shutting down hymn server")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdownCtx)
+		return srvHTTP.Shutdown(shutdownCtx)
 	case serveErr := <-errCh:
 		return serveErr
 	}

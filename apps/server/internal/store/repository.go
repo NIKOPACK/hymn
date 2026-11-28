@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+var (
+	// ErrNotFound indicates the requested entity does not exist.
+	ErrNotFound = errors.New("store: not found")
+	// ErrConflict indicates a duplicate email, membership, or conflicting state.
+	ErrConflict = errors.New("store: conflict")
+	// ErrInvalidInvite indicates an expired, revoked, exhausted, or missing invite code.
+	ErrInvalidInvite = errors.New("store: invalid invite")
+	// ErrDatabaseUnavailable indicates the database pool is unconfigured or unreachable.
+	ErrDatabaseUnavailable = errors.New("store: database unavailable")
+)
+
+// UserRecord represents an authenticated platform user.
+type UserRecord struct {
+	ID           string
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	CreatedAt    time.Time
+}
+
+// TeamRecord represents an isolated team space and the caller's membership state.
+type TeamRecord struct {
+	ID                   string
+	Name                 string
+	GitProvider          string
+	ModelAuthMode        string
+	ByosAccountSharing   string
+	ACLMode              string
+	EnabledCapabilities  []string
+	CurrentMemberID      string
+	CurrentMemberIsOwner bool
+	CreatedAt            time.Time
+}
+
+// TeamMemberRecord represents a team space member row.
+type TeamMemberRecord struct {
+	ID          string
+	TeamID      string
+	MemberType  string
+	DisplayName string
+	Email       string
+	IsOwner     bool
+	CreatedAt   time.Time
+}
+
+// TeamInviteRecord represents a team space invite code.
+type TeamInviteRecord struct {
+	ID                string
+	TeamID            string
+	Code              string
+	CreatedByMemberID string
+	MaxUses           int32
+	UseCount          int32
+	ExpiresAt         time.Time
+	Revoked           bool
+	CreatedAt         time.Time
+}
+
+// TeamModelAuthRecord represents a team's model authentication configuration.
+type TeamModelAuthRecord struct {
+	TeamID             string
+	ModelAuthMode      string
+	ByosAccountSharing string
+	GatewayBaseURL     string
+	DefaultModel       string
+	RPMLimit           int32
+	MonthlyBudgetCents int32
+}
+
+// RegisterUserParams captures inputs for creating a user account and optional invite join.
+type RegisterUserParams struct {
+	Email                     string
+	DisplayName               string
+	PasswordHash              string
+	InviteCode                string
+	RequireInviteIfUsersExist bool
+}
+
+// CreateTeamParams captures inputs for creating a new isolated team space.
+type CreateTeamParams struct {
+	UserID              string
+	Name                string
+	GitProvider         string
+	ModelAuthMode       string
+	ByosAccountSharing  string
+	GatewayBaseURL      string
+	DefaultModel        string
+	DefaultCapabilities []string
+}
+
+// CreateInviteParams captures inputs for generating a team invite.
+type CreateInviteParams struct {
+	TeamID            string
+	CreatedByMemberID string
+	Code              string
+	MaxUses           int32
+	ExpiresAt         time.Time
+}
+
+// UpdateTeamModelAuthParams captures inputs for updating team model authentication.
+type UpdateTeamModelAuthParams struct {
+	TeamID             string
+	ModelAuthMode      string
+	ByosAccountSharing string
+	GatewayBaseURL     string
+	DefaultModel       string
+	RPMLimit           int32
+	MonthlyBudgetCents int32
+}
+
+// Repository defines transactional persistence operations for Hymn Slice 1.
+type Repository interface {
+	Ping(ctx context.Context) error
+	CountUsers(ctx context.Context) (int64, error)
+	RegisterUser(ctx context.Context, params RegisterUserParams) (UserRecord, error)
+	GetUserByEmail(ctx context.Context, email string) (UserRecord, error)
+	CreateSession(ctx context.Context, userID, tokenHash string, expiresAt time.Time) error
+	GetSessionUser(ctx context.Context, tokenHash string) (UserRecord, error)
+	DeleteSession(ctx context.Context, tokenHash string) error
+
+	ListTeamsForUser(ctx context.Context, userID string) ([]TeamRecord, error)
+	CreateTeam(ctx context.Context, params CreateTeamParams) (TeamRecord, error)
+	JoinTeamByInvite(ctx context.Context, userID, inviteCode string) (TeamRecord, error)
+	GetTeamForUser(ctx context.Context, teamID, userID string) (TeamRecord, error)
+	GetTeamMemberByUser(ctx context.Context, teamID, userID string) (TeamMemberRecord, error)
+	ListTeamMembers(ctx context.Context, teamID string) ([]TeamMemberRecord, error)
+
+	ListTeamInvites(ctx context.Context, teamID string) ([]TeamInviteRecord, error)
+	CreateTeamInvite(ctx context.Context, params CreateInviteParams) (TeamInviteRecord, error)
+	RevokeTeamInvite(ctx context.Context, teamID, inviteID string) error
+
+	SetTeamCapability(ctx context.Context, teamID, userID, capabilityKey string, enabled bool) (TeamRecord, error)
+	IsCapabilityEnabled(ctx context.Context, teamID, capabilityKey string) (bool, error)
+	GetTeamModelAuth(ctx context.Context, teamID string) (TeamModelAuthRecord, error)
+	UpdateTeamModelAuth(ctx context.Context, params UpdateTeamModelAuthParams) (TeamModelAuthRecord, error)
+}

@@ -28,6 +28,619 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CapabilityListResponse"
+  /api/v1/auth/config:
+    get:
+      operationId: getAuthConfig
+      summary: Get platform registration and bootstrap configuration
+      responses:
+        "200":
+          description: Auth configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthConfig"
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      summary: Register a new platform user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User registered and session established
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          description: Invalid registration request or invite code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Registration restricted to invite-only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Email already registered or conflicting membership
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Authenticate with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated session
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          description: Invalid login payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Terminate the current session
+      responses:
+        "204":
+          description: Session cleared
+          headers:
+            Set-Cookie:
+              required: true
+              schema:
+                type: string
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/me:
+    get:
+      operationId: getMe
+      summary: Get the authenticated user and joined team spaces
+      responses:
+        "200":
+          description: Current user session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams:
+    get:
+      operationId: listTeams
+      summary: List all team spaces the authenticated user belongs to
+      responses:
+        "200":
+          description: Team spaces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createTeam
+      summary: Create a new isolated team space in egalitarian Day-0 mode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamRequest"
+      responses:
+        "201":
+          description: Team space created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          description: Invalid team creation request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/join:
+    post:
+      operationId: joinTeamByInvite
+      summary: Join an existing team space using an invite code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinTeamRequest"
+      responses:
+        "200":
+          description: Joined team space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          description: Invalid, expired, revoked, or exhausted invite code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Invite code not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Already a member of this team space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}:
+    get:
+      operationId: getTeam
+      summary: Get details for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team space details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/members:
+    get:
+      operationId: listTeamMembers
+      summary: List members of a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team members
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMemberListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/invites:
+    get:
+      operationId: listTeamInvites
+      summary: List invites for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team invites
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamInviteListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createTeamInvite
+      summary: Generate an invite code for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamInviteRequest"
+      responses:
+        "201":
+          description: Created team invite
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamInvite"
+        "400":
+          description: Invalid invite options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/invites/{inviteId}:
+    delete:
+      operationId: revokeTeamInvite
+      summary: Revoke an invite code for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: inviteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Invite revoked
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Invite not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/capabilities/{capabilityKey}:
+    patch:
+      operationId: setTeamCapability
+      summary: Enable or disable a v0.1 capability block for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: capabilityKey
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/CapabilityKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTeamCapabilityRequest"
+      responses:
+        "200":
+          description: Updated team space
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+        "400":
+          description: Invalid capability toggle request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/model-auth:
+    get:
+      operationId: getTeamModelAuth
+      summary: Get dual-track model authentication configuration and workspace policy
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team model auth config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamModelAuthConfig"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateTeamModelAuth
+      summary: Update dual-track model authentication configuration
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeamModelAuthRequest"
+      responses:
+        "200":
+          description: Updated team model auth config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamModelAuthConfig"
+        "400":
+          description: Invalid model auth configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/model-auth/check:
+    post:
+      operationId: checkTeamModelGateway
+      summary: Probe configured LiteLLM gateway health
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Gateway check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelGatewayCheckResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Gateway or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -119,6 +732,84 @@ components:
         - dco_gate
         - doc_check
         - release_gate_rollback
+    RegistrationMode:
+      type: string
+      enum:
+        - invite_only
+        - open
+    AuthConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - registrationMode
+        - bootstrapRequired
+        - dbAvailable
+      properties:
+        registrationMode:
+          $ref: "#/components/schemas/RegistrationMode"
+        bootstrapRequired:
+          type: boolean
+        dbAvailable:
+          type: boolean
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - displayName
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        displayName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    AuthSessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+        - teams
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/Team"
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - displayName
+        - password
+      properties:
+        email:
+          type: string
+        displayName:
+          type: string
+        password:
+          type: string
+        inviteCode:
+          type: string
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+        password:
+          type: string
     AclMode:
       type: string
       enum:
@@ -151,6 +842,9 @@ components:
         - byosAccountSharing
         - aclMode
         - enabledCapabilities
+        - currentMemberId
+        - currentMemberIsOwner
+        - createdAt
       properties:
         id:
           type: string
@@ -169,6 +863,257 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CapabilityKey"
+        currentMemberId:
+          type: string
+          format: uuid
+        currentMemberIsOwner:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    TeamListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Team"
+    CreateTeamRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - gitProvider
+        - modelAuthMode
+      properties:
+        name:
+          type: string
+        gitProvider:
+          $ref: "#/components/schemas/GitProvider"
+        modelAuthMode:
+          $ref: "#/components/schemas/ModelAuthMode"
+        byosAccountSharing:
+          $ref: "#/components/schemas/ByosAccountSharing"
+        gatewayBaseUrl:
+          type: string
+        defaultModel:
+          type: string
+    JoinTeamRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+      properties:
+        code:
+          type: string
+    TeamMemberType:
+      type: string
+      enum:
+        - human
+        - bot
+    TeamMember:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - memberType
+        - displayName
+        - email
+        - isOwner
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        memberType:
+          $ref: "#/components/schemas/TeamMemberType"
+        displayName:
+          type: string
+        email:
+          type: string
+        isOwner:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    TeamMemberListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMember"
+    TeamInvite:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - code
+        - maxUses
+        - useCount
+        - expiresAt
+        - revoked
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        maxUses:
+          type: integer
+          format: int32
+        useCount:
+          type: integer
+          format: int32
+        expiresAt:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    TeamInviteListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamInvite"
+    CreateTeamInviteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        maxUses:
+          type: integer
+          format: int32
+        expiresInHours:
+          type: integer
+          format: int32
+    SetTeamCapabilityRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+    CredentialMountPolicy:
+      type: string
+      enum:
+        - per_member_volume
+        - team_shared_locked_volume
+        - gateway_virtual_key_only
+    WorkspaceModelPolicy:
+      type: object
+      additionalProperties: false
+      required:
+        - credentialMountPolicy
+        - directLoginAllowed
+        - staticCredentialCopyForbidden
+        - injectGatewayEnv
+        - upstreamSecretsInWorkspace
+      properties:
+        credentialMountPolicy:
+          $ref: "#/components/schemas/CredentialMountPolicy"
+        directLoginAllowed:
+          type: boolean
+        staticCredentialCopyForbidden:
+          type: boolean
+        injectGatewayEnv:
+          type: boolean
+        upstreamSecretsInWorkspace:
+          type: boolean
+    TeamModelAuthConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - teamId
+        - modelAuthMode
+        - byosAccountSharing
+        - gatewayBaseUrl
+        - defaultModel
+        - rpmLimit
+        - monthlyBudgetCents
+        - gatewayConfigured
+        - workspacePolicy
+      properties:
+        teamId:
+          type: string
+          format: uuid
+        modelAuthMode:
+          $ref: "#/components/schemas/ModelAuthMode"
+        byosAccountSharing:
+          $ref: "#/components/schemas/ByosAccountSharing"
+        gatewayBaseUrl:
+          type: string
+        defaultModel:
+          type: string
+        rpmLimit:
+          type: integer
+          format: int32
+        monthlyBudgetCents:
+          type: integer
+          format: int32
+        gatewayConfigured:
+          type: boolean
+        workspacePolicy:
+          $ref: "#/components/schemas/WorkspaceModelPolicy"
+    UpdateTeamModelAuthRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - modelAuthMode
+        - byosAccountSharing
+      properties:
+        modelAuthMode:
+          $ref: "#/components/schemas/ModelAuthMode"
+        byosAccountSharing:
+          $ref: "#/components/schemas/ByosAccountSharing"
+        gatewayBaseUrl:
+          type: string
+        defaultModel:
+          type: string
+        rpmLimit:
+          type: integer
+          format: int32
+        monthlyBudgetCents:
+          type: integer
+          format: int32
+    ModelGatewayCheckStatus:
+      type: string
+      enum:
+        - ok
+        - not_applicable
+    ModelGatewayCheckResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - message
+      properties:
+        status:
+          $ref: "#/components/schemas/ModelGatewayCheckStatus"
+        message:
+          type: string
     Error:
       type: object
       additionalProperties: false
@@ -180,8 +1125,11 @@ components:
           type: string
           enum:
             - ACL_DENIED
+            - CAPABILITY_DISABLED
             - SOURCE_UNAVAILABLE
             - NOT_FOUND
             - INVALID_ARGUMENT
+            - UNAUTHENTICATED
+            - CONFLICT
         message:
           type: string

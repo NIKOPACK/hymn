@@ -8,10 +8,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type HymnSession struct {
+	ID        pgtype.UUID        `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	TokenHash string             `json:"token_hash"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type HymnTeamCapability struct {
 	TeamID        pgtype.UUID        `json:"team_id"`
 	CapabilityKey string             `json:"capability_key"`
 	EnabledAt     pgtype.Timestamptz `json:"enabled_at"`
+}
+
+type HymnTeamInvite struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	Code              string             `json:"code"`
+	CreatedByMemberID pgtype.UUID        `json:"created_by_member_id"`
+	MaxUses           int32              `json:"max_uses"`
+	UseCount          int32              `json:"use_count"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt         pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 type HymnTeamMember struct {
@@ -21,6 +41,15 @@ type HymnTeamMember struct {
 	UserID     pgtype.UUID        `json:"user_id"`
 	IsOwner    bool               `json:"is_owner"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnTeamModelConfig struct {
+	TeamID             pgtype.UUID        `json:"team_id"`
+	GatewayBaseUrl     string             `json:"gateway_base_url"`
+	DefaultModel       string             `json:"default_model"`
+	RpmLimit           int32              `json:"rpm_limit"`
+	MonthlyBudgetCents int32              `json:"monthly_budget_cents"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnTeamSpace struct {
@@ -34,8 +63,9 @@ type HymnTeamSpace struct {
 }
 
 type HymnUser struct {
-	ID          pgtype.UUID        `json:"id"`
-	Email       string             `json:"email"`
-	DisplayName string             `json:"display_name"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID           pgtype.UUID        `json:"id"`
+	Email        string             `json:"email"`
+	DisplayName  string             `json:"display_name"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	PasswordHash string             `json:"password_hash"`
 }

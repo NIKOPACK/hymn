@@ -1,27 +1,554 @@
 package api_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/api"
 	"github.com/hymn-dev/hymn/apps/server/internal/capability"
+	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
+	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
+	"github.com/hymn-dev/hymn/apps/server/internal/store"
 )
+
+type fakeRepo struct {
+	mu          sync.Mutex
+	seq         int
+	failDB      bool
+	usersByID   map[string]store.UserRecord
+	usersByMail map[string]string
+	sessions    map[string]string
+	teams       map[string]store.TeamRecord
+	members     map[string]store.TeamMemberRecord
+	caps        map[string]map[string]bool
+	invites     map[string]store.TeamInviteRecord
+	inviteCodes map[string]string
+	modelAuth   map[string]store.TeamModelAuthRecord
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{
+		usersByID:   make(map[string]store.UserRecord),
+		usersByMail: make(map[string]string),
+		sessions:    make(map[string]string),
+		teams:       make(map[string]store.TeamRecord),
+		members:     make(map[string]store.TeamMemberRecord),
+		caps:        make(map[string]map[string]bool),
+		invites:     make(map[string]store.TeamInviteRecord),
+		inviteCodes: make(map[string]string),
+		modelAuth:   make(map[string]store.TeamModelAuthRecord),
+	}
+}
+
+func (f *fakeRepo) nextUUID() string {
+	f.seq++
+	return fmt.Sprintf("00000000-0000-4000-8000-%012x", f.seq)
+}
+
+func (f *fakeRepo) Ping(_ context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	return nil
+}
+
+func (f *fakeRepo) CountUsers(_ context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return 0, store.ErrDatabaseUnavailable
+	}
+	return int64(len(f.usersByID)), nil
+}
+
+func (f *fakeRepo) RegisterUser(_ context.Context, params store.RegisterUserParams) (store.UserRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.UserRecord{}, store.ErrDatabaseUnavailable
+	}
+	if _, exists := f.usersByMail[params.Email]; exists {
+		return store.UserRecord{}, store.ErrConflict
+	}
+	if params.RequireInviteIfUsersExist && len(f.usersByID) > 0 && params.InviteCode == "" {
+		return store.UserRecord{}, store.ErrInvalidInvite
+	}
+
+	var inv store.TeamInviteRecord
+	if params.InviteCode != "" {
+		invID, ok := f.inviteCodes[params.InviteCode]
+		if !ok {
+			return store.UserRecord{}, store.ErrNotFound
+		}
+		inv = f.invites[invID]
+		if inv.Revoked || !inv.ExpiresAt.After(time.Now().UTC()) || inv.UseCount >= inv.MaxUses {
+			return store.UserRecord{}, store.ErrInvalidInvite
+		}
+	}
+
+	user := store.UserRecord{
+		ID:           f.nextUUID(),
+		Email:        params.Email,
+		DisplayName:  params.DisplayName,
+		PasswordHash: params.PasswordHash,
+		CreatedAt:    time.Now().UTC(),
+	}
+	f.usersByID[user.ID] = user
+	f.usersByMail[user.Email] = user.ID
+
+	if params.InviteCode != "" {
+		memberID := f.nextUUID()
+		f.members[inv.TeamID+":"+user.ID] = store.TeamMemberRecord{
+			ID:          memberID,
+			TeamID:      inv.TeamID,
+			MemberType:  "human",
+			DisplayName: user.DisplayName,
+			Email:       user.Email,
+			IsOwner:     false,
+			CreatedAt:   time.Now().UTC(),
+		}
+		inv.UseCount++
+		f.invites[inv.ID] = inv
+	}
+
+	return user, nil
+}
+
+func (f *fakeRepo) GetUserByEmail(_ context.Context, email string) (store.UserRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.UserRecord{}, store.ErrDatabaseUnavailable
+	}
+	id, ok := f.usersByMail[email]
+	if !ok {
+		return store.UserRecord{}, store.ErrNotFound
+	}
+	return f.usersByID[id], nil
+}
+
+func (f *fakeRepo) CreateSession(_ context.Context, userID, tokenHash string, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	f.sessions[tokenHash] = userID
+	return nil
+}
+
+func (f *fakeRepo) GetSessionUser(_ context.Context, tokenHash string) (store.UserRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.UserRecord{}, store.ErrDatabaseUnavailable
+	}
+	userID, ok := f.sessions[tokenHash]
+	if !ok {
+		return store.UserRecord{}, store.ErrNotFound
+	}
+	user, ok := f.usersByID[userID]
+	if !ok {
+		return store.UserRecord{}, store.ErrNotFound
+	}
+	return user, nil
+}
+
+func (f *fakeRepo) DeleteSession(_ context.Context, tokenHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	delete(f.sessions, tokenHash)
+	return nil
+}
+
+func (f *fakeRepo) ListTeamsForUser(_ context.Context, userID string) ([]store.TeamRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.TeamRecord
+	for _, m := range f.members {
+		if strings.HasSuffix(m.TeamID+":"+userID, ":"+userID) {
+			if stored, ok := f.members[m.TeamID+":"+userID]; ok && stored.ID == m.ID {
+				out = append(out, f.hydrateTeam(m.TeamID, stored))
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b store.TeamRecord) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateTeam(_ context.Context, params store.CreateTeamParams) (store.TeamRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRecord{}, store.ErrDatabaseUnavailable
+	}
+	user := f.usersByID[params.UserID]
+	teamID := f.nextUUID()
+	memberID := f.nextUUID()
+	now := time.Now().UTC()
+
+	f.teams[teamID] = store.TeamRecord{
+		ID:                 teamID,
+		Name:               params.Name,
+		GitProvider:        params.GitProvider,
+		ModelAuthMode:      params.ModelAuthMode,
+		ByosAccountSharing: params.ByosAccountSharing,
+		ACLMode:            "egalitarian",
+		CreatedAt:          now,
+	}
+	member := store.TeamMemberRecord{
+		ID:          memberID,
+		TeamID:      teamID,
+		MemberType:  "human",
+		DisplayName: user.DisplayName,
+		Email:       user.Email,
+		IsOwner:     true,
+		CreatedAt:   now,
+	}
+	f.members[teamID+":"+params.UserID] = member
+
+	capMap := make(map[string]bool)
+	for _, k := range params.DefaultCapabilities {
+		capMap[k] = true
+	}
+	f.caps[teamID] = capMap
+
+	f.modelAuth[teamID] = store.TeamModelAuthRecord{
+		TeamID:             teamID,
+		ModelAuthMode:      params.ModelAuthMode,
+		ByosAccountSharing: params.ByosAccountSharing,
+		GatewayBaseURL:     params.GatewayBaseURL,
+		DefaultModel:       params.DefaultModel,
+	}
+
+	return f.hydrateTeam(teamID, member), nil
+}
+
+func (f *fakeRepo) JoinTeamByInvite(_ context.Context, userID, inviteCode string) (store.TeamRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRecord{}, store.ErrDatabaseUnavailable
+	}
+	invID, ok := f.inviteCodes[inviteCode]
+	if !ok {
+		return store.TeamRecord{}, store.ErrNotFound
+	}
+	inv := f.invites[invID]
+	if inv.Revoked || !inv.ExpiresAt.After(time.Now().UTC()) || inv.UseCount >= inv.MaxUses {
+		return store.TeamRecord{}, store.ErrInvalidInvite
+	}
+	if _, exists := f.members[inv.TeamID+":"+userID]; exists {
+		return store.TeamRecord{}, store.ErrConflict
+	}
+
+	user := f.usersByID[userID]
+	member := store.TeamMemberRecord{
+		ID:          f.nextUUID(),
+		TeamID:      inv.TeamID,
+		MemberType:  "human",
+		DisplayName: user.DisplayName,
+		Email:       user.Email,
+		IsOwner:     false,
+		CreatedAt:   time.Now().UTC(),
+	}
+	f.members[inv.TeamID+":"+userID] = member
+	inv.UseCount++
+	f.invites[inv.ID] = inv
+
+	return f.hydrateTeam(inv.TeamID, member), nil
+}
+
+func (f *fakeRepo) GetTeamForUser(_ context.Context, teamID, userID string) (store.TeamRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRecord{}, store.ErrDatabaseUnavailable
+	}
+	member, ok := f.members[teamID+":"+userID]
+	if !ok {
+		return store.TeamRecord{}, store.ErrNotFound
+	}
+	return f.hydrateTeam(teamID, member), nil
+}
+
+func (f *fakeRepo) GetTeamMemberByUser(_ context.Context, teamID, userID string) (store.TeamMemberRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamMemberRecord{}, store.ErrDatabaseUnavailable
+	}
+	member, ok := f.members[teamID+":"+userID]
+	if !ok {
+		return store.TeamMemberRecord{}, store.ErrNotFound
+	}
+	return member, nil
+}
+
+func (f *fakeRepo) ListTeamMembers(_ context.Context, teamID string) ([]store.TeamMemberRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.TeamMemberRecord
+	for _, m := range f.members {
+		if m.TeamID == teamID {
+			out = append(out, m)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.TeamMemberRecord) int {
+		if a.IsOwner != b.IsOwner {
+			if a.IsOwner {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) ListTeamInvites(_ context.Context, teamID string) ([]store.TeamInviteRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.TeamInviteRecord
+	for _, inv := range f.invites {
+		if inv.TeamID == teamID {
+			out = append(out, inv)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) CreateTeamInvite(_ context.Context, params store.CreateInviteParams) (store.TeamInviteRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamInviteRecord{}, store.ErrDatabaseUnavailable
+	}
+	inv := store.TeamInviteRecord{
+		ID:                f.nextUUID(),
+		TeamID:            params.TeamID,
+		Code:              params.Code,
+		CreatedByMemberID: params.CreatedByMemberID,
+		MaxUses:           params.MaxUses,
+		UseCount:          0,
+		ExpiresAt:         params.ExpiresAt,
+		Revoked:           false,
+		CreatedAt:         time.Now().UTC(),
+	}
+	f.invites[inv.ID] = inv
+	f.inviteCodes[inv.Code] = inv.ID
+	return inv, nil
+}
+
+func (f *fakeRepo) RevokeTeamInvite(_ context.Context, teamID, inviteID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	inv, ok := f.invites[inviteID]
+	if !ok || inv.TeamID != teamID || inv.Revoked {
+		return store.ErrNotFound
+	}
+	inv.Revoked = true
+	f.invites[inviteID] = inv
+	return nil
+}
+
+func (f *fakeRepo) SetTeamCapability(_ context.Context, teamID, userID, capabilityKey string, enabled bool) (store.TeamRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRecord{}, store.ErrDatabaseUnavailable
+	}
+	capMap := f.caps[teamID]
+	if capMap == nil {
+		capMap = make(map[string]bool)
+		f.caps[teamID] = capMap
+	}
+	if enabled {
+		capMap[capabilityKey] = true
+	} else {
+		delete(capMap, capabilityKey)
+	}
+	member := f.members[teamID+":"+userID]
+	return f.hydrateTeam(teamID, member), nil
+}
+
+func (f *fakeRepo) IsCapabilityEnabled(_ context.Context, teamID, capabilityKey string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return false, store.ErrDatabaseUnavailable
+	}
+	capMap := f.caps[teamID]
+	if capMap == nil {
+		return false, nil
+	}
+	return capMap[capabilityKey], nil
+}
+
+func (f *fakeRepo) GetTeamModelAuth(_ context.Context, teamID string) (store.TeamModelAuthRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamModelAuthRecord{}, store.ErrDatabaseUnavailable
+	}
+	rec, ok := f.modelAuth[teamID]
+	if !ok {
+		return store.TeamModelAuthRecord{}, store.ErrNotFound
+	}
+	return rec, nil
+}
+
+func (f *fakeRepo) UpdateTeamModelAuth(_ context.Context, params store.UpdateTeamModelAuthParams) (store.TeamModelAuthRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamModelAuthRecord{}, store.ErrDatabaseUnavailable
+	}
+	team := f.teams[params.TeamID]
+	team.ModelAuthMode = params.ModelAuthMode
+	team.ByosAccountSharing = params.ByosAccountSharing
+	f.teams[params.TeamID] = team
+
+	rec := store.TeamModelAuthRecord(params)
+	f.modelAuth[params.TeamID] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) hydrateTeam(teamID string, member store.TeamMemberRecord) store.TeamRecord {
+	t := f.teams[teamID]
+	var keys []string
+	for k, on := range f.caps[teamID] {
+		if on {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	t.EnabledCapabilities = keys
+	t.CurrentMemberID = member.ID
+	t.CurrentMemberIsOwner = member.IsOwner
+	return t
+}
+
+func (f *fakeRepo) GetACLMode(_ context.Context, teamID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return "", store.ErrDatabaseUnavailable
+	}
+	team, ok := f.teams[teamID]
+	if !ok {
+		return "", acl.ErrNotFound
+	}
+	return team.ACLMode, nil
+}
+
+func (f *fakeRepo) GetMember(_ context.Context, teamID, memberID string) (acl.Member, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return acl.Member{}, store.ErrDatabaseUnavailable
+	}
+	for _, m := range f.members {
+		if m.TeamID == teamID && m.ID == memberID {
+			return acl.Member{
+				ID:         m.ID,
+				TeamID:     m.TeamID,
+				MemberType: m.MemberType,
+				IsOwner:    m.IsOwner,
+			}, nil
+		}
+	}
+	return acl.Member{}, acl.ErrNotFound
+}
+
+type fakeGateway struct {
+	err error
+}
+
+func (g *fakeGateway) CheckHealth(_ context.Context, baseURL string) error {
+	if baseURL == "" {
+		return modelauth.ErrGatewayUnavailable
+	}
+	return g.err
+}
+
+func (g *fakeGateway) IssueVirtualKey(_ context.Context, _ string, _ modelauth.VirtualKeyRequest) (modelauth.VirtualKeyGrant, error) {
+	return modelauth.VirtualKeyGrant{VirtualKey: "sk-test"}, nil
+}
+
+func doJSONRequest(t *testing.T, h http.Handler, method, path string, body any, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			t.Fatalf("encode body: %v", err)
+		}
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if len(cookies) > 0 && method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions {
+		req.Header.Set("Origin", "http://example.com")
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func sessionCookieFromRec(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "hymn_session" && c.Value != "" {
+			return c
+		}
+	}
+	t.Fatalf("missing hymn_session cookie in response headers: %v", rec.Header())
+	return nil
+}
 
 func TestHealthzAndCapabilitiesEndpoints(t *testing.T) {
 	t.Parallel()
 
-	srv := api.NewServer("0.1.0-test", nil)
-	handler := api.Handler(api.NewStrictHandler(srv, nil))
+	srv := api.NewServer(api.ServerOptions{Version: "0.1.0-test"})
+	handler := api.NewHTTPHandler(srv)
 
 	t.Run("GET /api/v1/healthz returns ok and db disabled", func(t *testing.T) {
 		t.Parallel()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-
+		rec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/healthz", nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
 		}
@@ -30,7 +557,6 @@ func TestHealthzAndCapabilitiesEndpoints(t *testing.T) {
 		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 			t.Fatalf("decode healthz: %v", err)
 		}
-
 		if body.Status != api.HealthStatusOk || body.Db != api.HealthDbDisabled || body.Version != "0.1.0-test" {
 			t.Fatalf("unexpected healthz payload: %+v", body)
 		}
@@ -38,10 +564,7 @@ func TestHealthzAndCapabilitiesEndpoints(t *testing.T) {
 
 	t.Run("GET /api/v1/capabilities returns 35 valid capability keys", func(t *testing.T) {
 		t.Parallel()
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-
+		rec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/capabilities", nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
 		}
@@ -50,15 +573,714 @@ func TestHealthzAndCapabilitiesEndpoints(t *testing.T) {
 		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 			t.Fatalf("decode capabilities: %v", err)
 		}
-
 		if len(body.Items) != 35 {
 			t.Fatalf("len(items) = %d, want 35", len(body.Items))
 		}
-
 		for _, def := range capability.All() {
 			if !api.CapabilityKey(def.Key).Valid() {
 				t.Fatalf("capability key %q is not valid in generated OpenAPI enum", def.Key)
 			}
 		}
 	})
+}
+
+func TestRegistrationModesAndSessionLifecycle(t *testing.T) {
+	t.Parallel()
+
+	t.Run("invite_only bootstrap, invite enforcement, login, me, logout", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeRepo()
+		srv := api.NewServer(api.ServerOptions{
+			Version:          "0.1.0-test",
+			Repo:             repo,
+			ACLEngine:        acl.NewEgalitarianEngine(repo),
+			RegistrationMode: config.RegistrationInviteOnly,
+		})
+		handler := api.NewHTTPHandler(srv)
+
+		// Initial auth config reports bootstrapRequired=true.
+		cfgRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/auth/config", nil)
+		if cfgRec.Code != http.StatusOK {
+			t.Fatalf("auth/config status = %d", cfgRec.Code)
+		}
+		var authCfg api.AuthConfig
+		if err := json.NewDecoder(cfgRec.Body).Decode(&authCfg); err != nil {
+			t.Fatalf("decode auth/config: %v", err)
+		}
+		if !authCfg.BootstrapRequired || !authCfg.DbAvailable || authCfg.RegistrationMode != api.InviteOnly {
+			t.Fatalf("unexpected auth/config: %+v", authCfg)
+		}
+
+		// Bootstrap first user without invite code succeeds.
+		reg1 := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+			"email":       "founder@hymn.dev",
+			"displayName": "Founder",
+			"password":    "super-secret-pass",
+		})
+		if reg1.Code != http.StatusCreated {
+			t.Fatalf("bootstrap register status = %d, body = %s", reg1.Code, reg1.Body.String())
+		}
+		ownerCookie := sessionCookieFromRec(t, reg1)
+
+		// Second user without invite code is denied in invite_only mode.
+		regNoInvite := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+			"email":       "second@hymn.dev",
+			"displayName": "Second",
+			"password":    "super-secret-pass",
+		})
+		if regNoInvite.Code != http.StatusForbidden {
+			t.Fatalf("register without invite status = %d, want 403", regNoInvite.Code)
+		}
+
+		// Founder creates team + invite code.
+		teamRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams", map[string]string{
+			"name":               "Core-App",
+			"gitProvider":        "github",
+			"modelAuthMode":      "byos",
+			"byosAccountSharing": "strict_personal",
+		}, ownerCookie)
+		if teamRec.Code != http.StatusCreated {
+			t.Fatalf("create team status = %d, body = %s", teamRec.Code, teamRec.Body.String())
+		}
+		var team api.Team
+		_ = json.NewDecoder(teamRec.Body).Decode(&team)
+
+		invRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/invites", map[string]int32{
+			"maxUses":        3,
+			"expiresInHours": 24,
+		}, ownerCookie)
+		if invRec.Code != http.StatusCreated {
+			t.Fatalf("create invite status = %d, body = %s", invRec.Code, invRec.Body.String())
+		}
+		var inv api.TeamInvite
+		_ = json.NewDecoder(invRec.Body).Decode(&inv)
+
+		// Unknown invite code fails with 400.
+		badInv := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+			"email":       "badinv@hymn.dev",
+			"displayName": "Bad Inv",
+			"password":    "super-secret-pass",
+			"inviteCode":  "HYMN-DEAD-BEEF-1234",
+		})
+		if badInv.Code != http.StatusBadRequest {
+			t.Fatalf("register bad invite status = %d, want 400", badInv.Code)
+		}
+
+		// Valid invite code registers and auto-joins team as non-owner.
+		reg2 := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+			"email":       "dev@hymn.dev",
+			"displayName": "Dev",
+			"password":    "super-secret-pass",
+			"inviteCode":  inv.Code,
+		})
+		if reg2.Code != http.StatusCreated {
+			t.Fatalf("register with invite status = %d, body = %s", reg2.Code, reg2.Body.String())
+		}
+		var devSess api.AuthSessionResponse
+		_ = json.NewDecoder(reg2.Body).Decode(&devSess)
+		if len(devSess.Teams) != 1 || devSess.Teams[0].Id != team.Id || devSess.Teams[0].CurrentMemberIsOwner {
+			t.Fatalf("expected auto-joined non-owner team, got %+v", devSess.Teams)
+		}
+
+		// Duplicate email returns 409.
+		dupRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+			"email":       "dev@hymn.dev",
+			"displayName": "Dup",
+			"password":    "super-secret-pass",
+			"inviteCode":  inv.Code,
+		})
+		if dupRec.Code != http.StatusConflict {
+			t.Fatalf("duplicate register status = %d, want 409", dupRec.Code)
+		}
+
+		// Wrong password returns 401; valid login works.
+		badLogin := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/login", map[string]string{
+			"email":    "dev@hymn.dev",
+			"password": "wrong-password",
+		})
+		if badLogin.Code != http.StatusUnauthorized {
+			t.Fatalf("bad login status = %d, want 401", badLogin.Code)
+		}
+
+		goodLogin := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/login", map[string]string{
+			"email":    "dev@hymn.dev",
+			"password": "super-secret-pass",
+		})
+		if goodLogin.Code != http.StatusOK {
+			t.Fatalf("good login status = %d", goodLogin.Code)
+		}
+		devCookie := sessionCookieFromRec(t, goodLogin)
+
+		meRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/auth/me", nil, devCookie)
+		if meRec.Code != http.StatusOK {
+			t.Fatalf("me status = %d", meRec.Code)
+		}
+
+		// Logout revokes session.
+		logoutRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/logout", nil, devCookie)
+		if logoutRec.Code != http.StatusNoContent {
+			t.Fatalf("logout status = %d, want 204", logoutRec.Code)
+		}
+		meAfterLogout := doJSONRequest(t, handler, http.MethodGet, "/api/v1/auth/me", nil, devCookie)
+		if meAfterLogout.Code != http.StatusUnauthorized {
+			t.Fatalf("me after logout status = %d, want 401", meAfterLogout.Code)
+		}
+	})
+
+	t.Run("open mode allows registration without invite", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeRepo()
+		srv := api.NewServer(api.ServerOptions{
+			Version:          "0.1.0-test",
+			Repo:             repo,
+			ACLEngine:        acl.NewEgalitarianEngine(repo),
+			RegistrationMode: config.RegistrationOpen,
+		})
+		handler := api.NewHTTPHandler(srv)
+
+		for _, email := range []string{"u1@hymn.dev", "u2@hymn.dev"} {
+			rec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+				"email":       email,
+				"displayName": "User",
+				"password":    "super-secret-pass",
+			})
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("open register %s status = %d, body = %s", email, rec.Code, rec.Body.String())
+			}
+		}
+	})
+}
+
+func TestTeamCreationProvidersAndIsolationAndGovernance(t *testing.T) {
+	t.Parallel()
+
+	repo := newFakeRepo()
+	gw := &fakeGateway{}
+	srv := api.NewServer(api.ServerOptions{
+		Version:          "0.1.0-test",
+		Repo:             repo,
+		ACLEngine:        acl.NewEgalitarianEngine(repo),
+		GatewayAdapter:   gw,
+		RegistrationMode: config.RegistrationOpen,
+	})
+	handler := api.NewHTTPHandler(srv)
+
+	regA := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "alice@hymn.dev",
+		"displayName": "Alice",
+		"password":    "super-secret-pass",
+	})
+	cookieA := sessionCookieFromRec(t, regA)
+
+	regB := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "bob@hymn.dev",
+		"displayName": "Bob",
+		"password":    "super-secret-pass",
+	})
+	cookieB := sessionCookieFromRec(t, regB)
+
+	createCases := []struct {
+		name        string
+		gitProvider string
+		modelMode   string
+		sharing     string
+	}{
+		{name: "github_byos_personal", gitProvider: "github", modelMode: "byos", sharing: "strict_personal"},
+		{name: "gitlab_byos_shared", gitProvider: "gitlab", modelMode: "byos", sharing: "team_shared"},
+		{name: "forgejo_gateway", gitProvider: "forgejo", modelMode: "litellm_gateway", sharing: "strict_personal"},
+	}
+
+	var teamA api.Team
+	for i, tc := range createCases {
+		rec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams", map[string]string{
+			"name":               tc.name,
+			"gitProvider":        tc.gitProvider,
+			"modelAuthMode":      tc.modelMode,
+			"byosAccountSharing": tc.sharing,
+		}, cookieA)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s create team status = %d, body = %s", tc.name, rec.Code, rec.Body.String())
+		}
+		var created api.Team
+		_ = json.NewDecoder(rec.Body).Decode(&created)
+		if created.AclMode != api.AclModeEgalitarian || !created.CurrentMemberIsOwner || len(created.EnabledCapabilities) != 10 {
+			t.Fatalf("%s unexpected team defaults: %+v", tc.name, created)
+		}
+		if i == 0 {
+			teamA = created
+		}
+	}
+
+	// Cross-team isolation: Bob is NOT a member of Alice's teamA.
+	crossChecks := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/api/v1/teams/" + teamA.Id.String(), nil},
+		{http.MethodGet, "/api/v1/teams/" + teamA.Id.String() + "/members", nil},
+		{http.MethodGet, "/api/v1/teams/" + teamA.Id.String() + "/invites", nil},
+		{http.MethodPost, "/api/v1/teams/" + teamA.Id.String() + "/invites", map[string]int32{"maxUses": 1}},
+		{http.MethodPatch, "/api/v1/teams/" + teamA.Id.String() + "/capabilities/my_desk_cli", map[string]bool{"enabled": false}},
+		{http.MethodGet, "/api/v1/teams/" + teamA.Id.String() + "/model-auth", nil},
+		{http.MethodPatch, "/api/v1/teams/" + teamA.Id.String() + "/model-auth", map[string]string{"modelAuthMode": "byos", "byosAccountSharing": "team_shared"}},
+		{http.MethodPost, "/api/v1/teams/" + teamA.Id.String() + "/model-auth/check", nil},
+	}
+	for _, cc := range crossChecks {
+		rec := doJSONRequest(t, handler, cc.method, cc.path, cc.body, cookieB)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("cross-team %s %s status = %d, want 403", cc.method, cc.path, rec.Code)
+		}
+		var errBody api.Error
+		_ = json.NewDecoder(rec.Body).Decode(&errBody)
+		if errBody.Code != api.ACLDENIED {
+			t.Fatalf("cross-team %s %s error code = %s, want ACL_DENIED", cc.method, cc.path, errBody.Code)
+		}
+	}
+
+	// Alice generates an invite; Bob joins teamA.
+	invRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/invites", map[string]int32{"maxUses": 2}, cookieA)
+	if invRec.Code != http.StatusCreated {
+		t.Fatalf("create invite status = %d", invRec.Code)
+	}
+	var inv api.TeamInvite
+	_ = json.NewDecoder(invRec.Body).Decode(&inv)
+
+	joinRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/join", map[string]string{"code": inv.Code}, cookieB)
+	if joinRec.Code != http.StatusOK {
+		t.Fatalf("join team status = %d, body = %s", joinRec.Code, joinRec.Body.String())
+	}
+
+	// Joining same team again returns 409 CONFLICT without consuming invite useCount.
+	rejoinRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/join", map[string]string{"code": inv.Code}, cookieB)
+	if rejoinRec.Code != http.StatusConflict {
+		t.Fatalf("rejoin status = %d, want 409", rejoinRec.Code)
+	}
+
+	// Non-owner Bob can create invites in egalitarian mode, but cannot mutate governance resources.
+	bobInv := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/invites", map[string]int32{"maxUses": 1}, cookieB)
+	if bobInv.Code != http.StatusCreated {
+		t.Fatalf("egalitarian member create invite status = %d, want 201", bobInv.Code)
+	}
+
+	bobRevoke := doJSONRequest(t, handler, http.MethodDelete, "/api/v1/teams/"+teamA.Id.String()+"/invites/"+inv.Id.String(), nil, cookieB)
+	if bobRevoke.Code != http.StatusForbidden {
+		t.Fatalf("non-owner revoke invite status = %d, want 403", bobRevoke.Code)
+	}
+
+	bobModelAuth := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/model-auth", map[string]string{
+		"modelAuthMode":      "byos",
+		"byosAccountSharing": "team_shared",
+	}, cookieB)
+	if bobModelAuth.Code != http.StatusForbidden {
+		t.Fatalf("non-owner update model auth status = %d, want 403", bobModelAuth.Code)
+	}
+
+	bobCap := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/my_desk_cli", map[string]bool{
+		"enabled": false,
+	}, cookieB)
+	if bobCap.Code != http.StatusForbidden {
+		t.Fatalf("non-owner toggle capability status = %d, want 403", bobCap.Code)
+	}
+
+	// Owner capability guardrails.
+	disableCore := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/team_space_core", map[string]bool{
+		"enabled": false,
+	}, cookieA)
+	if disableCore.Code != http.StatusBadRequest {
+		t.Fatalf("disable team_space_core status = %d, want 400", disableCore.Code)
+	}
+
+	enableV02 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/tree_acl", map[string]bool{
+		"enabled": true,
+	}, cookieA)
+	if enableV02.Code != http.StatusBadRequest {
+		t.Fatalf("enable v0.2 tree_acl status = %d, want 400", enableV02.Code)
+	}
+
+	toggleV01 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/my_desk_cli", map[string]bool{
+		"enabled": false,
+	}, cookieA)
+	if toggleV01.Code != http.StatusOK {
+		t.Fatalf("owner toggle v0.1 capability status = %d, body = %s", toggleV01.Code, toggleV01.Body.String())
+	}
+
+	// Owner revokes invite; joining with revoked invite returns 400.
+	revokeRec := doJSONRequest(t, handler, http.MethodDelete, "/api/v1/teams/"+teamA.Id.String()+"/invites/"+inv.Id.String(), nil, cookieA)
+	if revokeRec.Code != http.StatusNoContent {
+		t.Fatalf("owner revoke invite status = %d, want 204", revokeRec.Code)
+	}
+
+	regC := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "carol@hymn.dev",
+		"displayName": "Carol",
+		"password":    "super-secret-pass",
+	})
+	cookieC := sessionCookieFromRec(t, regC)
+
+	joinRevoked := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/join", map[string]string{"code": inv.Code}, cookieC)
+	if joinRevoked.Code != http.StatusBadRequest {
+		t.Fatalf("join revoked invite status = %d, want 400", joinRevoked.Code)
+	}
+}
+
+func TestModelAuthChecksAndSourceUnavailable(t *testing.T) {
+	t.Parallel()
+
+	repo := newFakeRepo()
+	gw := &fakeGateway{}
+	srv := api.NewServer(api.ServerOptions{
+		Version:          "0.1.0-test",
+		Repo:             repo,
+		ACLEngine:        acl.NewEgalitarianEngine(repo),
+		GatewayAdapter:   gw,
+		RegistrationMode: config.RegistrationOpen,
+	})
+	handler := api.NewHTTPHandler(srv)
+
+	reg := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "owner@hymn.dev",
+		"displayName": "Owner",
+		"password":    "super-secret-pass",
+	})
+	cookie := sessionCookieFromRec(t, reg)
+
+	teamRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams", map[string]string{
+		"name":               "Gateway-Team",
+		"gitProvider":        "github",
+		"modelAuthMode":      "byos",
+		"byosAccountSharing": "strict_personal",
+	}, cookie)
+	var team api.Team
+	_ = json.NewDecoder(teamRec.Body).Decode(&team)
+
+	// In BYOS mode, check returns 200 not_applicable.
+	byosCheck := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
+	if byosCheck.Code != http.StatusOK {
+		t.Fatalf("byos check status = %d, want 200", byosCheck.Code)
+	}
+	var byosResp api.ModelGatewayCheckResponse
+	_ = json.NewDecoder(byosCheck.Body).Decode(&byosResp)
+	if byosResp.Status != api.ModelGatewayCheckStatusNotApplicable {
+		t.Fatalf("byos check status = %s, want not_applicable", byosResp.Status)
+	}
+
+	// Switch to litellm_gateway with valid URL and check policy + health.
+	upd := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/model-auth", map[string]any{
+		"modelAuthMode":      "litellm_gateway",
+		"byosAccountSharing": "strict_personal",
+		"gatewayBaseUrl":     "https://litellm.internal:4000",
+		"defaultModel":       "claude-sonnet-4",
+		"rpmLimit":           60,
+		"monthlyBudgetCents": 5000,
+	}, cookie)
+	if upd.Code != http.StatusOK {
+		t.Fatalf("update model-auth status = %d, body = %s", upd.Code, upd.Body.String())
+	}
+	var cfg api.TeamModelAuthConfig
+	_ = json.NewDecoder(upd.Body).Decode(&cfg)
+	if cfg.WorkspacePolicy.CredentialMountPolicy != api.GatewayVirtualKeyOnly ||
+		cfg.WorkspacePolicy.DirectLoginAllowed ||
+		cfg.WorkspacePolicy.UpstreamSecretsInWorkspace {
+		t.Fatalf("unexpected gateway workspacePolicy: %+v", cfg.WorkspacePolicy)
+	}
+
+	okCheck := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
+	if okCheck.Code != http.StatusOK {
+		t.Fatalf("gateway check status = %d, want 200", okCheck.Code)
+	}
+
+	// Unreachable gateway returns 503 SOURCE_UNAVAILABLE (never fake green).
+	gw.err = errors.Join(modelauth.ErrGatewayUnavailable, errors.New("connection refused"))
+	downCheck := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
+	if downCheck.Code != http.StatusServiceUnavailable {
+		t.Fatalf("down gateway check status = %d, want 503", downCheck.Code)
+	}
+	var downErr api.Error
+	_ = json.NewDecoder(downCheck.Body).Decode(&downErr)
+	if downErr.Code != api.SOURCEUNAVAILABLE {
+		t.Fatalf("down gateway error code = %s, want SOURCE_UNAVAILABLE", downErr.Code)
+	}
+
+	// Simulated DB outage during ACL check fails closed with 503 SOURCE_UNAVAILABLE.
+	repo.mu.Lock()
+	repo.failDB = true
+	repo.mu.Unlock()
+
+	dbDownRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/teams/"+team.Id.String(), nil, cookie)
+	if dbDownRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("db outage get team status = %d, want 503", dbDownRec.Code)
+	}
+	var dbErr api.Error
+	_ = json.NewDecoder(dbDownRec.Body).Decode(&dbErr)
+	if dbErr.Code != api.SOURCEUNAVAILABLE {
+		t.Fatalf("db outage error code = %s, want SOURCE_UNAVAILABLE", dbErr.Code)
+	}
+}
+
+func TestCSRFOriginProtection(t *testing.T) {
+	t.Parallel()
+
+	repo := newFakeRepo()
+	srv := api.NewServer(api.ServerOptions{
+		Version:          "0.1.0-test",
+		Repo:             repo,
+		ACLEngine:        acl.NewEgalitarianEngine(repo),
+		RegistrationMode: config.RegistrationOpen,
+		TrustedOrigins:   []string{"http://localhost:5173"},
+	})
+	handler := api.NewHTTPHandler(srv)
+
+	reg := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "csrf@hymn.dev",
+		"displayName": "CSRF Tester",
+		"password":    "super-secret-pass",
+	})
+	cookie := sessionCookieFromRec(t, reg)
+
+	// Extract raw session token from cookie value to verify Bearer auth works without Origin.
+	bearerToken := cookie.Value
+
+	tests := []struct {
+		name          string
+		method        string
+		path          string
+		body          any
+		cookie        *http.Cookie
+		bearer        string
+		origin        string
+		referer       string
+		secFetchSite  string
+		wantStatus    int
+		wantErrorCode api.ErrorCode
+	}{
+		{
+			name:          "cookie write without origin or referer rejected",
+			method:        http.MethodPost,
+			path:          "/api/v1/teams",
+			body:          map[string]string{"name": "Blocked", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:        cookie,
+			wantStatus:    http.StatusForbidden,
+			wantErrorCode: api.ACLDENIED,
+		},
+		{
+			name:          "cookie write with mismatched origin rejected",
+			method:        http.MethodPost,
+			path:          "/api/v1/teams",
+			body:          map[string]string{"name": "Blocked", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:        cookie,
+			origin:        "https://evil.example.net",
+			wantStatus:    http.StatusForbidden,
+			wantErrorCode: api.ACLDENIED,
+		},
+		{
+			name:          "cookie write with null origin rejected",
+			method:        http.MethodPost,
+			path:          "/api/v1/teams",
+			body:          map[string]string{"name": "Blocked", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:        cookie,
+			origin:        "null",
+			wantStatus:    http.StatusForbidden,
+			wantErrorCode: api.ACLDENIED,
+		},
+		{
+			name:          "cookie write with Sec-Fetch-Site cross-site rejected",
+			method:        http.MethodPost,
+			path:          "/api/v1/teams",
+			body:          map[string]string{"name": "Blocked", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:        cookie,
+			origin:        "http://example.com",
+			secFetchSite:  "cross-site",
+			wantStatus:    http.StatusForbidden,
+			wantErrorCode: api.ACLDENIED,
+		},
+		{
+			name:          "cookie write with Sec-Fetch-Site same-site subdomain rejected",
+			method:        http.MethodPost,
+			path:          "/api/v1/teams",
+			body:          map[string]string{"name": "Blocked", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:        cookie,
+			origin:        "http://example.com",
+			secFetchSite:  "same-site",
+			wantStatus:    http.StatusForbidden,
+			wantErrorCode: api.ACLDENIED,
+		},
+		{
+			name:       "cookie write with matching same-origin allowed",
+			method:     http.MethodPost,
+			path:       "/api/v1/teams",
+			body:       map[string]string{"name": "SameOrigin", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:     cookie,
+			origin:     "http://example.com",
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "cookie write with matching referer allowed",
+			method:     http.MethodPost,
+			path:       "/api/v1/teams",
+			body:       map[string]string{"name": "RefererOK", "gitProvider": "gitlab", "modelAuthMode": "byos"},
+			cookie:     cookie,
+			referer:    "http://example.com/onboarding",
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "cookie write with configured trusted origin allowed",
+			method:     http.MethodPost,
+			path:       "/api/v1/teams",
+			body:       map[string]string{"name": "TrustedOK", "gitProvider": "forgejo", "modelAuthMode": "byos"},
+			cookie:     cookie,
+			origin:     "http://localhost:5173",
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "bearer write without origin allowed",
+			method:     http.MethodPost,
+			path:       "/api/v1/teams",
+			body:       map[string]string{"name": "BearerOK", "gitProvider": "github", "modelAuthMode": "byos"},
+			bearer:     bearerToken,
+			wantStatus: http.StatusCreated,
+		},
+		{
+			name:       "safe GET without origin allowed",
+			method:     http.MethodGet,
+			path:       "/api/v1/teams",
+			cookie:     cookie,
+			wantStatus: http.StatusOK,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			if tc.body != nil {
+				_ = json.NewEncoder(&buf).Encode(tc.body)
+			}
+			req := httptest.NewRequest(tc.method, tc.path, &buf)
+			if tc.body != nil {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if tc.cookie != nil {
+				req.AddCookie(tc.cookie)
+			}
+			if tc.bearer != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.bearer)
+			}
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.referer != "" {
+				req.Header.Set("Referer", tc.referer)
+			}
+			if tc.secFetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.secFetchSite)
+			}
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+			if tc.wantErrorCode != "" {
+				var errBody api.Error
+				if err := json.NewDecoder(rec.Body).Decode(&errBody); err != nil {
+					t.Fatalf("decode error: %v", err)
+				}
+				if errBody.Code != tc.wantErrorCode {
+					t.Fatalf("error code = %s, want %s", errBody.Code, tc.wantErrorCode)
+				}
+			}
+		})
+	}
+}
+
+func TestTeamCapabilityGate(t *testing.T) {
+	t.Parallel()
+
+	repo := newFakeRepo()
+	srv := api.NewServer(api.ServerOptions{
+		Version:          "0.1.0-test",
+		Repo:             repo,
+		ACLEngine:        acl.NewEgalitarianEngine(repo),
+		GatewayAdapter:   &fakeGateway{},
+		RegistrationMode: config.RegistrationOpen,
+	})
+	handler := api.NewHTTPHandler(srv)
+
+	regOwner := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "cap-owner@hymn.dev",
+		"displayName": "Cap Owner",
+		"password":    "super-secret-pass",
+	})
+	ownerCookie := sessionCookieFromRec(t, regOwner)
+
+	regOutsider := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":       "cap-outsider@hymn.dev",
+		"displayName": "Cap Outsider",
+		"password":    "super-secret-pass",
+	})
+	outsiderCookie := sessionCookieFromRec(t, regOutsider)
+
+	teamRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams", map[string]string{
+		"name":          "Cap-Gate-Team",
+		"gitProvider":   "github",
+		"modelAuthMode": "byos",
+	}, ownerCookie)
+	if teamRec.Code != http.StatusCreated {
+		t.Fatalf("create team status = %d", teamRec.Code)
+	}
+	var team api.Team
+	_ = json.NewDecoder(teamRec.Body).Decode(&team)
+
+	// Disable model_auth_core.
+	disableRec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/capabilities/model_auth_core", map[string]bool{
+		"enabled": false,
+	}, ownerCookie)
+	if disableRec.Code != http.StatusOK {
+		t.Fatalf("disable model_auth_core status = %d", disableRec.Code)
+	}
+
+	// Cross-team outsider still gets ACL_DENIED (ACL check runs before capability check).
+	outsiderRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/teams/"+team.Id.String()+"/model-auth", nil, outsiderCookie)
+	if outsiderRec.Code != http.StatusForbidden {
+		t.Fatalf("outsider status = %d, want 403", outsiderRec.Code)
+	}
+	var outsiderErr api.Error
+	_ = json.NewDecoder(outsiderRec.Body).Decode(&outsiderErr)
+	if outsiderErr.Code != api.ACLDENIED {
+		t.Fatalf("outsider code = %s, want ACL_DENIED", outsiderErr.Code)
+	}
+
+	// Owner receives 403 CAPABILITY_DISABLED on all model-auth endpoints.
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/api/v1/teams/" + team.Id.String() + "/model-auth", nil},
+		{http.MethodPatch, "/api/v1/teams/" + team.Id.String() + "/model-auth", map[string]string{"modelAuthMode": "byos", "byosAccountSharing": "team_shared"}},
+		{http.MethodPost, "/api/v1/teams/" + team.Id.String() + "/model-auth/check", nil},
+	} {
+		rec := doJSONRequest(t, handler, tc.method, tc.path, tc.body, ownerCookie)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s status = %d, want 403", tc.method, tc.path, rec.Code)
+		}
+		var errBody api.Error
+		_ = json.NewDecoder(rec.Body).Decode(&errBody)
+		if errBody.Code != api.CAPABILITYDISABLED {
+			t.Fatalf("%s %s code = %s, want CAPABILITY_DISABLED", tc.method, tc.path, errBody.Code)
+		}
+	}
+
+	// Re-enabling restores 200 OK.
+	enableRec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/capabilities/model_auth_core", map[string]bool{
+		"enabled": true,
+	}, ownerCookie)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("re-enable model_auth_core status = %d", enableRec.Code)
+	}
+	okRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/teams/"+team.Id.String()+"/model-auth", nil, ownerCookie)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("get model-auth after re-enable status = %d, want 200", okRec.Code)
+	}
 }

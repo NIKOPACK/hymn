@@ -7,26 +7,194 @@ package sqlcdb
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acquireRegistrationBootstrapLock = `-- name: AcquireRegistrationBootstrapLock :exec
+SELECT pg_advisory_xact_lock(7281901)
+`
+
+func (q *Queries) AcquireRegistrationBootstrapLock(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, acquireRegistrationBootstrapLock)
+	return err
+}
+
+const countUsers = `-- name: CountUsers :one
+SELECT count(*)
+FROM hymn.users
+`
+
+func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createSession = `-- name: CreateSession :one
+INSERT INTO hymn.sessions (user_id, token_hash, expires_at)
+VALUES ($1, $2, $3)
+RETURNING id, user_id, token_hash, expires_at, created_at
+`
+
+type CreateSessionParams struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	TokenHash string             `json:"token_hash"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (HymnSession, error) {
+	row := q.db.QueryRow(ctx, createSession, arg.UserID, arg.TokenHash, arg.ExpiresAt)
+	var i HymnSession
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createUser = `-- name: CreateUser :one
-INSERT INTO hymn.users (email, display_name)
-VALUES ($1, $2)
-RETURNING id, email, display_name, created_at
+INSERT INTO hymn.users (email, display_name, password_hash)
+VALUES ($1, $2, $3)
+RETURNING id, email, display_name, password_hash, created_at
 `
 
 type CreateUserParams struct {
-	Email       string `json:"email"`
-	DisplayName string `json:"display_name"`
+	Email        string `json:"email"`
+	DisplayName  string `json:"display_name"`
+	PasswordHash string `json:"password_hash"`
 }
 
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (HymnUser, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.DisplayName)
-	var i HymnUser
+type CreateUserRow struct {
+	ID           pgtype.UUID        `json:"id"`
+	Email        string             `json:"email"`
+	DisplayName  string             `json:"display_name"`
+	PasswordHash string             `json:"password_hash"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error) {
+	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.DisplayName, arg.PasswordHash)
+	var i CreateUserRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
 		&i.DisplayName,
+		&i.PasswordHash,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
+DELETE FROM hymn.sessions
+WHERE expires_at <= now()
+`
+
+func (q *Queries) DeleteExpiredSessions(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredSessions)
+	return err
+}
+
+const deleteSessionByTokenHash = `-- name: DeleteSessionByTokenHash :exec
+DELETE FROM hymn.sessions
+WHERE token_hash = $1
+`
+
+func (q *Queries) DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error {
+	_, err := q.db.Exec(ctx, deleteSessionByTokenHash, tokenHash)
+	return err
+}
+
+const getSessionWithUser = `-- name: GetSessionWithUser :one
+SELECT s.id AS session_id,
+       s.user_id,
+       s.expires_at,
+       u.email,
+       u.display_name,
+       u.created_at AS user_created_at
+FROM hymn.sessions s
+JOIN hymn.users u ON u.id = s.user_id
+WHERE s.token_hash = $1
+  AND s.expires_at > now()
+`
+
+type GetSessionWithUserRow struct {
+	SessionID     pgtype.UUID        `json:"session_id"`
+	UserID        pgtype.UUID        `json:"user_id"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	Email         string             `json:"email"`
+	DisplayName   string             `json:"display_name"`
+	UserCreatedAt pgtype.Timestamptz `json:"user_created_at"`
+}
+
+func (q *Queries) GetSessionWithUser(ctx context.Context, tokenHash string) (GetSessionWithUserRow, error) {
+	row := q.db.QueryRow(ctx, getSessionWithUser, tokenHash)
+	var i GetSessionWithUserRow
+	err := row.Scan(
+		&i.SessionID,
+		&i.UserID,
+		&i.ExpiresAt,
+		&i.Email,
+		&i.DisplayName,
+		&i.UserCreatedAt,
+	)
+	return i, err
+}
+
+const getUserByEmail = `-- name: GetUserByEmail :one
+SELECT id, email, display_name, password_hash, created_at
+FROM hymn.users
+WHERE email = $1
+`
+
+type GetUserByEmailRow struct {
+	ID           pgtype.UUID        `json:"id"`
+	Email        string             `json:"email"`
+	DisplayName  string             `json:"display_name"`
+	PasswordHash string             `json:"password_hash"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error) {
+	row := q.db.QueryRow(ctx, getUserByEmail, email)
+	var i GetUserByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getUserByID = `-- name: GetUserByID :one
+SELECT id, email, display_name, password_hash, created_at
+FROM hymn.users
+WHERE id = $1
+`
+
+type GetUserByIDRow struct {
+	ID           pgtype.UUID        `json:"id"`
+	Email        string             `json:"email"`
+	DisplayName  string             `json:"display_name"`
+	PasswordHash string             `json:"password_hash"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDRow, error) {
+	row := q.db.QueryRow(ctx, getUserByID, id)
+	var i GetUserByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
 		&i.CreatedAt,
 	)
 	return i, err

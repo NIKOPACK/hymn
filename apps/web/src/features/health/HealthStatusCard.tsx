@@ -15,34 +15,65 @@ export function HealthStatusCard() {
 
   if (isPending) {
     return (
-      <section className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-4">
-        <p className="text-sm text-zinc-400">Checking control plane status...</p>
+      <section className="border border-zinc-800/80 bg-zinc-900/30 px-4 py-3">
+        <p className="text-xs text-zinc-400">Checking control plane status...</p>
       </section>
     );
   }
 
   if (isError) {
     return (
-      <section className="rounded-lg border border-red-900/60 bg-zinc-900/70 p-4">
-        <p className="text-sm font-medium text-red-400">Control plane unreachable</p>
+      <section
+        role="alert"
+        className="border border-red-900/60 bg-zinc-900/30 px-4 py-3"
+      >
+        <div className="flex items-center gap-2 text-xs text-red-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+          <span>Control plane unreachable</span>
+        </div>
       </section>
     );
   }
 
+  const isHealthy = data.db === "ok";
+  const isDisabled = data.db === "disabled";
+
+  const borderClass = isHealthy
+    ? "border-zinc-800/80"
+    : isDisabled
+      ? "border-amber-900/60"
+      : "border-red-900/60";
+  const dotClass = isHealthy
+    ? "bg-emerald-400"
+    : isDisabled
+      ? "bg-amber-400"
+      : "bg-red-400";
+  const dbTextClass = isHealthy
+    ? "text-zinc-400"
+    : isDisabled
+      ? "text-amber-300"
+      : "text-red-400";
+  const dbLabel = isHealthy
+    ? "db: ok"
+    : isDisabled
+      ? "db: disabled · degraded"
+      : "SOURCE_UNAVAILABLE · db: unavailable";
+
   return (
-    <section className="rounded-lg border border-zinc-800 bg-zinc-900/70 p-4">
+    <section className={`border ${borderClass} bg-zinc-900/30 px-4 py-3`}>
       <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="text-sm font-medium text-zinc-100">Control Plane</h2>
-          <p className="mt-1 text-xs text-zinc-400">Version {data.version}</p>
+        <div className="flex items-center gap-2.5">
+          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+          <span className="text-[13px] font-medium text-zinc-100">
+            Control Plane
+          </span>
+          <span className="font-mono text-xs text-zinc-500">
+            v{data.version}
+          </span>
         </div>
-        <div className="flex items-center gap-2 text-xs">
-          <span className="rounded-md border border-emerald-800/80 bg-emerald-950/60 px-2 py-0.5 text-emerald-300">
-            api: {data.status}
-          </span>
-          <span className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-zinc-300">
-            db: {data.db}
-          </span>
+        <div className="flex items-center gap-3 font-mono text-xs text-zinc-400">
+          <span>api: {data.status}</span>
+          <span className={dbTextClass}>{dbLabel}</span>
         </div>
       </div>
     </section>

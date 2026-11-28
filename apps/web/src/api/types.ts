@@ -1,0 +1,23 @@
+import type { components } from "./schema.d.ts";
+
+export type ApiError = components["schemas"]["Error"];
+export type AuthConfig = components["schemas"]["AuthConfig"];
+export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
+export type ByosAccountSharing = components["schemas"]["ByosAccountSharing"];
+export type CapabilityDefinition = components["schemas"]["CapabilityDefinition"];
+export type CapabilityKey = components["schemas"]["CapabilityKey"];
+export type CredentialMountPolicy = components["schemas"]["CredentialMountPolicy"];
+export type GitProvider = components["schemas"]["GitProvider"];
+export type ModelAuthMode = components["schemas"]["ModelAuthMode"];
+export type ModelGatewayCheckResponse = components["schemas"]["ModelGatewayCheckResponse"];
+export type RegistrationMode = components["schemas"]["RegistrationMode"];
+export type Team = components["schemas"]["Team"];
+export type TeamInvite = components["schemas"]["TeamInvite"];
+export type TeamMember = components["schemas"]["TeamMember"];
+export type TeamModelAuthConfig = components["schemas"]["TeamModelAuthConfig"];
+export type User = components["schemas"]["User"];
+export type WorkspaceModelPolicy = components["schemas"]["WorkspaceModelPolicy"];
+
+export function hasCapability(team: Team, key: CapabilityKey): boolean {
+  return team.enabledCapabilities.includes(key);
+}
