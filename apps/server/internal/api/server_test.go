@@ -985,13 +985,30 @@ func TestModelAuthChecksAndSourceUnavailable(t *testing.T) {
 		t.Fatalf("unexpected gateway workspacePolicy: %+v", cfg.WorkspacePolicy)
 	}
 
+	// Omitting optional fields in PATCH /model-auth preserves existing values.
+	partialUpd := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/model-auth", map[string]any{
+		"modelAuthMode":      "litellm_gateway",
+		"byosAccountSharing": "team_shared",
+	}, cookie)
+	if partialUpd.Code != http.StatusOK {
+		t.Fatalf("partial update model-auth status = %d, body = %s", partialUpd.Code, partialUpd.Body.String())
+	}
+	var preservedCfg api.TeamModelAuthConfig
+	_ = json.NewDecoder(partialUpd.Body).Decode(&preservedCfg)
+	if preservedCfg.GatewayBaseUrl != "https://litellm.internal:4000" ||
+		preservedCfg.DefaultModel != "claude-sonnet-4" ||
+		preservedCfg.RpmLimit != 60 ||
+		preservedCfg.MonthlyBudgetCents != 5000 {
+		t.Fatalf("partial PATCH did not preserve omitted fields: %+v", preservedCfg)
+	}
+
 	okCheck := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
 	if okCheck.Code != http.StatusOK {
 		t.Fatalf("gateway check status = %d, want 200", okCheck.Code)
 	}
 
-	// Unreachable gateway returns 503 SOURCE_UNAVAILABLE (never fake green).
-	gw.err = errors.Join(modelauth.ErrGatewayUnavailable, errors.New("connection refused"))
+	// Unreachable gateway returns 503 SOURCE_UNAVAILABLE with sanitized message (no internal error text leaked).
+	gw.err = errors.Join(modelauth.ErrGatewayUnavailable, errors.New("dial tcp 10.99.88.77:4000: connection refused"))
 	downCheck := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/model-auth/check", nil, cookie)
 	if downCheck.Code != http.StatusServiceUnavailable {
 		t.Fatalf("down gateway check status = %d, want 503", downCheck.Code)
@@ -1000,6 +1017,9 @@ func TestModelAuthChecksAndSourceUnavailable(t *testing.T) {
 	_ = json.NewDecoder(downCheck.Body).Decode(&downErr)
 	if downErr.Code != api.SOURCEUNAVAILABLE {
 		t.Fatalf("down gateway error code = %s, want SOURCE_UNAVAILABLE", downErr.Code)
+	}
+	if strings.Contains(downErr.Message, "10.99.88.77") || downErr.Message != "LiteLLM gateway unavailable" {
+		t.Fatalf("down gateway message = %q, want sanitized \"LiteLLM gateway unavailable\"", downErr.Message)
 	}
 
 	// Simulated DB outage during ACL check fails closed with 503 SOURCE_UNAVAILABLE.
@@ -1131,6 +1151,26 @@ func TestCSRFOriginProtection(t *testing.T) {
 			cookie:     cookie,
 			origin:     "http://localhost:5173",
 			wantStatus: http.StatusCreated,
+		},
+		{
+			name:         "cookie write with configured trusted origin and cross-site Sec-Fetch-Site allowed",
+			method:       http.MethodPost,
+			path:         "/api/v1/teams",
+			body:         map[string]string{"name": "TrustedCrossSiteOK", "gitProvider": "github", "modelAuthMode": "byos"},
+			cookie:       cookie,
+			origin:       "http://localhost:5173",
+			secFetchSite: "cross-site",
+			wantStatus:   http.StatusCreated,
+		},
+		{
+			name:         "cookie write with configured trusted origin and same-site Sec-Fetch-Site allowed",
+			method:       http.MethodPost,
+			path:         "/api/v1/teams",
+			body:         map[string]string{"name": "TrustedSameSiteOK", "gitProvider": "gitlab", "modelAuthMode": "byos"},
+			cookie:       cookie,
+			origin:       "http://localhost:5173",
+			secFetchSite: "same-site",
+			wantStatus:   http.StatusCreated,
 		},
 		{
 			name:       "bearer write without origin allowed",

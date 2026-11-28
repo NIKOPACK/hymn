@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 )
 
 // RegistrationMode defines whether new users can self-register or require an invitation.
@@ -57,9 +59,9 @@ func Load() (Config, error) {
 		version = "0.1.0-dev"
 	}
 
-	liteLLMBaseURL, err := validateOptionalHTTPURL("HYMN_LITELLM_BASE_URL", os.Getenv("HYMN_LITELLM_BASE_URL"))
+	liteLLMBaseURL, err := modelauth.ValidateGatewayURL(os.Getenv("HYMN_LITELLM_BASE_URL"))
 	if err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("invalid HYMN_LITELLM_BASE_URL: %w", err)
 	}
 
 	liteLLMMasterKey := strings.TrimSpace(os.Getenv("LITELLM_MASTER_KEY"))
@@ -88,29 +90,6 @@ func Load() (Config, error) {
 		SessionTTL:       sessionTTL,
 		TrustedOrigins:   trustedOrigins,
 	}, nil
-}
-
-func validateOptionalHTTPURL(name, raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", nil
-	}
-
-	parsed, err := url.Parse(trimmed)
-	if err != nil {
-		return "", fmt.Errorf("invalid %s: %w", name, err)
-	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("invalid %s: scheme must be http or https", name)
-	}
-	if parsed.Host == "" {
-		return "", fmt.Errorf("invalid %s: host is required", name)
-	}
-	if parsed.User != nil {
-		return "", fmt.Errorf("invalid %s: embedded credentials are forbidden", name)
-	}
-
-	return strings.TrimRight(parsed.String(), "/"), nil
 }
 
 func parseTrustedOrigins(raw string) ([]string, error) {

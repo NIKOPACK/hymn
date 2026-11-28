@@ -22,19 +22,25 @@ func CSRFMiddleware(trustedOrigins []string) func(http.Handler) http.Handler {
 				return
 			}
 
-			if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
-				if sfs != "same-origin" && sfs != "none" {
-					writeAPIError(w, http.StatusForbidden, ACLDENIED, "cross-origin write request rejected")
-					return
-				}
-			}
-
+			sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
 			_, cookieErr := r.Cookie(sessionCookieName)
 			hasSessionCookie := cookieErr == nil
 
 			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
 				normOrigin, ok := normalizeOrigin(origin)
-				if !ok || !isAllowedOrigin(normOrigin, r, trustedSet) {
+				if !ok {
+					writeAPIError(w, http.StatusForbidden, ACLDENIED, "origin mismatch on write request")
+					return
+				}
+				if _, trusted := trustedSet[normOrigin]; trusted {
+					next.ServeHTTP(w, r)
+					return
+				}
+				if !isSafeFetchSite(sfs) {
+					writeAPIError(w, http.StatusForbidden, ACLDENIED, "cross-origin write request rejected")
+					return
+				}
+				if reqOrigin, hasReq := requestOrigin(r); !hasReq || normOrigin != reqOrigin {
 					writeAPIError(w, http.StatusForbidden, ACLDENIED, "origin mismatch on write request")
 					return
 				}
@@ -44,11 +50,28 @@ func CSRFMiddleware(trustedOrigins []string) func(http.Handler) http.Handler {
 
 			if referer := strings.TrimSpace(r.Header.Get("Referer")); referer != "" {
 				normReferer, ok := extractRefererOrigin(referer)
-				if !ok || !isAllowedOrigin(normReferer, r, trustedSet) {
+				if !ok {
+					writeAPIError(w, http.StatusForbidden, ACLDENIED, "referer mismatch on write request")
+					return
+				}
+				if _, trusted := trustedSet[normReferer]; trusted {
+					next.ServeHTTP(w, r)
+					return
+				}
+				if !isSafeFetchSite(sfs) {
+					writeAPIError(w, http.StatusForbidden, ACLDENIED, "cross-origin write request rejected")
+					return
+				}
+				if reqOrigin, hasReq := requestOrigin(r); !hasReq || normReferer != reqOrigin {
 					writeAPIError(w, http.StatusForbidden, ACLDENIED, "referer mismatch on write request")
 					return
 				}
 				next.ServeHTTP(w, r)
+				return
+			}
+
+			if !isSafeFetchSite(sfs) {
+				writeAPIError(w, http.StatusForbidden, ACLDENIED, "cross-origin write request rejected")
 				return
 			}
 
@@ -71,12 +94,8 @@ func isSafeMethod(method string) bool {
 	}
 }
 
-func isAllowedOrigin(origin string, r *http.Request, trustedSet map[string]struct{}) bool {
-	if _, ok := trustedSet[origin]; ok {
-		return true
-	}
-	reqOrigin, ok := requestOrigin(r)
-	return ok && origin == reqOrigin
+func isSafeFetchSite(sfs string) bool {
+	return sfs == "" || sfs == "same-origin" || sfs == "none"
 }
 
 func requestOrigin(r *http.Request) (string, bool) {

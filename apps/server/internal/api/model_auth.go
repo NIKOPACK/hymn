@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -86,7 +87,15 @@ func (s *Server) UpdateTeamModelAuth(ctx context.Context, request UpdateTeamMode
 		}, nil
 	}
 
-	gatewayURL := ""
+	existing, err := s.repo.GetTeamModelAuth(ctx, teamID)
+	if err != nil {
+		return UpdateTeamModelAuth503JSONResponse{
+			Code:    SOURCEUNAVAILABLE,
+			Message: "database unavailable",
+		}, nil
+	}
+
+	gatewayURL := existing.GatewayBaseURL
 	if request.Body.GatewayBaseUrl != nil {
 		validatedURL, urlErr := modelauth.ValidateGatewayURL(*request.Body.GatewayBaseUrl)
 		if urlErr != nil {
@@ -98,12 +107,12 @@ func (s *Server) UpdateTeamModelAuth(ctx context.Context, request UpdateTeamMode
 		gatewayURL = validatedURL
 	}
 
-	defaultModel := ""
+	defaultModel := existing.DefaultModel
 	if request.Body.DefaultModel != nil {
 		defaultModel = strings.TrimSpace(*request.Body.DefaultModel)
 	}
 
-	var rpmLimit int32
+	rpmLimit := existing.RPMLimit
 	if request.Body.RpmLimit != nil {
 		if *request.Body.RpmLimit < 0 {
 			return UpdateTeamModelAuth400JSONResponse{
@@ -114,7 +123,7 @@ func (s *Server) UpdateTeamModelAuth(ctx context.Context, request UpdateTeamMode
 		rpmLimit = *request.Body.RpmLimit
 	}
 
-	var monthlyBudgetCents int32
+	monthlyBudgetCents := existing.MonthlyBudgetCents
 	if request.Body.MonthlyBudgetCents != nil {
 		if *request.Body.MonthlyBudgetCents < 0 {
 			return UpdateTeamModelAuth400JSONResponse{
@@ -190,11 +199,18 @@ func (s *Server) CheckTeamModelGateway(ctx context.Context, request CheckTeamMod
 	if baseURL == "" {
 		baseURL = s.liteLLMBaseURL
 	}
-
-	if err := s.gatewayAdapter.CheckHealth(ctx, baseURL); err != nil {
+	if baseURL == "" {
 		return CheckTeamModelGateway503JSONResponse{
 			Code:    SOURCEUNAVAILABLE,
-			Message: err.Error(),
+			Message: "LiteLLM gateway is not configured",
+		}, nil
+	}
+
+	if err := s.gatewayAdapter.CheckHealth(ctx, baseURL); err != nil {
+		slog.WarnContext(ctx, "litellm gateway health check failed", "team_id", teamID, "error", err)
+		return CheckTeamModelGateway503JSONResponse{
+			Code:    SOURCEUNAVAILABLE,
+			Message: "LiteLLM gateway unavailable",
 		}, nil
 	}
 

@@ -108,9 +108,19 @@ func TestValidateGatewayURL(t *testing.T) {
 	}{
 		{name: "empty allowed", raw: "  ", want: ""},
 		{name: "valid https trimmed", raw: " https://litellm.example.com/ ", want: "https://litellm.example.com"},
+		{name: "valid docker service hostname", raw: "http://litellm:4000", want: "http://litellm:4000"},
+		{name: "valid rfc1918 lan ip", raw: "http://10.0.0.10:4000", want: "http://10.0.0.10:4000"},
 		{name: "bad scheme", raw: "ws://litellm.example.com", wantErr: true},
 		{name: "missing host", raw: "https://", wantErr: true},
 		{name: "embedded credentials rejected", raw: "https://user:secret@litellm.example.com", wantErr: true},
+		{name: "query string rejected", raw: "https://litellm.example.com?token=abc", wantErr: true},
+		{name: "fragment rejected", raw: "https://litellm.example.com#section", wantErr: true},
+		{name: "aws link-local metadata ip rejected", raw: "http://169.254.169.254/latest", wantErr: true},
+		{name: "ipv4-mapped ipv6 metadata ip rejected", raw: "http://[::ffff:169.254.169.254]", wantErr: true},
+		{name: "gcp metadata host rejected", raw: "http://metadata.google.internal/computeMetadata/v1/", wantErr: true},
+		{name: "gcp metadata host trailing dot rejected", raw: "http://metadata.google.internal.", wantErr: true},
+		{name: "alibaba metadata ip rejected", raw: "http://100.100.100.200", wantErr: true},
+		{name: "unspecified ip rejected", raw: "http://0.0.0.0:4000", wantErr: true},
 	}
 
 	for _, tc := range tests {

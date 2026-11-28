@@ -81,6 +81,20 @@ func TestLoad(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "reject litellm url with query or fragment",
+			env: map[string]string{
+				"HYMN_LITELLM_BASE_URL": "https://litellm.internal:4000?foo=bar",
+			},
+			wantErr: true,
+		},
+		{
+			name: "reject litellm url pointing to cloud metadata",
+			env: map[string]string{
+				"HYMN_LITELLM_BASE_URL": "http://169.254.169.254",
+			},
+			wantErr: true,
+		},
+		{
 			name: "reject invalid session ttl hours",
 			env: map[string]string{
 				"HYMN_SESSION_TTL_HOURS": "0",
