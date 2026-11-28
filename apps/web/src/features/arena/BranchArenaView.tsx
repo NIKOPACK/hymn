@@ -253,6 +253,7 @@ export function BranchArenaView({
 }: BranchArenaViewProps) {
   const queryClient = useQueryClient();
   const arenaEnabled = hasCapability(team, "branch_arena_core");
+  const deskEnabled = hasCapability(team, "my_desk_cli");
   const artifactsEnabled = hasCapability(team, "preview_artifacts");
   const comparePinsEnabled = hasCapability(team, "arena_compare_pins");
   const adoptCleanupEnabled = hasCapability(team, "arena_adopt_cleanup");
@@ -438,7 +439,7 @@ export function BranchArenaView({
             ...(joinBranchName.trim() !== ""
               ? { branchName: joinBranchName.trim() }
               : {}),
-            launchDesk: joinLaunchDesk,
+            launchDesk: deskEnabled && joinLaunchDesk,
           },
         },
       );
@@ -889,10 +890,16 @@ export function BranchArenaView({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-zinc-100">
-              Adopted onto {adoptResult.detail.topic.baseBranch} · commit{" "}
-              <code className="font-mono text-emerald-300">
-                {adoptResult.mergeCommitSha}
-              </code>
+              Adopted onto {adoptResult.detail.topic.baseBranch}
+              {adoptResult.mergeCommitSha !== "" ? (
+                <>
+                  {" "}
+                  · commit{" "}
+                  <code className="font-mono text-emerald-300">
+                    {adoptResult.mergeCommitSha}
+                  </code>
+                </>
+              ) : null}
             </span>
             <button
               type="button"
@@ -1098,16 +1105,18 @@ export function BranchArenaView({
               />
             </label>
           </div>
-          <label className="flex items-center gap-2 text-zinc-300">
-            <input
-              type="checkbox"
-              checked={joinLaunchDesk}
-              onChange={(e) => {
-                setJoinLaunchDesk(e.target.checked);
-              }}
-            />
-            Launch personal My Desk workspace on this candidate branch
-          </label>
+          {deskEnabled && (
+            <label className="flex items-center gap-2 text-zinc-300">
+              <input
+                type="checkbox"
+                checked={joinLaunchDesk}
+                onChange={(e) => {
+                  setJoinLaunchDesk(e.target.checked);
+                }}
+              />
+              Launch personal My Desk workspace on this candidate branch
+            </label>
+          )}
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -1233,60 +1242,120 @@ export function BranchArenaView({
                 </div>
               </div>
 
-              {compareMode === "slider" && (
-                <label className="flex items-center gap-3 text-zinc-400">
-                  <span>Reveal balance ({String(sliderPct)}%)</span>
-                  <input
-                    type="range"
-                    aria-label="Compare slider balance"
-                    min={10}
-                    max={90}
-                    value={sliderPct}
-                    onChange={(e) => {
-                      setSliderPct(Number(e.target.value));
-                    }}
-                    className="w-48"
-                  />
-                </label>
-              )}
-
-              <div className="grid gap-3 md:grid-cols-2">
-                {comparedCandidates.map((cand, index) => (
-                  <div
-                    key={cand.id}
-                    style={
-                      compareMode === "slider"
-                        ? {
-                            opacity:
-                              index === 0
-                                ? Math.max(0.35, sliderPct / 100)
-                                : Math.max(0.35, (100 - sliderPct) / 100),
-                          }
-                        : undefined
-                    }
-                    className="space-y-2 border border-zinc-800 p-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-zinc-100">
-                        {cand.label}
-                      </span>
-                      <span className="font-mono text-[11px] text-zinc-400">
-                        {cand.branchName}
-                      </span>
-                    </div>
-                    <PreviewCardStage
-                      candidate={cand}
-                      pins={detail.pins.filter((p) => p.candidateId === cand.id)}
-                      interactive={comparePinsEnabled}
-                      onStageClick={(xPct, yPct) => {
-                        setPinCandidateId(cand.id);
-                        setPinXPct(xPct);
-                        setPinYPct(yPct);
+              {compareMode === "slider" ? (
+                <div className="space-y-2.5">
+                  <label className="flex items-center gap-3 text-zinc-400">
+                    <span>Reveal balance ({String(sliderPct)}%)</span>
+                    <input
+                      type="range"
+                      aria-label="Compare slider balance"
+                      min={0}
+                      max={100}
+                      value={sliderPct}
+                      onChange={(e) => {
+                        setSliderPct(Number(e.target.value));
                       }}
+                      className="w-48"
                     />
-                  </div>
-                ))}
-              </div>
+                  </label>
+
+                  {comparedCandidates[0] !== undefined &&
+                    comparedCandidates[1] !== undefined && (
+                      <div
+                        aria-label="Clip-path visual comparison stage"
+                        className="relative overflow-hidden border border-zinc-800 bg-zinc-950 p-3"
+                      >
+                        <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                          <span>Left: {comparedCandidates[0].label}</span>
+                          <span>Right: {comparedCandidates[1].label}</span>
+                        </div>
+
+                        <div className="relative">
+                          <div className="w-full">
+                            <PreviewCardStage
+                              candidate={comparedCandidates[1]}
+                              pins={detail.pins.filter(
+                                (p) =>
+                                  p.candidateId === comparedCandidates[1]?.id,
+                              )}
+                              interactive={
+                                comparedCandidates[1].status !== "eliminated"
+                              }
+                              onStageClick={(xPct, yPct) => {
+                                const right = comparedCandidates[1];
+                                if (right !== undefined) {
+                                  setPinCandidateId(right.id);
+                                  setPinXPct(xPct);
+                                  setPinYPct(yPct);
+                                }
+                              }}
+                            />
+                          </div>
+
+                          <div
+                            style={{
+                              clipPath: `inset(0 ${String(100 - sliderPct)}% 0 0)`,
+                            }}
+                            className="absolute inset-0 bg-zinc-950"
+                          >
+                            <PreviewCardStage
+                              candidate={comparedCandidates[0]}
+                              pins={detail.pins.filter(
+                                (p) =>
+                                  p.candidateId === comparedCandidates[0]?.id,
+                              )}
+                              interactive={
+                                comparedCandidates[0].status !== "eliminated"
+                              }
+                              onStageClick={(xPct, yPct) => {
+                                const left = comparedCandidates[0];
+                                if (left !== undefined) {
+                                  setPinCandidateId(left.id);
+                                  setPinXPct(xPct);
+                                  setPinYPct(yPct);
+                                }
+                              }}
+                            />
+                          </div>
+
+                          <div
+                            aria-hidden="true"
+                            style={{ left: `${String(sliderPct)}%` }}
+                            className="pointer-events-none absolute inset-y-0 w-px bg-emerald-400"
+                          />
+                        </div>
+                      </div>
+                    )}
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {comparedCandidates.map((cand) => (
+                    <div
+                      key={cand.id}
+                      className="space-y-2 border border-zinc-800 p-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-zinc-100">
+                          {cand.label}
+                        </span>
+                        <span className="font-mono text-[11px] text-zinc-400">
+                          {cand.branchName}
+                        </span>
+                      </div>
+                      <PreviewCardStage
+                        candidate={cand}
+                        pins={detail.pins.filter((p) => p.candidateId === cand.id)}
+                        interactive={cand.status !== "eliminated"}
+                        onStageClick={(xPct, yPct) => {
+                          setPinCandidateId(cand.id);
+                          setPinXPct(xPct);
+                          setPinYPct(yPct);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
@@ -1297,6 +1366,7 @@ export function BranchArenaView({
               );
               const isSelectedForCompare = compareIds.includes(cand.id);
               const isEliminated = cand.status === "eliminated";
+              const topicOpen = detail.topic.status === "open";
               return (
                 <article
                   key={cand.id}
@@ -1327,7 +1397,7 @@ export function BranchArenaView({
                       {comparePinsEnabled && (
                         <button
                           type="button"
-                          disabled={isEliminated}
+                          disabled={isEliminated || !topicOpen}
                           onClick={() => {
                             voteMutation.mutate({
                               candidateId: cand.id,
@@ -1377,7 +1447,8 @@ export function BranchArenaView({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      {cand.workspaceId !== undefined &&
+                      {deskEnabled &&
+                        cand.workspaceId !== undefined &&
                         cand.workspaceId !== "" && (
                           <button
                             type="button"

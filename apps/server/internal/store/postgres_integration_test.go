@@ -542,4 +542,59 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if err != nil || doneTask.Status != "done" || doneTask.PRStatus != "pr_merged" {
 		t.Fatalf("linked task after adopt = %+v, err = %v", doneTask, err)
 	}
+
+	// Concurrent AdoptArenaCandidate: two simultaneous callers on the same open topic -> 1 succeeds, 1 gets ErrConflict.
+	raceTopic, err := repo.CreateArenaTopic(ctx, store.CreateArenaTopicParams{
+		TeamID:            team.ID,
+		Title:             "Concurrent Adopt Race",
+		BaseBranch:        "main",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaTopic(race) error = %v", err)
+	}
+	raceCandA, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID: team.ID, TopicID: raceTopic.ID, MemberID: team.CurrentMemberID, BranchName: "arena/race-a", Label: "Race A", PreviewRouteSlug: "race-pg-a",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(raceA) error = %v", err)
+	}
+	raceCandB, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID: team.ID, TopicID: raceTopic.ID, MemberID: memberRec.ID, BranchName: "arena/race-b", Label: "Race B", PreviewRouteSlug: "race-pg-b",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(raceB) error = %v", err)
+	}
+
+	var adoptWG sync.WaitGroup
+	adoptErrs := make(chan error, 2)
+	for _, cid := range []string{raceCandA.ID, raceCandB.ID} {
+		adoptWG.Add(1)
+		go func(candidateID string) {
+			defer adoptWG.Done()
+			_, aErr := repo.AdoptArenaCandidate(ctx, store.AdoptArenaParams{
+				TeamID:      team.ID,
+				TopicID:     raceTopic.ID,
+				CandidateID: candidateID,
+			})
+			adoptErrs <- aErr
+		}(cid)
+	}
+	adoptWG.Wait()
+	close(adoptErrs)
+
+	var adoptOK, adoptConflict int
+	for aErr := range adoptErrs {
+		switch {
+		case aErr == nil:
+			adoptOK++
+		case errors.Is(aErr, store.ErrConflict):
+			adoptConflict++
+		default:
+			t.Fatalf("unexpected concurrent adopt error: %v", aErr)
+		}
+	}
+	if adoptOK != 1 || adoptConflict != 1 {
+		t.Fatalf("concurrent adopt results: ok=%d conflict=%d, want 1 and 1", adoptOK, adoptConflict)
+	}
 }

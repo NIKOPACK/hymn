@@ -3512,6 +3512,20 @@ func (response CreateArenaPinComment404JSONResponse) VisitCreateArenaPinCommentR
 	return err
 }
 
+type CreateArenaPinComment409JSONResponse Error
+
+func (response CreateArenaPinComment409JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateArenaPinComment503JSONResponse Error
 
 func (response CreateArenaPinComment503JSONResponse) VisitCreateArenaPinCommentResponse(w http.ResponseWriter) error {

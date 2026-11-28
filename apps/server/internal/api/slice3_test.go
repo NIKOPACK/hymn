@@ -82,7 +82,7 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		return c
 	}()
 
-	// Connect repository & create linked task.
+	// Connect repository, second repository, & create linked task.
 	repoRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos", map[string]any{
 		"name":      "acme/web",
 		"owner":     "acme",
@@ -92,6 +92,15 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	var connectedRepo api.GitRepository
 	_ = json.NewDecoder(repoRes.Body).Decode(&connectedRepo)
 
+	repo2Res := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos", map[string]any{
+		"name":      "acme/other",
+		"owner":     "acme",
+		"repoName":  "other",
+		"remoteUrl": "https://github.com/acme/other",
+	}, ownerCookie)
+	var otherRepo api.GitRepository
+	_ = json.NewDecoder(repo2Res.Body).Decode(&otherRepo)
+
 	taskRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/tasks", map[string]any{
 		"repoId": connectedRepo.Id,
 		"title":  "Redesign checkout hero",
@@ -99,11 +108,20 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	var linkedTask api.TaskCard
 	_ = json.NewDecoder(taskRes.Body).Decode(&linkedTask)
 
-	// F4.1: Create exploration topic capturing baseline commit SHA.
+	// Task/repo mismatch must return 400 INVALID_ARGUMENT.
+	mismatchTopic := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics", map[string]any{
+		"title":  "Mismatched Repo",
+		"repoId": otherRepo.Id,
+		"taskId": linkedTask.Id,
+	}, ownerCookie)
+	if mismatchTopic.Code != http.StatusBadRequest {
+		t.Fatalf("mismatched repoId+taskId = %d, want 400", mismatchTopic.Code)
+	}
+
+	// Omitting repoId when linking taskId inherits task.RepoID and captures BaseCommitSha.
 	topicRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics", map[string]any{
 		"title":       "Checkout Hero Redesign",
 		"description": "Compare clean layout vs API fast-path",
-		"repoId":      connectedRepo.Id,
 		"taskId":      linkedTask.Id,
 	}, ownerCookie)
 	if topicRes.Code != http.StatusCreated {
@@ -111,8 +129,8 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	}
 	var topic api.ArenaTopicSummary
 	_ = json.NewDecoder(topicRes.Body).Decode(&topic)
-	if topic.BaseCommitSha != "baseabc123" || topic.BaseBranch != "main" {
-		t.Fatalf("unexpected topic baseline: %+v", topic)
+	if topic.BaseCommitSha != "baseabc123" || topic.BaseBranch != "main" || topic.RepoId == nil || *topic.RepoId != connectedRepo.Id {
+		t.Fatalf("unexpected topic baseline/inherited repo: %+v", topic)
 	}
 
 	// Cross-team read must return 403 ACL_DENIED.
@@ -136,14 +154,24 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	if candA.CanonicalPreviewHost != candA.PreviewRouteSlug+".preview.hymn.dev" {
 		t.Fatalf("unexpected canonical host %q", candA.CanonicalPreviewHost)
 	}
+	if len(gitAd.createdBaseSHAs) != 1 || gitAd.createdBaseSHAs[0] != "baseabc123" {
+		t.Fatalf("CreateBranch did not receive locked topic BaseCommitSha: %+v", gitAd.createdBaseSHAs)
+	}
 
-	// Duplicate branch returns 409 CONFLICT.
+	// Duplicate branch with launchDesk=true returns 409 CONFLICT BEFORE creating remote branch or provisioning workspace.
+	branchesBeforeDup := len(gitAd.createdBranch)
+	wsCounterBeforeDup := wsAd.counter
 	dupCand := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
 		"label":      "Duplicate",
 		"branchName": "arena/clean-layout",
+		"launchDesk": true,
 	}, bobCookie)
 	if dupCand.Code != http.StatusConflict {
 		t.Fatalf("duplicate branch = %d, want 409", dupCand.Code)
+	}
+	if len(gitAd.createdBranch) != branchesBeforeDup || wsAd.counter != wsCounterBeforeDup {
+		t.Fatalf("duplicate branch caused side effects: branches %d->%d, workspaces %d->%d",
+			branchesBeforeDup, len(gitAd.createdBranch), wsCounterBeforeDup, wsAd.counter)
 	}
 
 	candBRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
@@ -187,6 +215,17 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		t.Fatalf("invalid JSON artifact = %d, want 400", badJSONArt.Code)
 	}
 
+	// Report initial "building" artifact with old URL, then newer "ready" artifact on candA.
+	buildArtA := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/artifacts", map[string]any{
+		"artifactType":       "web",
+		"status":             "building",
+		"previewUrl":         "https://" + candA.CanonicalPreviewHost + "/old-building",
+		"previewContainerId": "preview-ctr-a",
+	}, ownerCookie)
+	if buildArtA.Code != http.StatusCreated {
+		t.Fatalf("report building web artifact A = %d: %s", buildArtA.Code, buildArtA.Body.String())
+	}
+
 	artARes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/artifacts", map[string]any{
 		"artifactType":       "web",
 		"status":             "ready",
@@ -198,6 +237,17 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	}
 	var artA api.PreviewArtifact
 	_ = json.NewDecoder(artARes.Body).Decode(&artA)
+
+	// Resolve preview route for candA must return the NEWEST "ready" artifact and URL (never stale "building").
+	routeA := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/arena/preview/"+candA.PreviewRouteSlug, nil, ownerCookie)
+	if routeA.Code != http.StatusOK {
+		t.Fatalf("resolve route A = %d: %s", routeA.Code, routeA.Body.String())
+	}
+	var resolvedA api.PreviewRouteResolution
+	_ = json.NewDecoder(routeA.Body).Decode(&resolvedA)
+	if resolvedA.Status != api.PreviewArtifactStatusReady || resolvedA.PreviewUrl != "https://"+candA.CanonicalPreviewHost+"/checkout" {
+		t.Fatalf("resolve route A returned stale artifact: %+v", resolvedA)
+	}
 
 	artBRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candB.Id.String()+"/artifacts", map[string]any{
 		"artifactType":       "api",
@@ -320,6 +370,14 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	voteElim := doJSONRequest(t, h, http.MethodPut, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candB.Id.String()+"/vote", map[string]any{"voted": true}, ownerCookie)
 	if voteElim.Code != http.StatusConflict {
 		t.Fatalf("vote eliminated candidate = %d, want 409", voteElim.Code)
+	}
+	pinElim := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candB.Id.String()+"/pins", map[string]any{
+		"xPct": 25,
+		"yPct": 25,
+		"body": "too late",
+	}, ownerCookie)
+	if pinElim.Code != http.StatusConflict {
+		t.Fatalf("pin eliminated candidate = %d, want 409", pinElim.Code)
 	}
 
 	// Capability gates: disabling arena_adopt_cleanup blocks adopt with 403 CAPABILITY_DISABLED.

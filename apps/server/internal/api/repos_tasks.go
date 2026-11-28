@@ -725,7 +725,7 @@ func (s *Server) LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskReque
 		if baseBranch == "" {
 			baseBranch = "main"
 		}
-		if _, brErr := s.gitAdapter.CreateBranch(ctx, toAdapterRepo(repoRec), token, baseBranch, branchName); brErr != nil {
+		if _, brErr := s.gitAdapter.CreateBranch(ctx, toAdapterRepo(repoRec), token, baseBranch, "", branchName); brErr != nil {
 			slog.WarnContext(ctx, "task branch creation failed", "task_id", task.ID, "branch", branchName, "error", brErr)
 			return LaunchTaskDesk503JSONResponse{
 				Code:    SOURCEUNAVAILABLE,

@@ -22,15 +22,16 @@ import (
 )
 
 type fakeGitAdapter struct {
-	syncResult     gitadapter.SyncResult
-	syncErr        error
-	createdBranch  []string
-	branchErr      error
-	headSHA        string
-	headErr        error
-	mergedBranches []string
-	mergeResult    gitadapter.MergeBranchResult
-	mergeErr       error
+	syncResult      gitadapter.SyncResult
+	syncErr         error
+	createdBranch   []string
+	createdBaseSHAs []string
+	branchErr       error
+	headSHA         string
+	headErr         error
+	mergedBranches  []string
+	mergeResult     gitadapter.MergeBranchResult
+	mergeErr        error
 }
 
 func (f *fakeGitAdapter) SyncSince(_ context.Context, _ gitadapter.Repository, _ string, _ gitadapter.SyncBookmark) (gitadapter.SyncResult, error) {
@@ -40,11 +41,12 @@ func (f *fakeGitAdapter) SyncSince(_ context.Context, _ gitadapter.Repository, _
 	return f.syncResult, nil
 }
 
-func (f *fakeGitAdapter) CreateBranch(_ context.Context, _ gitadapter.Repository, _, _, branchName string) (gitadapter.BranchResult, error) {
+func (f *fakeGitAdapter) CreateBranch(_ context.Context, _ gitadapter.Repository, _, _, baseCommitSHA, branchName string) (gitadapter.BranchResult, error) {
 	if f.branchErr != nil {
 		return gitadapter.BranchResult{}, f.branchErr
 	}
 	f.createdBranch = append(f.createdBranch, branchName)
+	f.createdBaseSHAs = append(f.createdBaseSHAs, baseCommitSHA)
 	return gitadapter.BranchResult{BranchName: branchName, CommitSHA: "deadbeef"}, nil
 }
 

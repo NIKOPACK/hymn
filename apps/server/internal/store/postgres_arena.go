@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -668,7 +669,7 @@ func (r *PostgresRepository) AdoptArenaCandidate(ctx context.Context, params Ado
 	}()
 
 	qtx := r.queries.WithTx(tx)
-	topicRow, err := qtx.GetArenaTopic(ctx, sqlcdb.GetArenaTopicParams{
+	topicRow, err := qtx.GetArenaTopicForUpdate(ctx, sqlcdb.GetArenaTopicForUpdateParams{
 		TeamID: parsedTeamID,
 		ID:     parsedTopicID,
 	})
@@ -725,7 +726,11 @@ func (r *PostgresRepository) AdoptArenaCandidate(ctx context.Context, params Ado
 		ID:                 parsedTopicID,
 		AdoptedCandidateID: parsedWinnerID,
 	}); err != nil {
-		return AdoptArenaResult{}, mapDBError(err)
+		mapped := mapDBError(err)
+		if errors.Is(mapped, ErrNotFound) {
+			return AdoptArenaResult{}, ErrConflict
+		}
+		return AdoptArenaResult{}, mapped
 	}
 
 	if topicRow.TaskID.Valid {

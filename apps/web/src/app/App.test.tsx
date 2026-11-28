@@ -1035,6 +1035,8 @@ describe("App Slice 3 Branch Arena gallery, previews, compare pins/votes, and ad
     await screen.findByLabelText("Side-by-side preview comparison");
     fireEvent.click(screen.getByRole("button", { name: "Slider" }));
     expect(screen.getByLabelText("Compare slider balance")).toBeTruthy();
+    const clipStage = screen.getByLabelText("Clip-path visual comparison stage");
+    expect(clipStage.innerHTML).toContain("clip-path: inset(");
 
     // Vote on Option A Minimal.
     fireEvent.click(screen.getByRole("button", { name: "0" }));
@@ -1076,7 +1078,142 @@ describe("App Slice 3 Branch Arena gallery, previews, compare pins/votes, and ad
     );
     expect(screen.getAllByText(/preview runtime unreachable/).length).toBeGreaterThanOrEqual(1);
 
+    // Once topic is adopted, even the winning candidate's vote button is disabled.
+    const voteBtns = screen.getAllByRole("button", { name: "1" });
+    for (const btn of voteBtns) {
+      expect((btn as HTMLButtonElement).disabled).toBe(true);
+    }
+
     // Zero native emoji in rendered DOM.
     expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
+  });
+
+  it("gates My Desk controls in Arena when my_desk_cli is off and omits dangling commit label on standalone adopt", async () => {
+    const baseTeam = sampleTeams[0];
+    if (baseTeam === undefined) {
+      throw new Error("sampleTeams[0] missing");
+    }
+    const teamNoDesk = {
+      ...baseTeam,
+      enabledCapabilities: baseTeam.enabledCapabilities.filter(
+        (c) => c !== "my_desk_cli",
+      ),
+    };
+    const topicId = "77777777-7777-7777-7777-777777777778";
+    const candAId = "88888888-8888-8888-8888-888888888883";
+
+    let detailState = {
+      topic: {
+        id: topicId,
+        teamId: teamNoDesk.id,
+        title: "Standalone Design Critique",
+        description: "",
+        baseBranch: "main",
+        baseCommitSha: "",
+        status: "open" as "open" | "adopted" | "archived",
+        candidateCount: 1,
+        voteCount: 0,
+        createdByMemberId: teamNoDesk.currentMemberId,
+        createdAt: "2026-11-28T00:00:00Z",
+        updatedAt: "2026-11-28T00:00:00Z",
+      },
+      candidates: [
+        {
+          id: candAId,
+          teamId: teamNoDesk.id,
+          topicId,
+          memberId: teamNoDesk.currentMemberId,
+          memberDisplayName: "Alice",
+          branchName: "arena/design-v1",
+          label: "Design V1",
+          workspaceId: "ws-hidden",
+          previewContainerId: "",
+          previewRouteSlug: "slug-no-desk",
+          canonicalPreviewHost: "slug-no-desk.preview.localhost",
+          status: "ready" as "exploring" | "ready" | "adopted" | "eliminated",
+          cleanupStatus: "none" as "none" | "cleaned" | "cleanup_failed",
+          cleanupError: "",
+          voteCount: 0,
+          callerVoted: false,
+          artifacts: [],
+          createdAt: "2026-11-28T00:00:00Z",
+          updatedAt: "2026-11-28T00:00:00Z",
+        },
+      ],
+      pins: [],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (
+          init?.method ??
+          (typeof input !== "string" && !(input instanceof URL)
+            ? input.method
+            : "GET")
+        ).toUpperCase();
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              user: {
+                id: "99999999-9999-9999-9999-999999999999",
+                email: "alice@hymn.dev",
+                displayName: "Alice",
+                createdAt: "2026-11-28T00:00:00Z",
+              },
+              teams: [teamNoDesk],
+            }),
+          );
+        }
+        if (url.endsWith(`/teams/${teamNoDesk.id}/arena/topics`) && method === "GET") {
+          return Promise.resolve(jsonResponse({ items: [detailState.topic] }));
+        }
+        if (url.endsWith(`/teams/${teamNoDesk.id}/arena/topics/${topicId}`) && method === "GET") {
+          return Promise.resolve(jsonResponse(detailState));
+        }
+        if (url.endsWith(`/teams/${teamNoDesk.id}/arena/topics/${topicId}/adopt`) && method === "POST") {
+          detailState = {
+            ...detailState,
+            topic: { ...detailState.topic, status: "adopted" },
+            candidates: detailState.candidates.map((c) => ({ ...c, status: "adopted" })),
+          };
+          return Promise.resolve(
+            jsonResponse({
+              detail: detailState,
+              mergeCommitSha: "",
+              prUrl: "",
+              cleanupResults: [],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ items: [] }));
+      }),
+    );
+
+    render(<App />);
+    await screen.findByText("Branch Arena");
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Open Branch Arena gallery/i }),
+    );
+    await screen.findByText("Design V1");
+
+    // Open Desk button is hidden because my_desk_cli is disabled.
+    expect(screen.queryByRole("button", { name: "Open Desk" })).toBeNull();
+
+    // Join Branch form hides Launch personal My Desk checkbox when my_desk_cli is disabled.
+    fireEvent.click(screen.getByRole("button", { name: "Join Branch" }));
+    expect(screen.queryByText(/Launch personal My Desk workspace/i)).toBeNull();
+
+    // Standalone topic adoption omits "commit" suffix when mergeCommitSha is empty.
+    fireEvent.click(screen.getByRole("button", { name: "Adopt & Merge" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm Adopt & Cleanup" }),
+    );
+    const summary = await screen.findByLabelText("Adoption and cleanup summary");
+    expect(summary.textContent).toContain("Adopted onto main");
+    expect(summary.textContent).not.toContain("commit");
   });
 });

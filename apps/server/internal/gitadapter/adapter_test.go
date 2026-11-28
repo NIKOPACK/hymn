@@ -124,7 +124,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			t.Fatalf("unexpected events: %+v", res.Events)
 		}
 
-		br, err := adapter.CreateBranch(context.Background(), repo, "tok-gh", "main", "fix/task-12-fix-button")
+		br, err := adapter.CreateBranch(context.Background(), repo, "tok-gh", "main", "", "fix/task-12-fix-button")
 		if err != nil {
 			t.Fatalf("CreateBranch() error = %v", err)
 		}
@@ -295,6 +295,142 @@ func TestHTTPAdapterProviders(t *testing.T) {
 		}
 		if _, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "conflict", "Adopt conflict"); !errors.Is(err, gitadapter.ErrMergeConflict) {
 			t.Fatalf("MergeBranch(conflict) err = %v, want ErrMergeConflict", err)
+		}
+	})
+
+	t.Run("create branch pins baseCommitSHA across providers", func(t *testing.T) {
+		t.Parallel()
+		const pinnedSHA = "0123456789abcdef0123456789abcdef01234567"
+
+		ghClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/git/ref/heads/") {
+					t.Fatalf("unexpected baseBranch lookup when baseCommitSHA is pinned: %s", req.URL.Path)
+				}
+				if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/git/refs") {
+					raw, _ := io.ReadAll(req.Body)
+					if !strings.Contains(string(raw), pinnedSHA) {
+						t.Fatalf("github POST /git/refs missing pinned sha: %s", string(raw))
+					}
+					return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+			}),
+		}
+		ghRes, err := gitadapter.NewHTTPAdapter(ghClient).CreateBranch(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", pinnedSHA, "arena/11111111-pinned")
+		if err != nil || ghRes.CommitSHA != pinnedSHA {
+			t.Fatalf("github pinned CreateBranch = %+v, err = %v", ghRes, err)
+		}
+
+		glClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				raw, _ := io.ReadAll(req.Body)
+				if !strings.Contains(string(raw), `"ref":"`+pinnedSHA+`"`) {
+					t.Fatalf("gitlab branch body = %s, want pinned ref", string(raw))
+				}
+				return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"commit":{"id":"` + pinnedSHA + `"}}`)), Header: make(http.Header)}, nil
+			}),
+		}
+		glRes, err := gitadapter.NewHTTPAdapter(glClient).CreateBranch(context.Background(), gitadapter.Repository{
+			Provider: "gitlab", RemoteURL: "https://gitlab.example.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", pinnedSHA, "arena/11111111-pinned")
+		if err != nil || glRes.CommitSHA != pinnedSHA {
+			t.Fatalf("gitlab pinned CreateBranch = %+v, err = %v", glRes, err)
+		}
+
+		fjClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				raw, _ := io.ReadAll(req.Body)
+				if !strings.Contains(string(raw), `"old_ref_name":"`+pinnedSHA+`"`) {
+					t.Fatalf("forgejo branch body = %s, want old_ref_name", string(raw))
+				}
+				return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"commit":{"id":"` + pinnedSHA + `"}}`)), Header: make(http.Header)}, nil
+			}),
+		}
+		fjRes, err := gitadapter.NewHTTPAdapter(fjClient).CreateBranch(context.Background(), gitadapter.Repository{
+			Provider: "forgejo", RemoteURL: "http://forgejo:3000/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", pinnedSHA, "arena/11111111-pinned")
+		if err != nil || fjRes.CommitSHA != pinnedSHA {
+			t.Fatalf("forgejo pinned CreateBranch = %+v, err = %v", fjRes, err)
+		}
+	})
+
+	t.Run("merge retries reuse existing MR/PR on 409 and GitHub 204 falls back to HEAD SHA", func(t *testing.T) {
+		t.Parallel()
+
+		// GitHub 204 No Content falls back to GetHeadCommitSHA.
+		gh204 := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/merges") {
+					return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				}
+				if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/git/ref/heads/main") {
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"object":{"sha":"head204sha"}}`)), Header: make(http.Header)}, nil
+				}
+				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+			}),
+		}
+		ghRes, err := gitadapter.NewHTTPAdapter(gh204).MergeBranch(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", "arena/branch", "No-op merge")
+		if err != nil || ghRes.MergeCommitSHA != "head204sha" {
+			t.Fatalf("github 204 MergeBranch = %+v, err = %v", ghRes, err)
+		}
+
+		// GitLab: POST MR returns 409 -> reuses existing open MR -> PUT merge succeeds.
+		glClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/repository/branches/"):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"commit":{"id":"glhead999"}}`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/merge_requests"):
+					return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(`{"message":"Another open merge request already exists"}`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/merge_requests"):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"iid":42,"web_url":"https://gitlab.example.com/acme/web/-/merge_requests/42"}]`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodPut && strings.HasSuffix(req.URL.Path, "/merge_requests/42/merge"):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"merge_commit_sha":"glmerged42"}`)), Header: make(http.Header)}, nil
+				default:
+					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				}
+			}),
+		}
+		glAdapter := gitadapter.NewHTTPAdapter(glClient)
+		glRepo := gitadapter.Repository{Provider: "gitlab", RemoteURL: "https://gitlab.example.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main"}
+		if glHead, err := glAdapter.GetHeadCommitSHA(context.Background(), glRepo, "tok", "main"); err != nil || glHead != "glhead999" {
+			t.Fatalf("gitlab GetHeadCommitSHA = %q, err = %v", glHead, err)
+		}
+		glMerged, err := glAdapter.MergeBranch(context.Background(), glRepo, "tok", "main", "arena/branch", "Retry GL merge")
+		if err != nil || glMerged.MergeCommitSHA != "glmerged42" || glMerged.PRURL == "" {
+			t.Fatalf("gitlab MergeBranch retry = %+v, err = %v", glMerged, err)
+		}
+
+		// Forgejo: POST pull returns 409 -> reuses matching open PR -> merge succeeds.
+		fjClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/branches/"):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"commit":{"id":"fjmerged77"}}`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/pulls"):
+					return &http.Response{StatusCode: http.StatusConflict, Body: io.NopCloser(strings.NewReader(`{"message":"pull request already exists"}`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/pulls"):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`[{"number":77,"html_url":"http://forgejo:3000/acme/web/pulls/77","base":{"ref":"main"},"head":{"ref":"arena/branch","label":"acme:arena/branch"}}]`)), Header: make(http.Header)}, nil
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/pulls/77/merge"):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+				default:
+					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				}
+			}),
+		}
+		fjAdapter := gitadapter.NewHTTPAdapter(fjClient)
+		fjRepo := gitadapter.Repository{Provider: "forgejo", RemoteURL: "http://forgejo:3000/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main"}
+		if fjHead, err := fjAdapter.GetHeadCommitSHA(context.Background(), fjRepo, "tok", "main"); err != nil || fjHead != "fjmerged77" {
+			t.Fatalf("forgejo GetHeadCommitSHA = %q, err = %v", fjHead, err)
+		}
+		fjMerged, err := fjAdapter.MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "Retry FJ merge")
+		if err != nil || fjMerged.MergeCommitSHA != "fjmerged77" || fjMerged.PRURL == "" {
+			t.Fatalf("forgejo MergeBranch retry = %+v, err = %v", fjMerged, err)
 		}
 	})
 }

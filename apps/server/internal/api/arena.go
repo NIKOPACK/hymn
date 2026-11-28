@@ -89,20 +89,31 @@ func (s *Server) CreateArenaTopic(ctx context.Context, request CreateArenaTopicR
 	}
 
 	taskID := ""
+	repoID := ""
+	if request.Body.RepoId != nil {
+		repoID = request.Body.RepoId.String()
+	}
 	if request.Body.TaskId != nil {
 		taskID = request.Body.TaskId.String()
-		if _, err := s.repo.GetTaskCard(ctx, teamID, taskID); err != nil {
+		taskRec, err := s.repo.GetTaskCard(ctx, teamID, taskID)
+		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return CreateArenaTopic400JSONResponse{Code: INVALIDARGUMENT, Message: "taskId does not belong to this team"}, nil
 			}
 			return CreateArenaTopic503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 		}
+		if taskRec.RepoID != "" {
+			if repoID != "" && repoID != taskRec.RepoID {
+				return CreateArenaTopic400JSONResponse{Code: INVALIDARGUMENT, Message: "repoId does not match linked task repository"}, nil
+			}
+			if repoID == "" {
+				repoID = taskRec.RepoID
+			}
+		}
 	}
 
-	repoID := ""
 	baseSHA := ""
-	if request.Body.RepoId != nil {
-		repoID = request.Body.RepoId.String()
+	if repoID != "" {
 		repoRec, err := s.repo.GetGitRepository(ctx, teamID, repoID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
@@ -229,6 +240,16 @@ func (s *Server) JoinArenaTopic(ctx context.Context, request JoinArenaTopicReque
 		return JoinArenaTopic400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid branchName"}, nil
 	}
 
+	existingCands, listErr := s.repo.ListArenaCandidatesByTopic(ctx, teamID, topic.ID)
+	if listErr != nil {
+		return JoinArenaTopic503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+	for _, existing := range existingCands {
+		if existing.BranchName == branchName {
+			return JoinArenaTopic409JSONResponse{Code: CONFLICT, Message: "candidate branch already exists in this topic"}, nil
+		}
+	}
+
 	if topic.RepoID != "" {
 		repoRec, repoErr := s.repo.GetGitRepository(ctx, teamID, topic.RepoID)
 		if repoErr != nil {
@@ -238,7 +259,7 @@ func (s *Server) JoinArenaTopic(ctx context.Context, request JoinArenaTopicReque
 		if decErr != nil {
 			return JoinArenaTopic503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to decrypt repository access token"}, nil
 		}
-		if _, brErr := s.gitAdapter.CreateBranch(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, branchName); brErr != nil {
+		if _, brErr := s.gitAdapter.CreateBranch(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, topic.BaseCommitSHA, branchName); brErr != nil {
 			slog.WarnContext(ctx, "arena branch creation failed", "topic_id", topic.ID, "branch", branchName, "error", brErr)
 			return JoinArenaTopic503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to create remote candidate branch"}, nil
 		}
@@ -428,18 +449,22 @@ func (s *Server) ResolveArenaPreviewRoute(ctx context.Context, request ResolveAr
 
 	resolvedStatus := PreviewArtifactStatusBuilding
 	previewURL := ""
+	var selected *store.PreviewArtifactRecord
+	for i := range artifacts {
+		if artifacts[i].ArtifactType == string(Web) {
+			selected = &artifacts[i]
+			break
+		}
+	}
+	if selected == nil && len(artifacts) > 0 {
+		selected = &artifacts[0]
+	}
+	if selected != nil {
+		resolvedStatus = PreviewArtifactStatus(selected.Status)
+		previewURL = selected.PreviewURL
+	}
 	if cand.Status == string(ArenaCandidateStatusEliminated) {
 		resolvedStatus = PreviewArtifactStatusDestroyed
-	}
-	for _, a := range artifacts {
-		if a.ArtifactType == string(Web) || previewURL == "" {
-			if cand.Status != string(ArenaCandidateStatusEliminated) {
-				resolvedStatus = PreviewArtifactStatus(a.Status)
-			}
-			if a.PreviewURL != "" {
-				previewURL = a.PreviewURL
-			}
-		}
 	}
 
 	return ResolveArenaPreviewRoute200JSONResponse{
@@ -506,6 +531,9 @@ func (s *Server) CreateArenaPinComment(ctx context.Context, request CreateArenaP
 			return CreateArenaPinComment404JSONResponse{Code: NOTFOUND, Message: "candidate not found"}, nil
 		}
 		return CreateArenaPinComment503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+	if cand.Status == string(ArenaCandidateStatusEliminated) {
+		return CreateArenaPinComment409JSONResponse{Code: CONFLICT, Message: "cannot add pin comment to an eliminated candidate"}, nil
 	}
 
 	artifactID := ""
@@ -686,10 +714,31 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 		}
 	}
 
+	topicID := request.TopicId.String()
 	s.arenaMu.Lock()
-	defer s.arenaMu.Unlock()
+	if s.adoptingTopics == nil {
+		s.adoptingTopics = make(map[string]struct{})
+	}
+	if _, busy := s.adoptingTopics[topicID]; busy {
+		s.arenaMu.Unlock()
+		return AdoptArenaCandidate409JSONResponse{Code: CONFLICT, Message: "topic adoption already in progress"}, nil
+	}
+	s.adoptingTopics[topicID] = struct{}{}
+	s.arenaMu.Unlock()
 
-	topic, err := s.repo.GetArenaTopic(ctx, teamID, request.TopicId.String())
+	released := false
+	releaseTopicLock := func() {
+		if released {
+			return
+		}
+		released = true
+		s.arenaMu.Lock()
+		delete(s.adoptingTopics, topicID)
+		s.arenaMu.Unlock()
+	}
+	defer releaseTopicLock()
+
+	topic, err := s.repo.GetArenaTopic(ctx, teamID, topicID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return AdoptArenaCandidate404JSONResponse{Code: NOTFOUND, Message: "topic not found"}, nil
@@ -746,6 +795,7 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
 
+	releaseTopicLock()
 	cleanupResults := s.cleanupEliminatedCandidates(ctx, teamID, adoptRes.AdoptedCandidate.WorkspaceID, adoptRes.EliminatedCandidates, cleanupWorkspaces)
 
 	detail, dCode, dMsg, dStatus := s.loadArenaTopicDetail(ctx, teamID, topic.ID, member.ID)

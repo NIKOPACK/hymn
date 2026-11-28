@@ -75,7 +75,7 @@ type MergeBranchResult struct {
 // Adapter defines thin upstream Git & issue operations across GitHub, GitLab, and Forgejo.
 type Adapter interface {
 	SyncSince(ctx context.Context, repo Repository, accessToken string, bookmark SyncBookmark) (SyncResult, error)
-	CreateBranch(ctx context.Context, repo Repository, accessToken, baseBranch, branchName string) (BranchResult, error)
+	CreateBranch(ctx context.Context, repo Repository, accessToken, baseBranch, baseCommitSHA, branchName string) (BranchResult, error)
 	GetHeadCommitSHA(ctx context.Context, repo Repository, accessToken, branchName string) (string, error)
 	MergeBranch(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch, commitTitle string) (MergeBranchResult, error)
 }
@@ -122,31 +122,39 @@ func (a *HTTPAdapter) SyncSince(
 	}
 }
 
-// CreateBranch creates branchName from baseBranch idempotently on the upstream provider.
+// CreateBranch creates branchName from baseCommitSHA (when non-empty) or baseBranch idempotently on the upstream provider.
 func (a *HTTPAdapter) CreateBranch(
 	ctx context.Context,
 	repo Repository,
 	accessToken string,
 	baseBranch string,
+	baseCommitSHA string,
 	branchName string,
 ) (BranchResult, error) {
 	if err := ValidateBranchName(branchName); err != nil {
 		return BranchResult{}, err
 	}
-	if strings.TrimSpace(baseBranch) == "" {
-		baseBranch = repo.DefaultBranch
-	}
-	if err := ValidateBranchName(baseBranch); err != nil {
-		return BranchResult{}, err
+	baseCommitSHA = strings.TrimSpace(baseCommitSHA)
+	if baseCommitSHA != "" {
+		if strings.ContainsAny(baseCommitSHA, " \t\r\n/\\?#") {
+			return BranchResult{}, ErrInvalidBranch
+		}
+	} else {
+		if strings.TrimSpace(baseBranch) == "" {
+			baseBranch = repo.DefaultBranch
+		}
+		if err := ValidateBranchName(baseBranch); err != nil {
+			return BranchResult{}, err
+		}
 	}
 
 	switch repo.Provider {
 	case "github":
-		return a.createGitHubBranch(ctx, repo, accessToken, baseBranch, branchName)
+		return a.createGitHubBranch(ctx, repo, accessToken, baseBranch, baseCommitSHA, branchName)
 	case "gitlab":
-		return a.createGitLabBranch(ctx, repo, accessToken, baseBranch, branchName)
+		return a.createGitLabBranch(ctx, repo, accessToken, baseBranch, baseCommitSHA, branchName)
 	case "forgejo":
-		return a.createForgejoBranch(ctx, repo, accessToken, baseBranch, branchName)
+		return a.createForgejoBranch(ctx, repo, accessToken, baseBranch, baseCommitSHA, branchName)
 	default:
 		return BranchResult{}, fmt.Errorf("%w: unsupported provider %q", ErrSourceUnavailable, repo.Provider)
 	}
@@ -258,7 +266,14 @@ func (a *HTTPAdapter) mergeGitHubBranch(ctx context.Context, repo Repository, to
 			SHA     string `json:"sha"`
 			HTMLURL string `json:"html_url"`
 		}
-		_ = json.Unmarshal(rawResp, &resp)
+		if len(rawResp) > 0 {
+			_ = json.Unmarshal(rawResp, &resp)
+		}
+		if resp.SHA == "" {
+			if headSHA, headErr := a.GetHeadCommitSHA(ctx, repo, token, baseBranch); headErr == nil {
+				resp.SHA = headSHA
+			}
+		}
 		return MergeBranchResult{MergeCommitSHA: resp.SHA, PRURL: resp.HTMLURL}, nil
 	}
 	if status == http.StatusConflict {
@@ -282,17 +297,30 @@ func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, to
 	if reqErr != nil {
 		return MergeBranchResult{}, reqErr
 	}
-	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		if status == http.StatusConflict {
-			return MergeBranchResult{}, fmt.Errorf("%w: gitlab merge request conflict", ErrMergeConflict)
-		}
-		return MergeBranchResult{}, fmt.Errorf("%w: gitlab create MR status %d", ErrSourceUnavailable, status)
-	}
 	var mrResp struct {
 		IID    int    `json:"iid"`
 		WebURL string `json:"web_url"`
 	}
-	if err := json.Unmarshal(rawMR, &mrResp); err != nil || mrResp.IID == 0 {
+	if status == http.StatusConflict {
+		listURL := fmt.Sprintf(
+			"%s/api/v4/projects/%s/merge_requests?state=opened&source_branch=%s&target_branch=%s",
+			origin,
+			projectPath,
+			url.QueryEscape(headBranch),
+			url.QueryEscape(baseBranch),
+		)
+		var existing []struct {
+			IID    int    `json:"iid"`
+			WebURL string `json:"web_url"`
+		}
+		if listErr := a.doJSON(ctx, http.MethodGet, listURL, token, "Bearer", nil, &existing); listErr == nil && len(existing) > 0 && existing[0].IID != 0 {
+			mrResp = existing[0]
+		} else {
+			return MergeBranchResult{}, fmt.Errorf("%w: gitlab merge request conflict", ErrMergeConflict)
+		}
+	} else if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return MergeBranchResult{}, fmt.Errorf("%w: gitlab create MR status %d", ErrSourceUnavailable, status)
+	} else if err := json.Unmarshal(rawMR, &mrResp); err != nil || mrResp.IID == 0 {
 		return MergeBranchResult{}, fmt.Errorf("%w: decode gitlab MR response", ErrSourceUnavailable)
 	}
 	acceptURL := fmt.Sprintf("%s/api/v4/projects/%s/merge_requests/%d/merge", origin, projectPath, mrResp.IID)
@@ -307,6 +335,11 @@ func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, to
 			MergeCommitSHA string `json:"merge_commit_sha"`
 		}
 		_ = json.Unmarshal(rawMerge, &merged)
+		if merged.MergeCommitSHA == "" {
+			if headSHA, headErr := a.GetHeadCommitSHA(ctx, repo, token, baseBranch); headErr == nil {
+				merged.MergeCommitSHA = headSHA
+			}
+		}
 		return MergeBranchResult{MergeCommitSHA: merged.MergeCommitSHA, PRURL: mrResp.WebURL}, nil
 	}
 	if mStatus == http.StatusConflict || mStatus == http.StatusNotAcceptable || mStatus == http.StatusMethodNotAllowed {
@@ -331,17 +364,39 @@ func (a *HTTPAdapter) mergeForgejoBranch(ctx context.Context, repo Repository, t
 	if reqErr != nil {
 		return MergeBranchResult{}, reqErr
 	}
-	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		if status == http.StatusConflict {
-			return MergeBranchResult{}, fmt.Errorf("%w: forgejo pull request conflict", ErrMergeConflict)
-		}
-		return MergeBranchResult{}, fmt.Errorf("%w: forgejo create PR status %d", ErrSourceUnavailable, status)
-	}
 	var prResp struct {
 		Number  int    `json:"number"`
 		HTMLURL string `json:"html_url"`
 	}
-	if err := json.Unmarshal(rawPR, &prResp); err != nil || prResp.Number == 0 {
+	if status == http.StatusConflict {
+		listURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/pulls?state=open&limit=50", origin, ownerPath, repoPath)
+		var openPRs []struct {
+			Number  int    `json:"number"`
+			HTMLURL string `json:"html_url"`
+			Base    struct {
+				Ref string `json:"ref"`
+			} `json:"base"`
+			Head struct {
+				Ref   string `json:"ref"`
+				Label string `json:"label"`
+			} `json:"head"`
+		}
+		if listErr := a.doJSON(ctx, http.MethodGet, listURL, token, "token", nil, &openPRs); listErr == nil {
+			for _, pr := range openPRs {
+				headMatch := pr.Head.Ref == headBranch || pr.Head.Label == headBranch || pr.Head.Label == repo.Owner+":"+headBranch
+				if pr.Base.Ref == baseBranch && headMatch && pr.Number != 0 {
+					prResp.Number = pr.Number
+					prResp.HTMLURL = pr.HTMLURL
+					break
+				}
+			}
+		}
+		if prResp.Number == 0 {
+			return MergeBranchResult{}, fmt.Errorf("%w: forgejo pull request conflict", ErrMergeConflict)
+		}
+	} else if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return MergeBranchResult{}, fmt.Errorf("%w: forgejo create PR status %d", ErrSourceUnavailable, status)
+	} else if err := json.Unmarshal(rawPR, &prResp); err != nil || prResp.Number == 0 {
 		return MergeBranchResult{}, fmt.Errorf("%w: decode forgejo PR response", ErrSourceUnavailable)
 	}
 	mergeURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/pulls/%d/merge", origin, ownerPath, repoPath, prResp.Number)
@@ -451,7 +506,7 @@ func (a *HTTPAdapter) syncGitHub(ctx context.Context, repo Repository, token str
 	}, nil
 }
 
-func (a *HTTPAdapter) createGitHubBranch(ctx context.Context, repo Repository, token, baseBranch, branchName string) (BranchResult, error) {
+func (a *HTTPAdapter) createGitHubBranch(ctx context.Context, repo Repository, token, baseBranch, baseCommitSHA, branchName string) (BranchResult, error) {
 	apiBase, err := githubAPIBase(repo.RemoteURL)
 	if err != nil {
 		return BranchResult{}, err
@@ -459,27 +514,31 @@ func (a *HTTPAdapter) createGitHubBranch(ctx context.Context, repo Repository, t
 	ownerPath := url.PathEscape(repo.Owner)
 	repoPath := url.PathEscape(repo.RepoName)
 
-	var baseRef struct {
-		Object struct {
-			SHA string `json:"sha"`
-		} `json:"object"`
-	}
-	baseURL := fmt.Sprintf("%s/repos/%s/%s/git/ref/heads/%s", apiBase, ownerPath, repoPath, escapeRefSegments(baseBranch))
-	if err := a.doJSON(ctx, http.MethodGet, baseURL, token, "Bearer", nil, &baseRef); err != nil {
-		return BranchResult{}, err
+	sha := baseCommitSHA
+	if sha == "" {
+		var baseRef struct {
+			Object struct {
+				SHA string `json:"sha"`
+			} `json:"object"`
+		}
+		baseURL := fmt.Sprintf("%s/repos/%s/%s/git/ref/heads/%s", apiBase, ownerPath, repoPath, escapeRefSegments(baseBranch))
+		if err := a.doJSON(ctx, http.MethodGet, baseURL, token, "Bearer", nil, &baseRef); err != nil {
+			return BranchResult{}, err
+		}
+		sha = baseRef.Object.SHA
 	}
 
 	createURL := fmt.Sprintf("%s/repos/%s/%s/git/refs", apiBase, ownerPath, repoPath)
 	body := map[string]string{
 		"ref": "refs/heads/" + branchName,
-		"sha": baseRef.Object.SHA,
+		"sha": sha,
 	}
 	status, rawResp, reqErr := a.doRawJSON(ctx, http.MethodPost, createURL, token, "Bearer", body)
 	if reqErr != nil {
 		return BranchResult{}, reqErr
 	}
 	if status == http.StatusCreated || status == http.StatusOK {
-		return BranchResult{BranchName: branchName, CommitSHA: baseRef.Object.SHA}, nil
+		return BranchResult{BranchName: branchName, CommitSHA: sha}, nil
 	}
 	if status == http.StatusUnprocessableEntity && strings.Contains(strings.ToLower(string(rawResp)), "already exists") {
 		var existingRef struct {
@@ -567,16 +626,20 @@ func (a *HTTPAdapter) syncGitLab(ctx context.Context, repo Repository, token str
 	}, nil
 }
 
-func (a *HTTPAdapter) createGitLabBranch(ctx context.Context, repo Repository, token, baseBranch, branchName string) (BranchResult, error) {
+func (a *HTTPAdapter) createGitLabBranch(ctx context.Context, repo Repository, token, baseBranch, baseCommitSHA, branchName string) (BranchResult, error) {
 	origin, err := originFromRemote(repo.RemoteURL)
 	if err != nil {
 		return BranchResult{}, err
+	}
+	ref := baseBranch
+	if baseCommitSHA != "" {
+		ref = baseCommitSHA
 	}
 	projectPath := url.PathEscape(repo.Owner + "/" + repo.RepoName)
 	createURL := fmt.Sprintf("%s/api/v4/projects/%s/repository/branches", origin, projectPath)
 	body := map[string]string{
 		"branch": branchName,
-		"ref":    baseBranch,
+		"ref":    ref,
 	}
 	status, rawResp, reqErr := a.doRawJSON(ctx, http.MethodPost, createURL, token, "Bearer", body)
 	if reqErr != nil {
@@ -693,7 +756,7 @@ func (a *HTTPAdapter) syncForgejo(ctx context.Context, repo Repository, token st
 	}, nil
 }
 
-func (a *HTTPAdapter) createForgejoBranch(ctx context.Context, repo Repository, token, baseBranch, branchName string) (BranchResult, error) {
+func (a *HTTPAdapter) createForgejoBranch(ctx context.Context, repo Repository, token, baseBranch, baseCommitSHA, branchName string) (BranchResult, error) {
 	origin, err := originFromRemote(repo.RemoteURL)
 	if err != nil {
 		return BranchResult{}, err
@@ -703,7 +766,11 @@ func (a *HTTPAdapter) createForgejoBranch(ctx context.Context, repo Repository, 
 	createURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/branches", origin, ownerPath, repoPath)
 	body := map[string]string{
 		"new_branch_name": branchName,
-		"old_branch_name": baseBranch,
+	}
+	if baseCommitSHA != "" {
+		body["old_ref_name"] = baseCommitSHA
+	} else {
+		body["old_branch_name"] = baseBranch
 	}
 	status, rawResp, reqErr := a.doRawJSON(ctx, http.MethodPost, createURL, token, "token", body)
 	if reqErr != nil {

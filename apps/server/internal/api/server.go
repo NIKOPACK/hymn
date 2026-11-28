@@ -66,6 +66,7 @@ type Server struct {
 	previewRuntime   preview.RuntimeAdapter
 	sleepManager     *workspace.SleepManager
 	arenaMu          sync.Mutex
+	adoptingTopics   map[string]struct{}
 	workspaceMu      sync.Mutex
 	registrationMode config.RegistrationMode
 	liteLLMBaseURL   string
@@ -155,6 +156,7 @@ func NewServer(opts ServerOptions) *Server {
 		workspaceAdapter: workspaceAdapter,
 		previewRuntime:   previewRuntime,
 		sleepManager:     sleepManager,
+		adoptingTopics:   make(map[string]struct{}),
 		registrationMode: regMode,
 		liteLLMBaseURL:   opts.LiteLLMBaseURL,
 		forgejoBaseURL:   opts.ForgejoBaseURL,

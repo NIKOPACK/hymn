@@ -500,16 +500,13 @@ SELECT t.id,
        t.base_commit_sha,
        t.status,
        t.adopted_candidate_id,
-       COUNT(DISTINCT c.id)::INT AS candidate_count,
-       COUNT(DISTINCT v.id)::INT AS vote_count,
+       (SELECT COUNT(*)::INT FROM hymn.arena_candidates c WHERE c.topic_id = t.id) AS candidate_count,
+       (SELECT COUNT(*)::INT FROM hymn.arena_votes v WHERE v.topic_id = t.id) AS vote_count,
        t.created_by_member_id,
        t.created_at,
        t.updated_at
 FROM hymn.arena_topics t
-LEFT JOIN hymn.arena_candidates c ON c.topic_id = t.id
-LEFT JOIN hymn.arena_votes v ON v.topic_id = t.id
 WHERE t.team_id = $1 AND t.id = $2
-GROUP BY t.id
 `
 
 type GetArenaTopicParams struct {
@@ -551,6 +548,51 @@ func (q *Queries) GetArenaTopic(ctx context.Context, arg GetArenaTopicParams) (G
 		&i.AdoptedCandidateID,
 		&i.CandidateCount,
 		&i.VoteCount,
+		&i.CreatedByMemberID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getArenaTopicForUpdate = `-- name: GetArenaTopicForUpdate :one
+SELECT id,
+       team_id,
+       repo_id,
+       task_id,
+       title,
+       description,
+       base_branch,
+       base_commit_sha,
+       status,
+       adopted_candidate_id,
+       created_by_member_id,
+       created_at,
+       updated_at
+FROM hymn.arena_topics
+WHERE team_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type GetArenaTopicForUpdateParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetArenaTopicForUpdate(ctx context.Context, arg GetArenaTopicForUpdateParams) (HymnArenaTopic, error) {
+	row := q.db.QueryRow(ctx, getArenaTopicForUpdate, arg.TeamID, arg.ID)
+	var i HymnArenaTopic
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RepoID,
+		&i.TaskID,
+		&i.Title,
+		&i.Description,
+		&i.BaseBranch,
+		&i.BaseCommitSha,
+		&i.Status,
+		&i.AdoptedCandidateID,
 		&i.CreatedByMemberID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -730,16 +772,13 @@ SELECT t.id,
        t.base_commit_sha,
        t.status,
        t.adopted_candidate_id,
-       COUNT(DISTINCT c.id)::INT AS candidate_count,
-       COUNT(DISTINCT v.id)::INT AS vote_count,
+       (SELECT COUNT(*)::INT FROM hymn.arena_candidates c WHERE c.topic_id = t.id) AS candidate_count,
+       (SELECT COUNT(*)::INT FROM hymn.arena_votes v WHERE v.topic_id = t.id) AS vote_count,
        t.created_by_member_id,
        t.created_at,
        t.updated_at
 FROM hymn.arena_topics t
-LEFT JOIN hymn.arena_candidates c ON c.topic_id = t.id
-LEFT JOIN hymn.arena_votes v ON v.topic_id = t.id
 WHERE t.team_id = $1
-GROUP BY t.id
 ORDER BY t.created_at DESC, t.id ASC
 `
 
@@ -1006,7 +1045,7 @@ UPDATE hymn.arena_topics
 SET status = 'adopted',
     adopted_candidate_id = $3,
     updated_at = now()
-WHERE team_id = $1 AND id = $2
+WHERE team_id = $1 AND id = $2 AND status = 'open'
 RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
           status, adopted_candidate_id, created_by_member_id, created_at, updated_at
 `

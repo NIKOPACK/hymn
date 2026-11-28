@@ -45,6 +45,7 @@ type fakeRepo struct {
 	arenaArts   map[string]store.PreviewArtifactRecord
 	arenaPins   map[string]store.ArenaPinCommentRecord
 	arenaVotes  map[string]store.ArenaVoteRecord
+	lastArtTime time.Time
 }
 
 func newFakeRepo() *fakeRepo {
@@ -1205,6 +1206,11 @@ func (f *fakeRepo) CreatePreviewArtifact(_ context.Context, params store.CreateP
 	if !ok || c.TeamID != params.TeamID {
 		return store.PreviewArtifactRecord{}, store.ErrNotFound
 	}
+	now := time.Now().UTC()
+	if !now.After(f.lastArtTime) {
+		now = f.lastArtTime.Add(time.Millisecond)
+	}
+	f.lastArtTime = now
 	art := store.PreviewArtifactRecord{
 		ID:                 f.nextUUID(),
 		TeamID:             params.TeamID,
@@ -1217,7 +1223,7 @@ func (f *fakeRepo) CreatePreviewArtifact(_ context.Context, params store.CreateP
 		PerfMetricsJSON:    params.PerfMetricsJSON,
 		SampleResponseJSON: params.SampleResponseJSON,
 		CreatedByMemberID:  params.CreatedByMemberID,
-		CreatedAt:          time.Now().UTC(),
+		CreatedAt:          now,
 	}
 	f.arenaArts[art.ID] = art
 	if params.Status == "ready" && c.Status == "exploring" {
