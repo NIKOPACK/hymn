@@ -1,0 +1,86 @@
+// Command hymn runs the Hymn control plane server and embedded web shell.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/api"
+	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
+	"github.com/hymn-dev/hymn/apps/server/internal/platform/httpserver"
+	"github.com/hymn-dev/hymn/apps/server/internal/store"
+	"github.com/hymn-dev/hymn/apps/server/internal/webui"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("server exited with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var pool *pgxpool.Pool
+	if cfg.DatabaseURL == "" {
+		logger.Warn("HYMN_DATABASE_URL is empty; running without database and skipping migrations")
+	} else {
+		pool, err = pgxpool.New(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+
+		if err := store.Migrate(ctx, pool); err != nil {
+			return err
+		}
+		logger.Info("database migrations applied")
+	}
+
+	strictServer := api.NewServer(cfg.Version, pool)
+	strictHandler := api.NewStrictHandler(strictServer, nil)
+	apiHandler := api.Handler(strictHandler)
+
+	rootHandler := httpserver.New(apiHandler, webui.Handler(), logger)
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           rootHandler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("hymn server listening", "addr", cfg.HTTPAddr, "registration_mode", cfg.RegistrationMode)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		logger.Info("shutting down hymn server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return srv.Shutdown(shutdownCtx)
+	case serveErr := <-errCh:
+		return serveErr
+	}
+}

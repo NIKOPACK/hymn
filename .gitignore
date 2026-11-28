@@ -1,0 +1,9 @@
+bin/
+node_modules/
+.env
+coverage/
+.DS_Store
+apps/web/dist/
+apps/server/internal/webui/dist/*
+!apps/server/internal/webui/dist/.gitkeep
+*.tsbuildinfo

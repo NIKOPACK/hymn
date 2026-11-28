@@ -1,0 +1,93 @@
+# Note: Pin exact image digests before production release.
+services:
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # TODO: Add wildcard *.preview.${HYMN_DOMAIN} routing and TLS DNS-01 configuration.
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hymn}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hymn_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-hymn}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hymn} -d ${POSTGRES_DB:-hymn}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hymn:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HYMN_HTTP_ADDR: ${HYMN_HTTP_ADDR:-:8080}
+      HYMN_DATABASE_URL: ${HYMN_DATABASE_URL:-postgres://hymn:hymn_dev_password@postgres:5432/hymn?sslmode=disable}
+      HYMN_REGISTRATION_MODE: ${HYMN_REGISTRATION_MODE:-invite_only}
+      HYMN_MASTER_KEY: ${HYMN_MASTER_KEY:-}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.hymn.rule=Host(`${HYMN_DOMAIN:-localhost}`)"
+      - "traefik.http.routers.hymn.entrypoints=web"
+      - "traefik.http.services.hymn.loadbalancer.server.port=8080"
+
+  coder:
+    profiles: ["workspaces"]
+    image: ghcr.io/coder/coder:v2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CODER_ACCESS_URL: ${CODER_ACCESS_URL:-http://localhost:7080}
+      CODER_PG_CONNECTION_URL: postgres://${POSTGRES_USER:-hymn}:${POSTGRES_PASSWORD:-hymn_dev_password}@postgres:5432/coder?sslmode=disable
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  litellm:
+    profiles: ["litellm"]
+    image: ghcr.io/berriai/litellm:main-stable
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hymn}:${POSTGRES_PASSWORD:-hymn_dev_password}@postgres:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-hymn-change-me}
+
+  forgejo:
+    profiles: ["forgejo"]
+    image: codeberg.org/forgejo/forgejo:10
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FORGEJO__database__DB_TYPE: postgres
+      FORGEJO__database__HOST: postgres:5432
+      FORGEJO__database__NAME: forgejo
+      FORGEJO__database__USER: ${POSTGRES_USER:-hymn}
+      FORGEJO__database__PASSWD: ${POSTGRES_PASSWORD:-hymn_dev_password}
+    volumes:
+      - forgejo_data:/data
+
+volumes:
+  postgres_data:
+  forgejo_data:

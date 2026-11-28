@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.gen.go linguist-generated=true
+apps/web/src/api/schema.d.ts linguist-generated=true
+apps/server/internal/store/sqlcdb/** linguist-generated=true

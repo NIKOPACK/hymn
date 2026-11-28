@@ -1,0 +1,61 @@
+package capability_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/capability"
+)
+
+func TestRegistryInvariants(t *testing.T) {
+	t.Parallel()
+
+	all := capability.All()
+	if len(all) != 35 {
+		t.Fatalf("len(All()) = %d, want 35", len(all))
+	}
+
+	defaults := capability.DefaultEnabled()
+	if len(defaults) != 10 {
+		t.Fatalf("len(DefaultEnabled()) = %d, want 10", len(defaults))
+	}
+
+	releaseCounts := map[string]int{}
+	seenKeys := map[string]bool{}
+	seenFeatures := map[string]bool{}
+
+	featureMapPath := filepath.Join("..", "..", "..", "..", "FEATURE_MAP.md")
+	featureMapBytes, err := os.ReadFile(featureMapPath)
+	if err != nil {
+		t.Fatalf("read FEATURE_MAP.md: %v", err)
+	}
+	featureMapText := string(featureMapBytes)
+
+	for _, d := range all {
+		if seenKeys[d.Key] {
+			t.Fatalf("duplicate capability key: %s", d.Key)
+		}
+		seenKeys[d.Key] = true
+
+		if seenFeatures[d.FeatureID] {
+			t.Fatalf("duplicate featureId: %s", d.FeatureID)
+		}
+		seenFeatures[d.FeatureID] = true
+
+		releaseCounts[d.Release]++
+
+		if _, ok := capability.Lookup(d.Key); !ok {
+			t.Fatalf("Lookup(%q) failed", d.Key)
+		}
+
+		if !strings.Contains(featureMapText, d.Key) {
+			t.Fatalf("FEATURE_MAP.md missing capability key %q", d.Key)
+		}
+	}
+
+	if releaseCounts["v0.1"] != 10 || releaseCounts["v0.2"] != 13 || releaseCounts["v0.3"] != 12 {
+		t.Fatalf("release counts = %+v, want v0.1=10 v0.2=13 v0.3=12", releaseCounts)
+	}
+}

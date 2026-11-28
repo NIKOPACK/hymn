@@ -1,0 +1,48 @@
+# Hymn Engineering & Feature Map
+
+## Already Implemented Engineering Capabilities (Sprint 0)
+
+- `GET /api/v1/healthz`: Server liveness and database status (`ok` / `disabled` / `unavailable`).
+- `GET /api/v1/capabilities`: Machine-readable catalog of all 35 locked capabilities (`apps/server/internal/capability`).
+- `acl.Engine.Check`: Unified authorization stub (`apps/server/internal/acl`) enforcing cross-team isolation, fail-closed `SOURCE_UNAVAILABLE`, and governance `Team Owner` protection.
+- PostgreSQL schema & migrations (`hymn.users`, `hymn.team_spaces`, `hymn.team_members`, `hymn.team_capabilities`) via `goose` + `sqlc`.
+
+## 35 Locked Capabilities (Single Source of Truth)
+
+| Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| F1.1 | Team Space & Auth | `team_space_core` | v0.1 | on | planned | Top-bar Team Switcher |
+| F1.2 | Workspace Blueprints | `workspace_blueprints` | v0.2 | off | planned | Settings -> Capability Blocks |
+| F1.3 | Personal Workspace (`My Desk`) | `my_desk_cli` | v0.1 | on | planned | L1 Nav: My Desk |
+| F1.4 | Workspace Snapshot & Handoff | `workspace_snapshot_handoff` | v0.2 | off | planned | My Desk Top Bar |
+| F1.5 | Workspace Sleep & Limits | `workspace_sleep_limit` | v0.1 | on | planned | My Desk Top Bar |
+| F1.6 | Skillshare Sync | `skillshare_sync` | v0.3 | off | planned | Settings -> Capability Blocks |
+| F1.8 | Local IDE Bridge | `local_ide_bridge` | v0.2 | off | planned | My Desk Top Bar |
+| F10.4 | Local LLM Routing | `local_llm` | v0.2 | off | planned | Settings -> Model Gateway |
+| F7.5 | AI Context Freshness Engine | `context_freshness` | v0.3 | off | planned | My Desk Doc Tab |
+| F2.0 | Tree ACL & Custom Roles | `tree_acl` | v0.2 | off | planned | L1 Nav: Access & Resource Map |
+| F2.1 | Permission Tree & Resource Map | `access_resource_map` | v0.2 | off | planned | L1 Nav: Access & Resource Map |
+| F2.2 | Zero-Key SSH Proxy | `ssh_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
+| F2.3 | Zero-Password SQL AST Proxy | `sql_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
+| F2.4 | Container Controlled Actions | `container_action_proxy` | v0.2 | off | planned | Access & Resource Map |
+| F2.5 | Dual-Track Model Auth & HTTP Proxy | `model_auth_core` | v0.1 | on | planned | Settings -> Model Gateway |
+| F2.6 | High-Risk Approval & Audit | `high_risk_approval` | v0.3 | off | planned | Real-time Approval Overlay |
+| F3.1 | Simple Task Board & Git Adapter | `simple_task_board` | v0.1 | on | planned | L1 Nav: Branch Arena / Tasks |
+| F3.2 | Task-to-Branch & Desk Launch | `task_branch_launch` | v0.1 | on | planned | Task Card Action |
+| F3.6 | Live File-Lane Guardrails | `file_lane_guard` | v0.3 | off | planned | My Desk Collision Pill |
+| F4.1 | Multi-Branch Exploration | `branch_arena_core` | v0.1 | on | planned | L1 Nav: Branch Arena |
+| F4.2 | Hybrid Preview Artifacts | `preview_artifacts` | v0.1 | on | planned | L1 Nav: Branch Arena |
+| F4.3 | Split Compare, Pins & Voting | `arena_compare_pins` | v0.1 | on | planned | Branch Arena Comparator |
+| F4.4 | One-Click Adopt & Cleanup | `arena_adopt_cleanup` | v0.1 | on | planned | Branch Arena Card |
+| F4.6 | Hybrid Synthesis | `hybrid_synthesis` | v0.3 | off | planned | Branch Arena Comparator |
+| F4.7 | Shareable Review Link | `shareable_review_link` | v0.3 | off | planned | Branch Arena Top Bar |
+| F5.1 | QA Dual Desk & Preview View | `qa_desk_view` | v0.2 | off | planned | My Desk / Arena Filter |
+| F5.2 | Bug Floating Ball | `bug_floating_ball` | v0.2 | off | planned | Preview Page Overlay |
+| F5.3 | rrweb 60s Replay & Logs | `rrweb_replay` | v0.3 | off | planned | Bug Card Drawer |
+| F5.4 | Bug-to-AI Fix Handoff | `bug_to_ai_fix` | v0.3 | off | planned | Bug Card Action |
+| F8.1 | Team Bots as Members | `team_bots` | v0.3 | off | planned | Settings -> Team Members |
+| F3.7 | Trust Proof Card | `trust_proof_card` | v0.3 | off | planned | PR / Arena Review Card |
+| F6.1 | Visual Pipeline Track | `pipeline_track` | v0.2 | off | planned | L1 Nav: Pipelines & Checks |
+| F6.2 | DCO Sign-off Gate | `dco_gate` | v0.2 | off | planned | Pipelines & Checks |
+| F6.4 | Doc Check Gate | `doc_check` | v0.3 | off | planned | Pipelines & Checks |
+| F6.5 | Release Gate & Rollback | `release_gate_rollback` | v0.3 | off | planned | Pipelines & Checks |

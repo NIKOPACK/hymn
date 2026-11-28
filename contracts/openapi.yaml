@@ -1,0 +1,187 @@
+openapi: 3.1.0
+info:
+  title: Hymn Control Plane API
+  version: 0.1.0
+  description: OpenAPI 3.1 contract for Hymn control plane and web shell.
+servers:
+  - url: /
+paths:
+  /api/v1/healthz:
+    get:
+      operationId: getHealthz
+      summary: Service health check
+      responses:
+        "200":
+          description: Health status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/v1/capabilities:
+    get:
+      operationId: listCapabilities
+      summary: List all locked capability definitions
+      responses:
+        "200":
+          description: Capability catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityListResponse"
+components:
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - version
+        - db
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        version:
+          type: string
+        db:
+          type: string
+          enum:
+            - ok
+            - disabled
+            - unavailable
+    CapabilityListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityDefinition"
+    CapabilityDefinition:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - featureId
+        - release
+        - defaultEnabled
+      properties:
+        key:
+          $ref: "#/components/schemas/CapabilityKey"
+        featureId:
+          type: string
+        release:
+          type: string
+          enum:
+            - v0.1
+            - v0.2
+            - v0.3
+        defaultEnabled:
+          type: boolean
+    CapabilityKey:
+      type: string
+      enum:
+        - team_space_core
+        - workspace_blueprints
+        - my_desk_cli
+        - workspace_snapshot_handoff
+        - workspace_sleep_limit
+        - skillshare_sync
+        - local_ide_bridge
+        - local_llm
+        - context_freshness
+        - tree_acl
+        - access_resource_map
+        - ssh_secret_proxy
+        - sql_secret_proxy
+        - container_action_proxy
+        - model_auth_core
+        - high_risk_approval
+        - simple_task_board
+        - task_branch_launch
+        - file_lane_guard
+        - branch_arena_core
+        - preview_artifacts
+        - arena_compare_pins
+        - arena_adopt_cleanup
+        - hybrid_synthesis
+        - shareable_review_link
+        - qa_desk_view
+        - bug_floating_ball
+        - rrweb_replay
+        - bug_to_ai_fix
+        - team_bots
+        - trust_proof_card
+        - pipeline_track
+        - dco_gate
+        - doc_check
+        - release_gate_rollback
+    AclMode:
+      type: string
+      enum:
+        - egalitarian
+        - tree_acl
+    GitProvider:
+      type: string
+      enum:
+        - github
+        - gitlab
+        - forgejo
+    ModelAuthMode:
+      type: string
+      enum:
+        - byos
+        - litellm_gateway
+    ByosAccountSharing:
+      type: string
+      enum:
+        - strict_personal
+        - team_shared
+    Team:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - gitProvider
+        - modelAuthMode
+        - byosAccountSharing
+        - aclMode
+        - enabledCapabilities
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        gitProvider:
+          $ref: "#/components/schemas/GitProvider"
+        modelAuthMode:
+          $ref: "#/components/schemas/ModelAuthMode"
+        byosAccountSharing:
+          $ref: "#/components/schemas/ByosAccountSharing"
+        aclMode:
+          $ref: "#/components/schemas/AclMode"
+        enabledCapabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/CapabilityKey"
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - ACL_DENIED
+            - SOURCE_UNAVAILABLE
+            - NOT_FOUND
+            - INVALID_ARGUMENT
+        message:
+          type: string

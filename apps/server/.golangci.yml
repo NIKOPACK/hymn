@@ -1,0 +1,41 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - revive
+    - errorlint
+  settings:
+    depguard:
+      rules:
+        domain-no-transport:
+          files:
+            - "**/internal/acl/**"
+            - "**/internal/capability/**"
+          deny:
+            - pkg: "net/http"
+              desc: "Domain packages must stay transport-free; move HTTP code to internal/api and pass plain values in."
+            - pkg: "github.com/hymn-dev/hymn/apps/server/internal/api"
+              desc: "Domain packages must stay transport-free; move HTTP code to internal/api and pass plain values in."
+            - pkg: "github.com/hymn-dev/hymn/apps/server/internal/platform/httpserver"
+              desc: "Domain packages must stay transport-free; move HTTP code to internal/api and pass plain values in."
+        no-std-log:
+          files:
+            - "$all"
+          deny:
+            - pkg: "log$"
+              desc: "use log/slog instead of standard log"
+  exclusions:
+    paths:
+      - ".*\\.gen\\.go$"
+      - "internal/store/sqlcdb"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    paths:
+      - ".*\\.gen\\.go$"
+      - "internal/store/sqlcdb"

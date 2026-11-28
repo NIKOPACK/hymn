@@ -1,0 +1,3 @@
+CREATE DATABASE coder;
+CREATE DATABASE forgejo;
+CREATE DATABASE litellm;
