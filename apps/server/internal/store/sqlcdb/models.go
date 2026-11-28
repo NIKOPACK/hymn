@@ -8,12 +8,82 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type HymnGitRepository struct {
+	ID                    pgtype.UUID        `json:"id"`
+	TeamID                pgtype.UUID        `json:"team_id"`
+	Provider              string             `json:"provider"`
+	Name                  string             `json:"name"`
+	RemoteUrl             string             `json:"remote_url"`
+	Owner                 string             `json:"owner"`
+	RepoName              string             `json:"repo_name"`
+	DefaultBranch         string             `json:"default_branch"`
+	EncryptedAccessToken  string             `json:"encrypted_access_token"`
+	LastSyncedEventCursor string             `json:"last_synced_event_cursor"`
+	LastCommitSha         string             `json:"last_commit_sha"`
+	LastSyncedAt          pgtype.Timestamptz `json:"last_synced_at"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnGitSyncEvent struct {
+	ID              pgtype.UUID        `json:"id"`
+	RepoID          pgtype.UUID        `json:"repo_id"`
+	ExternalEventID string             `json:"external_event_id"`
+	EventType       string             `json:"event_type"`
+	CursorValue     string             `json:"cursor_value"`
+	CommitSha       string             `json:"commit_sha"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnPersonalWorkspace struct {
+	ID                         pgtype.UUID        `json:"id"`
+	TeamID                     pgtype.UUID        `json:"team_id"`
+	MemberID                   pgtype.UUID        `json:"member_id"`
+	RepoID                     pgtype.UUID        `json:"repo_id"`
+	Name                       string             `json:"name"`
+	BranchName                 string             `json:"branch_name"`
+	Status                     string             `json:"status"`
+	HarnessType                string             `json:"harness_type"`
+	HarnessUrl                 string             `json:"harness_url"`
+	ExternalWorkspaceID        string             `json:"external_workspace_id"`
+	CredentialMountPolicy      string             `json:"credential_mount_policy"`
+	DirectLoginAllowed         bool               `json:"direct_login_allowed"`
+	UpstreamSecretsInWorkspace bool               `json:"upstream_secrets_in_workspace"`
+	CpuMillicores              int32              `json:"cpu_millicores"`
+	MemoryMb                   int32              `json:"memory_mb"`
+	IdleTimeoutMinutes         int32              `json:"idle_timeout_minutes"`
+	LastActiveAt               pgtype.Timestamptz `json:"last_active_at"`
+	LastSleptAt                pgtype.Timestamptz `json:"last_slept_at"`
+	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+}
+
 type HymnSession struct {
 	ID        pgtype.UUID        `json:"id"`
 	UserID    pgtype.UUID        `json:"user_id"`
 	TokenHash string             `json:"token_hash"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnTaskCard struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	RepoID            pgtype.UUID        `json:"repo_id"`
+	SeqNumber         int32              `json:"seq_number"`
+	ExternalIssueID   string             `json:"external_issue_id"`
+	Title             string             `json:"title"`
+	Description       string             `json:"description"`
+	Kind              string             `json:"kind"`
+	Status            string             `json:"status"`
+	Priority          string             `json:"priority"`
+	AssigneeMemberID  pgtype.UUID        `json:"assignee_member_id"`
+	BranchName        string             `json:"branch_name"`
+	PrUrl             string             `json:"pr_url"`
+	PrStatus          string             `json:"pr_status"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	CreatedByMemberID pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnTeamCapability struct {

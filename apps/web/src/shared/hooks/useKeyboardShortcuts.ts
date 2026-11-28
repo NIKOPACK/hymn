@@ -5,6 +5,7 @@ interface KeyboardShortcutsOptions {
   onToggleCommandPalette: () => void;
   onNavigateDesk: () => void;
   onNavigateArena: () => void;
+  onCreateTask?: () => void;
   onEscape: () => void;
 }
 
@@ -68,9 +69,17 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
 
       if (lower === "g") {
         chordRef.current = { key: "g", at: now };
-      } else {
-        chordRef.current = null;
+        return;
       }
+
+      if (lower === "c" && options.onCreateTask !== undefined) {
+        event.preventDefault();
+        chordRef.current = null;
+        options.onCreateTask();
+        return;
+      }
+
+      chordRef.current = null;
     };
 
     window.addEventListener("keydown", handleKeyDown);

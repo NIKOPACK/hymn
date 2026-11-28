@@ -35,6 +35,11 @@ type fakeRepo struct {
 	invites     map[string]store.TeamInviteRecord
 	inviteCodes map[string]string
 	modelAuth   map[string]store.TeamModelAuthRecord
+	repos       map[string]store.GitRepoRecord
+	syncEvents  map[string]map[string]bool
+	tasks       map[string]store.TaskCardRecord
+	taskSeq     map[string]int32
+	workspaces  map[string]store.WorkspaceRecord
 }
 
 func newFakeRepo() *fakeRepo {
@@ -48,6 +53,11 @@ func newFakeRepo() *fakeRepo {
 		invites:     make(map[string]store.TeamInviteRecord),
 		inviteCodes: make(map[string]string),
 		modelAuth:   make(map[string]store.TeamModelAuthRecord),
+		repos:       make(map[string]store.GitRepoRecord),
+		syncEvents:  make(map[string]map[string]bool),
+		tasks:       make(map[string]store.TaskCardRecord),
+		taskSeq:     make(map[string]int32),
+		workspaces:  make(map[string]store.WorkspaceRecord),
 	}
 }
 
@@ -457,6 +467,533 @@ func (f *fakeRepo) hydrateTeam(teamID string, member store.TeamMemberRecord) sto
 	t.CurrentMemberID = member.ID
 	t.CurrentMemberIsOwner = member.IsOwner
 	return t
+}
+
+func (f *fakeRepo) ListTeamRepos(_ context.Context, teamID string) ([]store.GitRepoRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.GitRepoRecord
+	for _, r := range f.repos {
+		if r.TeamID == teamID {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.GitRepoRecord) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateGitRepository(_ context.Context, params store.CreateRepoParams) (store.GitRepoRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.GitRepoRecord{}, store.ErrDatabaseUnavailable
+	}
+	for _, existing := range f.repos {
+		if existing.TeamID == params.TeamID && existing.Owner == params.Owner && existing.RepoName == params.RepoName {
+			return store.GitRepoRecord{}, store.ErrConflict
+		}
+	}
+	rec := store.GitRepoRecord{
+		ID:                   f.nextUUID(),
+		TeamID:               params.TeamID,
+		Provider:             params.Provider,
+		Name:                 params.Name,
+		RemoteURL:            params.RemoteURL,
+		Owner:                params.Owner,
+		RepoName:             params.RepoName,
+		DefaultBranch:        params.DefaultBranch,
+		EncryptedAccessToken: params.EncryptedAccessToken,
+		CreatedAt:            time.Now().UTC(),
+	}
+	f.repos[rec.ID] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) GetGitRepository(_ context.Context, teamID, repoID string) (store.GitRepoRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.GitRepoRecord{}, store.ErrDatabaseUnavailable
+	}
+	rec, ok := f.repos[repoID]
+	if !ok || rec.TeamID != teamID {
+		return store.GitRepoRecord{}, store.ErrNotFound
+	}
+	return rec, nil
+}
+
+func (f *fakeRepo) ApplyRepoSync(_ context.Context, params store.ApplyRepoSyncParams) (store.ApplyRepoSyncResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ApplyRepoSyncResult{}, store.ErrDatabaseUnavailable
+	}
+	rec, ok := f.repos[params.RepoID]
+	if !ok || rec.TeamID != params.TeamID {
+		return store.ApplyRepoSyncResult{}, store.ErrNotFound
+	}
+	seen := f.syncEvents[params.RepoID]
+	if seen == nil {
+		seen = make(map[string]bool)
+		f.syncEvents[params.RepoID] = seen
+	}
+
+	var eventsApplied int32
+	var tasksUpserted int32
+	now := time.Now().UTC()
+
+	for _, ev := range params.Events {
+		inserted := false
+		if !seen[ev.ExternalEventID] {
+			seen[ev.ExternalEventID] = true
+			inserted = true
+			eventsApplied++
+		}
+		if ev.ExternalIssueID == "" {
+			continue
+		}
+		var foundID string
+		for id, task := range f.tasks {
+			if task.RepoID == params.RepoID && task.ExternalIssueID == ev.ExternalIssueID {
+				foundID = id
+				break
+			}
+		}
+		if foundID == "" {
+			f.taskSeq[params.TeamID]++
+			seq := f.taskSeq[params.TeamID]
+			kind := ev.Kind
+			if kind == "" {
+				kind = "task"
+			}
+			status := ev.Status
+			if status == "" {
+				status = "todo"
+			}
+			prStatus := ev.PRStatus
+			if prStatus == "" {
+				prStatus = "none"
+			}
+			card := store.TaskCardRecord{
+				ID:                f.nextUUID(),
+				TeamID:            params.TeamID,
+				RepoID:            params.RepoID,
+				SeqNumber:         seq,
+				ExternalIssueID:   ev.ExternalIssueID,
+				Title:             ev.Title,
+				Description:       ev.Description,
+				Kind:              kind,
+				Status:            status,
+				Priority:          "medium",
+				PRURL:             ev.PRURL,
+				PRStatus:          prStatus,
+				CreatedByMemberID: params.MemberID,
+				CreatedAt:         now,
+				UpdatedAt:         now,
+			}
+			f.tasks[card.ID] = card
+			tasksUpserted++
+			continue
+		}
+		if !inserted {
+			continue
+		}
+		existing := f.tasks[foundID]
+		if ev.Title != "" {
+			existing.Title = ev.Title
+		}
+		existing.Description = ev.Description
+		if ev.Kind != "" {
+			existing.Kind = ev.Kind
+		}
+		if ev.Status != "" {
+			existing.Status = ev.Status
+		}
+		if ev.PRURL != "" {
+			existing.PRURL = ev.PRURL
+		}
+		if ev.PRStatus != "" && ev.PRStatus != "none" {
+			existing.PRStatus = ev.PRStatus
+		}
+		existing.UpdatedAt = now
+		f.tasks[foundID] = existing
+		tasksUpserted++
+	}
+
+	rec.LastSyncedEventCursor = params.NewCursor
+	rec.LastCommitSHA = params.NewCommitSHA
+	rec.LastSyncedAt = &now
+	f.repos[rec.ID] = rec
+
+	return store.ApplyRepoSyncResult{
+		Repo:          rec,
+		EventsApplied: eventsApplied,
+		TasksUpserted: tasksUpserted,
+	}, nil
+}
+
+func (f *fakeRepo) ListTeamTasks(_ context.Context, teamID string) ([]store.TaskCardRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.TaskCardRecord
+	for _, t := range f.tasks {
+		if t.TeamID == teamID {
+			out = append(out, f.hydrateAssignee(t))
+		}
+	}
+	slices.SortFunc(out, func(a, b store.TaskCardRecord) int {
+		if a.SeqNumber > b.SeqNumber {
+			return -1
+		}
+		if a.SeqNumber < b.SeqNumber {
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateTaskCard(_ context.Context, params store.CreateTaskParams) (store.TaskCardRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TaskCardRecord{}, store.ErrDatabaseUnavailable
+	}
+	f.taskSeq[params.TeamID]++
+	now := time.Now().UTC()
+	kind := params.Kind
+	if kind == "" {
+		kind = "task"
+	}
+	status := params.Status
+	if status == "" {
+		status = "todo"
+	}
+	priority := params.Priority
+	if priority == "" {
+		priority = "medium"
+	}
+	card := store.TaskCardRecord{
+		ID:                f.nextUUID(),
+		TeamID:            params.TeamID,
+		RepoID:            params.RepoID,
+		SeqNumber:         f.taskSeq[params.TeamID],
+		ExternalIssueID:   params.ExternalIssueID,
+		Title:             params.Title,
+		Description:       params.Description,
+		Kind:              kind,
+		Status:            status,
+		Priority:          priority,
+		AssigneeMemberID:  params.AssigneeMemberID,
+		BranchName:        params.BranchName,
+		PRStatus:          "none",
+		CreatedByMemberID: params.CreatedByMemberID,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	f.tasks[card.ID] = card
+	return f.hydrateAssignee(card), nil
+}
+
+func (f *fakeRepo) GetTaskCard(_ context.Context, teamID, taskID string) (store.TaskCardRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TaskCardRecord{}, store.ErrDatabaseUnavailable
+	}
+	card, ok := f.tasks[taskID]
+	if !ok || card.TeamID != teamID {
+		return store.TaskCardRecord{}, store.ErrNotFound
+	}
+	return f.hydrateAssignee(card), nil
+}
+
+func (f *fakeRepo) UpdateTaskCard(_ context.Context, params store.UpdateTaskParams) (store.TaskCardRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TaskCardRecord{}, store.ErrDatabaseUnavailable
+	}
+	card, ok := f.tasks[params.TaskID]
+	if !ok || card.TeamID != params.TeamID {
+		return store.TaskCardRecord{}, store.ErrNotFound
+	}
+	card.Title = params.Title
+	card.Description = params.Description
+	card.Kind = params.Kind
+	card.Status = params.Status
+	card.Priority = params.Priority
+	card.AssigneeMemberID = params.AssigneeMemberID
+	card.BranchName = params.BranchName
+	card.PRURL = params.PRURL
+	if params.PRStatus != "" {
+		card.PRStatus = params.PRStatus
+	} else {
+		card.PRStatus = "none"
+	}
+	card.UpdatedAt = time.Now().UTC()
+	f.tasks[card.ID] = card
+	return f.hydrateAssignee(card), nil
+}
+
+func (f *fakeRepo) LinkTaskBranchAndWorkspace(_ context.Context, params store.LinkTaskBranchWorkspaceParams) (store.TaskCardRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TaskCardRecord{}, store.ErrDatabaseUnavailable
+	}
+	card, ok := f.tasks[params.TaskID]
+	if !ok || card.TeamID != params.TeamID {
+		return store.TaskCardRecord{}, store.ErrNotFound
+	}
+	card.BranchName = params.BranchName
+	card.WorkspaceID = params.WorkspaceID
+	card.Status = params.Status
+	card.UpdatedAt = time.Now().UTC()
+	f.tasks[card.ID] = card
+	return f.hydrateAssignee(card), nil
+}
+
+func (f *fakeRepo) hydrateAssignee(card store.TaskCardRecord) store.TaskCardRecord {
+	if card.AssigneeMemberID == "" {
+		card.AssigneeDisplayName = ""
+		return card
+	}
+	for _, m := range f.members {
+		if m.ID == card.AssigneeMemberID {
+			card.AssigneeDisplayName = m.DisplayName
+			break
+		}
+	}
+	return card
+}
+
+func (f *fakeRepo) ListTeamWorkspaces(_ context.Context, teamID string) ([]store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.WorkspaceRecord
+	for _, ws := range f.workspaces {
+		if ws.TeamID == teamID {
+			out = append(out, ws)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.WorkspaceRecord) int {
+		if b.UpdatedAt.After(a.UpdatedAt) {
+			return 1
+		}
+		if a.UpdatedAt.After(b.UpdatedAt) {
+			return -1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreatePersonalWorkspace(_ context.Context, params store.CreateWorkspaceParams) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	now := time.Now().UTC()
+	harnessType := params.HarnessType
+	if harnessType == "" {
+		harnessType = "t3_code"
+	}
+	ws := store.WorkspaceRecord{
+		ID:                         f.nextUUID(),
+		TeamID:                     params.TeamID,
+		MemberID:                   params.MemberID,
+		RepoID:                     params.RepoID,
+		Name:                       params.Name,
+		BranchName:                 params.BranchName,
+		Status:                     params.Status,
+		HarnessType:                harnessType,
+		HarnessURL:                 params.HarnessURL,
+		ExternalWorkspaceID:        params.ExternalWorkspaceID,
+		CredentialMountPolicy:      params.CredentialMountPolicy,
+		DirectLoginAllowed:         params.DirectLoginAllowed,
+		UpstreamSecretsInWorkspace: params.UpstreamSecretsInWorkspace,
+		CPUMillicores:              params.CPUMillicores,
+		MemoryMB:                   params.MemoryMB,
+		IdleTimeoutMinutes:         params.IdleTimeoutMinutes,
+		LastActiveAt:               &now,
+		CreatedAt:                  now,
+		UpdatedAt:                  now,
+	}
+	f.workspaces[ws.ID] = ws
+	return ws, nil
+}
+
+func (f *fakeRepo) GetPersonalWorkspace(_ context.Context, teamID, workspaceID string) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	ws, ok := f.workspaces[workspaceID]
+	if !ok || ws.TeamID != teamID {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	return ws, nil
+}
+
+func (f *fakeRepo) FindMemberWorkspaceByBranch(_ context.Context, teamID, memberID, branchName string) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	var best *store.WorkspaceRecord
+	for _, ws := range f.workspaces {
+		if ws.TeamID == teamID && ws.MemberID == memberID && ws.BranchName == branchName {
+			if best == nil || ws.UpdatedAt.After(best.UpdatedAt) {
+				copyWS := ws
+				best = &copyWS
+			}
+		}
+	}
+	if best == nil {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	return *best, nil
+}
+
+func (f *fakeRepo) UpdateWorkspaceState(_ context.Context, params store.UpdateWorkspaceStateParams) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	ws, ok := f.workspaces[params.WorkspaceID]
+	if !ok || ws.TeamID != params.TeamID {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	now := time.Now().UTC()
+	ws.Status = params.Status
+	ws.HarnessURL = params.HarnessURL
+	ws.ExternalWorkspaceID = params.ExternalWorkspaceID
+	ws.CredentialMountPolicy = params.CredentialMountPolicy
+	ws.DirectLoginAllowed = params.DirectLoginAllowed
+	if params.Status == "running" {
+		ws.LastActiveAt = &now
+	}
+	if params.Status == "sleeping" {
+		ws.LastSleptAt = &now
+	}
+	ws.UpdatedAt = now
+	f.workspaces[ws.ID] = ws
+	return ws, nil
+}
+
+func (f *fakeRepo) UpdateWorkspaceLimits(_ context.Context, params store.UpdateWorkspaceLimitsParams) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	ws, ok := f.workspaces[params.WorkspaceID]
+	if !ok || ws.TeamID != params.TeamID {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	ws.CPUMillicores = params.CPUMillicores
+	ws.MemoryMB = params.MemoryMB
+	ws.IdleTimeoutMinutes = params.IdleTimeoutMinutes
+	ws.UpdatedAt = time.Now().UTC()
+	f.workspaces[ws.ID] = ws
+	return ws, nil
+}
+
+func (f *fakeRepo) TouchWorkspaceHeartbeat(_ context.Context, teamID, workspaceID string) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	ws, ok := f.workspaces[workspaceID]
+	if !ok || ws.TeamID != teamID {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	now := time.Now().UTC()
+	ws.LastActiveAt = &now
+	ws.UpdatedAt = now
+	f.workspaces[ws.ID] = ws
+	return ws, nil
+}
+
+func (f *fakeRepo) SumRunningWorkspaceMemoryMB(_ context.Context) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return 0, store.ErrDatabaseUnavailable
+	}
+	var total int64
+	for _, ws := range f.workspaces {
+		if ws.Status == "running" {
+			total += int64(ws.MemoryMB)
+		}
+	}
+	return total, nil
+}
+
+func (f *fakeRepo) ListRunningWorkspacesLRU(_ context.Context) ([]store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.WorkspaceRecord
+	for _, ws := range f.workspaces {
+		if ws.Status == "running" {
+			out = append(out, ws)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.WorkspaceRecord) int {
+		var ta, tb time.Time
+		if a.LastActiveAt != nil {
+			ta = *a.LastActiveAt
+		}
+		if b.LastActiveAt != nil {
+			tb = *b.LastActiveAt
+		}
+		if ta.Before(tb) {
+			return -1
+		}
+		if tb.Before(ta) {
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) ListIdleRunningWorkspaces(_ context.Context, cutoff time.Time) ([]store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.WorkspaceRecord
+	for _, ws := range f.workspaces {
+		if ws.Status != "running" || ws.LastActiveAt == nil {
+			continue
+		}
+		if !ws.LastActiveAt.Add(time.Duration(ws.IdleTimeoutMinutes) * time.Minute).After(cutoff) {
+			out = append(out, ws)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeRepo) GetACLMode(_ context.Context, teamID string) (string, error) {

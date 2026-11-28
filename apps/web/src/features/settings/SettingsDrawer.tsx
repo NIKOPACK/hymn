@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
 import {
   hasCapability,
@@ -31,6 +31,7 @@ interface SettingsDrawerProps {
   team: Team;
   onTeamUpdated: (team: Team) => void;
   onClose: () => void;
+  statusSlot?: ReactNode;
 }
 
 interface ModelAuthDraft {
@@ -114,6 +115,7 @@ export function SettingsDrawer({
   team,
   onTeamUpdated,
   onClose,
+  statusSlot,
 }: SettingsDrawerProps) {
   const queryClient = useQueryClient();
   const [capErrorNotice, setCapErrorNotice] = useState<ScopedNotice | null>(null);
@@ -1053,6 +1055,12 @@ export function SettingsDrawer({
                   </ul>
                 )}
               </section>
+            </div>
+          )}
+
+          {statusSlot !== undefined && (
+            <div className="mt-6 border-t border-zinc-800/80 pt-4">
+              {statusSlot}
             </div>
           )}
         </div>

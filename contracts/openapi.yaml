@@ -641,6 +641,699 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/repos:
+    get:
+      operationId: listTeamRepos
+      summary: List connected git repositories for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Connected repositories
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepositoryListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: connectTeamRepo
+      summary: Connect an existing GitHub/GitLab repository or Forgejo repository
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectGitRepoRequest"
+      responses:
+        "201":
+          description: Repository connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitRepository"
+        "400":
+          description: Invalid repository configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Repository already connected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/repos/{repoId}/sync:
+    post:
+      operationId: syncTeamRepo
+      summary: Incrementally sync issues and PR events using the repository cursor bookmark
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: repoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Repository sync summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncGitRepoResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Repository not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Upstream git provider or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/tasks:
+    get:
+      operationId: listTeamTasks
+      summary: List task cards for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team task cards
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCardListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createTeamTask
+      summary: Create a task card on the team board
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskRequest"
+      responses:
+        "201":
+          description: Task card created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCard"
+        "400":
+          description: Invalid task payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/tasks/{taskId}:
+    patch:
+      operationId: updateTeamTask
+      summary: Partially update a task card
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskRequest"
+      responses:
+        "200":
+          description: Updated task card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCard"
+        "400":
+          description: Invalid task update payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Task not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/tasks/{taskId}/launch:
+    post:
+      operationId: launchTaskDesk
+      summary: Create or reuse a branch and launch a My Desk workspace for a task
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LaunchTaskDeskRequest"
+      responses:
+        "200":
+          description: Task branch and My Desk workspace launched
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LaunchTaskDeskResponse"
+        "400":
+          description: Invalid launch parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Task or repository not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Memory budget or state conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Upstream git, workspace, or database backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces:
+    get:
+      operationId: listTeamWorkspaces
+      summary: List personal workspaces in a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team personal workspaces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalWorkspaceListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createWorkspace
+      summary: Create and launch a My Desk workspace
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkspaceRequest"
+      responses:
+        "201":
+          description: Workspace created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionResponse"
+        "400":
+          description: Invalid workspace payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Workspace memory budget conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace or model backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/start:
+    post:
+      operationId: startWorkspace
+      summary: Start or wake a personal workspace
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Workspace started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Workspace memory budget conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/sleep:
+    post:
+      operationId: sleepWorkspace
+      summary: Put a running workspace to sleep (0 MB memory)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Workspace sleeping
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/stop:
+    post:
+      operationId: stopWorkspace
+      summary: Stop a personal workspace
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Workspace stopped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceActionResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/limits:
+    patch:
+      operationId: updateWorkspaceLimits
+      summary: Update workspace CPU, memory, and idle-sleep limits
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorkspaceLimitsRequest"
+      responses:
+        "200":
+          description: Updated workspace limits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalWorkspace"
+        "400":
+          description: Invalid resource limits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/heartbeat:
+    post:
+      operationId: heartbeatWorkspace
+      summary: Record activity heartbeat to defer idle sleep
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Workspace activity updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonalWorkspace"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -1114,6 +1807,425 @@ components:
           $ref: "#/components/schemas/ModelGatewayCheckStatus"
         message:
           type: string
+    TaskKind:
+      type: string
+      enum:
+        - task
+        - bug
+        - doc
+    TaskStatus:
+      type: string
+      enum:
+        - todo
+        - in_progress
+        - in_review
+        - done
+    TaskPriority:
+      type: string
+      enum:
+        - low
+        - medium
+        - high
+        - urgent
+    TaskPrStatus:
+      type: string
+      enum:
+        - none
+        - pr_open
+        - pr_merged
+        - pr_closed
+    WorkspaceStatus:
+      type: string
+      enum:
+        - creating
+        - running
+        - sleeping
+        - stopped
+        - error
+    HarnessType:
+      type: string
+      enum:
+        - t3_code
+    GitRepository:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - provider
+        - name
+        - remoteUrl
+        - owner
+        - repoName
+        - defaultBranch
+        - hasAccessToken
+        - lastSyncedEventCursor
+        - lastCommitSha
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        provider:
+          $ref: "#/components/schemas/GitProvider"
+        name:
+          type: string
+        remoteUrl:
+          type: string
+        owner:
+          type: string
+        repoName:
+          type: string
+        defaultBranch:
+          type: string
+        hasAccessToken:
+          type: boolean
+        lastSyncedEventCursor:
+          type: string
+        lastCommitSha:
+          type: string
+        lastSyncedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    GitRepositoryListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GitRepository"
+    ConnectGitRepoRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - remoteUrl
+        - owner
+        - repoName
+      properties:
+        name:
+          type: string
+        remoteUrl:
+          type: string
+        owner:
+          type: string
+        repoName:
+          type: string
+        defaultBranch:
+          type: string
+        accessToken:
+          type: string
+    SyncGitRepoResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - repo
+        - eventsProcessed
+        - tasksUpserted
+        - duplicatesSkipped
+      properties:
+        repo:
+          $ref: "#/components/schemas/GitRepository"
+        eventsProcessed:
+          type: integer
+          format: int32
+        tasksUpserted:
+          type: integer
+          format: int32
+        duplicatesSkipped:
+          type: integer
+          format: int32
+    TaskCard:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - seqNumber
+        - externalIssueId
+        - title
+        - description
+        - kind
+        - status
+        - priority
+        - assigneeDisplayName
+        - branchName
+        - prUrl
+        - prStatus
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        seqNumber:
+          type: integer
+          format: int32
+        externalIssueId:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        kind:
+          $ref: "#/components/schemas/TaskKind"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        assigneeMemberId:
+          type: string
+          format: uuid
+        assigneeDisplayName:
+          type: string
+        branchName:
+          type: string
+        prUrl:
+          type: string
+        prStatus:
+          $ref: "#/components/schemas/TaskPrStatus"
+        workspaceId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TaskCardListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskCard"
+    CreateTaskRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        kind:
+          $ref: "#/components/schemas/TaskKind"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        repoId:
+          type: string
+          format: uuid
+        assigneeMemberId:
+          type: string
+          format: uuid
+    UpdateTaskRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        kind:
+          $ref: "#/components/schemas/TaskKind"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        assigneeMemberId:
+          type: string
+          format: uuid
+        clearAssignee:
+          type: boolean
+        branchName:
+          type: string
+        prUrl:
+          type: string
+        prStatus:
+          $ref: "#/components/schemas/TaskPrStatus"
+    LaunchTaskDeskRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        branchName:
+          type: string
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    LaunchTaskDeskResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - task
+        - workspace
+        - sleptWorkspaceIds
+      properties:
+        task:
+          $ref: "#/components/schemas/TaskCard"
+        workspace:
+          $ref: "#/components/schemas/PersonalWorkspace"
+        sleptWorkspaceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    PersonalWorkspace:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - memberId
+        - name
+        - branchName
+        - status
+        - harnessType
+        - harnessUrl
+        - credentialMountPolicy
+        - directLoginAllowed
+        - upstreamSecretsInWorkspace
+        - cpuMillicores
+        - memoryMb
+        - idleTimeoutMinutes
+        - lastActiveAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        branchName:
+          type: string
+        status:
+          $ref: "#/components/schemas/WorkspaceStatus"
+        harnessType:
+          $ref: "#/components/schemas/HarnessType"
+        harnessUrl:
+          type: string
+        credentialMountPolicy:
+          $ref: "#/components/schemas/CredentialMountPolicy"
+        directLoginAllowed:
+          type: boolean
+        upstreamSecretsInWorkspace:
+          type: boolean
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+        lastActiveAt:
+          type: string
+          format: date-time
+        lastSleptAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PersonalWorkspaceListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonalWorkspace"
+    CreateWorkspaceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - branchName
+      properties:
+        name:
+          type: string
+        branchName:
+          type: string
+        repoId:
+          type: string
+          format: uuid
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    UpdateWorkspaceLimitsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    WorkspaceActionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - workspace
+        - sleptWorkspaceIds
+      properties:
+        workspace:
+          $ref: "#/components/schemas/PersonalWorkspace"
+        sleptWorkspaceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
     Error:
       type: object
       additionalProperties: false

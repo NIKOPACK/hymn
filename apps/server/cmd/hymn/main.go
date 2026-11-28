@@ -55,15 +55,23 @@ func run(logger *slog.Logger) error {
 	}
 
 	srv := api.NewServer(api.ServerOptions{
-		Version:          cfg.Version,
-		Pool:             pool,
-		RegistrationMode: cfg.RegistrationMode,
-		LiteLLMBaseURL:   cfg.LiteLLMBaseURL,
-		LiteLLMMasterKey: cfg.LiteLLMMasterKey,
-		SessionTTL:       cfg.SessionTTL,
-		TrustedOrigins:   cfg.TrustedOrigins,
+		Version:                   cfg.Version,
+		Pool:                      pool,
+		RegistrationMode:          cfg.RegistrationMode,
+		LiteLLMBaseURL:            cfg.LiteLLMBaseURL,
+		LiteLLMMasterKey:          cfg.LiteLLMMasterKey,
+		MasterKey:                 cfg.MasterKey,
+		CoderAccessURL:            cfg.CoderAccessURL,
+		CoderSessionToken:         cfg.CoderSessionToken,
+		WorkspaceMaxTotalMemoryMB: cfg.WorkspaceMaxTotalMemoryMB,
+		SessionTTL:                cfg.SessionTTL,
+		TrustedOrigins:            cfg.TrustedOrigins,
 	})
 	apiHandler := api.NewHTTPHandler(srv)
+
+	if cfg.DatabaseURL != "" && cfg.CoderAccessURL != "" {
+		go runWorkspaceIdleSweeper(ctx, srv, logger)
+	}
 
 	rootHandler := httpserver.New(apiHandler, webui.Handler(), logger)
 	srvHTTP := &http.Server{
@@ -89,5 +97,26 @@ func run(logger *slog.Logger) error {
 		return srvHTTP.Shutdown(shutdownCtx)
 	case serveErr := <-errCh:
 		return serveErr
+	}
+}
+
+func runWorkspaceIdleSweeper(ctx context.Context, srv *api.Server, logger *slog.Logger) {
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			slept, err := srv.SleepManager().SleepIdleWorkspaces(ctx, now.UTC())
+			if err != nil {
+				logger.Warn("idle workspace sweep failed", "error", err)
+				continue
+			}
+			if len(slept) > 0 {
+				logger.Info("slept idle workspaces", "count", len(slept), "workspace_ids", slept)
+			}
+		}
 	}
 }

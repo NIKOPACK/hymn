@@ -8,7 +8,9 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -265,6 +267,21 @@ func (e GitProvider) Valid() bool {
 	}
 }
 
+// Defines values for HarnessType.
+const (
+	T3Code HarnessType = "t3_code"
+)
+
+// Valid indicates whether the value is a known member of the HarnessType enum.
+func (e HarnessType) Valid() bool {
+	switch e {
+	case T3Code:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthDb.
 const (
 	HealthDbDisabled    HealthDb = "disabled"
@@ -355,6 +372,99 @@ func (e RegistrationMode) Valid() bool {
 	}
 }
 
+// Defines values for TaskKind.
+const (
+	Bug  TaskKind = "bug"
+	Doc  TaskKind = "doc"
+	Task TaskKind = "task"
+)
+
+// Valid indicates whether the value is a known member of the TaskKind enum.
+func (e TaskKind) Valid() bool {
+	switch e {
+	case Bug:
+		return true
+	case Doc:
+		return true
+	case Task:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskPrStatus.
+const (
+	None     TaskPrStatus = "none"
+	PrClosed TaskPrStatus = "pr_closed"
+	PrMerged TaskPrStatus = "pr_merged"
+	PrOpen   TaskPrStatus = "pr_open"
+)
+
+// Valid indicates whether the value is a known member of the TaskPrStatus enum.
+func (e TaskPrStatus) Valid() bool {
+	switch e {
+	case None:
+		return true
+	case PrClosed:
+		return true
+	case PrMerged:
+		return true
+	case PrOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskPriority.
+const (
+	High   TaskPriority = "high"
+	Low    TaskPriority = "low"
+	Medium TaskPriority = "medium"
+	Urgent TaskPriority = "urgent"
+)
+
+// Valid indicates whether the value is a known member of the TaskPriority enum.
+func (e TaskPriority) Valid() bool {
+	switch e {
+	case High:
+		return true
+	case Low:
+		return true
+	case Medium:
+		return true
+	case Urgent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskStatus.
+const (
+	Done       TaskStatus = "done"
+	InProgress TaskStatus = "in_progress"
+	InReview   TaskStatus = "in_review"
+	Todo       TaskStatus = "todo"
+)
+
+// Valid indicates whether the value is a known member of the TaskStatus enum.
+func (e TaskStatus) Valid() bool {
+	switch e {
+	case Done:
+		return true
+	case InProgress:
+		return true
+	case InReview:
+		return true
+	case Todo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TeamMemberType.
 const (
 	Bot   TeamMemberType = "bot"
@@ -367,6 +477,33 @@ func (e TeamMemberType) Valid() bool {
 	case Bot:
 		return true
 	case Human:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceStatus.
+const (
+	WorkspaceStatusCreating WorkspaceStatus = "creating"
+	WorkspaceStatusError    WorkspaceStatus = "error"
+	WorkspaceStatusRunning  WorkspaceStatus = "running"
+	WorkspaceStatusSleeping WorkspaceStatus = "sleeping"
+	WorkspaceStatusStopped  WorkspaceStatus = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceStatus enum.
+func (e WorkspaceStatus) Valid() bool {
+	switch e {
+	case WorkspaceStatusCreating:
+		return true
+	case WorkspaceStatusError:
+		return true
+	case WorkspaceStatusRunning:
+		return true
+	case WorkspaceStatusSleeping:
+		return true
+	case WorkspaceStatusStopped:
 		return true
 	default:
 		return false
@@ -411,6 +548,26 @@ type CapabilityListResponse struct {
 	Items []CapabilityDefinition `json:"items"`
 }
 
+// ConnectGitRepoRequest defines model for ConnectGitRepoRequest.
+type ConnectGitRepoRequest struct {
+	AccessToken   *string `json:"accessToken,omitempty"`
+	DefaultBranch *string `json:"defaultBranch,omitempty"`
+	Name          string  `json:"name"`
+	Owner         string  `json:"owner"`
+	RemoteUrl     string  `json:"remoteUrl"`
+	RepoName      string  `json:"repoName"`
+}
+
+// CreateTaskRequest defines model for CreateTaskRequest.
+type CreateTaskRequest struct {
+	AssigneeMemberId *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
+	Description      *string             `json:"description,omitempty"`
+	Kind             *TaskKind           `json:"kind,omitempty"`
+	Priority         *TaskPriority       `json:"priority,omitempty"`
+	RepoId           *openapi_types.UUID `json:"repoId,omitempty"`
+	Title            string              `json:"title"`
+}
+
 // CreateTeamInviteRequest defines model for CreateTeamInviteRequest.
 type CreateTeamInviteRequest struct {
 	ExpiresInHours *int32 `json:"expiresInHours,omitempty"`
@@ -425,6 +582,16 @@ type CreateTeamRequest struct {
 	GitProvider        GitProvider         `json:"gitProvider"`
 	ModelAuthMode      ModelAuthMode       `json:"modelAuthMode"`
 	Name               string              `json:"name"`
+}
+
+// CreateWorkspaceRequest defines model for CreateWorkspaceRequest.
+type CreateWorkspaceRequest struct {
+	BranchName         string              `json:"branchName"`
+	CpuMillicores      *int32              `json:"cpuMillicores,omitempty"`
+	IdleTimeoutMinutes *int32              `json:"idleTimeoutMinutes,omitempty"`
+	MemoryMb           *int32              `json:"memoryMb,omitempty"`
+	Name               string              `json:"name"`
+	RepoId             *openapi_types.UUID `json:"repoId,omitempty"`
 }
 
 // CredentialMountPolicy defines model for CredentialMountPolicy.
@@ -442,6 +609,31 @@ type ErrorCode string
 // GitProvider defines model for GitProvider.
 type GitProvider string
 
+// GitRepository defines model for GitRepository.
+type GitRepository struct {
+	CreatedAt             time.Time          `json:"createdAt"`
+	DefaultBranch         string             `json:"defaultBranch"`
+	HasAccessToken        bool               `json:"hasAccessToken"`
+	Id                    openapi_types.UUID `json:"id"`
+	LastCommitSha         string             `json:"lastCommitSha"`
+	LastSyncedAt          *time.Time         `json:"lastSyncedAt,omitempty"`
+	LastSyncedEventCursor string             `json:"lastSyncedEventCursor"`
+	Name                  string             `json:"name"`
+	Owner                 string             `json:"owner"`
+	Provider              GitProvider        `json:"provider"`
+	RemoteUrl             string             `json:"remoteUrl"`
+	RepoName              string             `json:"repoName"`
+	TeamId                openapi_types.UUID `json:"teamId"`
+}
+
+// GitRepositoryListResponse defines model for GitRepositoryListResponse.
+type GitRepositoryListResponse struct {
+	Items []GitRepository `json:"items"`
+}
+
+// HarnessType defines model for HarnessType.
+type HarnessType string
+
 // Health defines model for Health.
 type Health struct {
 	Db      HealthDb     `json:"db"`
@@ -458,6 +650,21 @@ type HealthStatus string
 // JoinTeamRequest defines model for JoinTeamRequest.
 type JoinTeamRequest struct {
 	Code string `json:"code"`
+}
+
+// LaunchTaskDeskRequest defines model for LaunchTaskDeskRequest.
+type LaunchTaskDeskRequest struct {
+	BranchName         *string `json:"branchName,omitempty"`
+	CpuMillicores      *int32  `json:"cpuMillicores,omitempty"`
+	IdleTimeoutMinutes *int32  `json:"idleTimeoutMinutes,omitempty"`
+	MemoryMb           *int32  `json:"memoryMb,omitempty"`
+}
+
+// LaunchTaskDeskResponse defines model for LaunchTaskDeskResponse.
+type LaunchTaskDeskResponse struct {
+	SleptWorkspaceIds []openapi_types.UUID `json:"sleptWorkspaceIds"`
+	Task              TaskCard             `json:"task"`
+	Workspace         PersonalWorkspace    `json:"workspace"`
 }
 
 // LoginRequest defines model for LoginRequest.
@@ -478,6 +685,34 @@ type ModelGatewayCheckResponse struct {
 // ModelGatewayCheckStatus defines model for ModelGatewayCheckStatus.
 type ModelGatewayCheckStatus string
 
+// PersonalWorkspace defines model for PersonalWorkspace.
+type PersonalWorkspace struct {
+	BranchName                 string                `json:"branchName"`
+	CpuMillicores              int32                 `json:"cpuMillicores"`
+	CreatedAt                  time.Time             `json:"createdAt"`
+	CredentialMountPolicy      CredentialMountPolicy `json:"credentialMountPolicy"`
+	DirectLoginAllowed         bool                  `json:"directLoginAllowed"`
+	HarnessType                HarnessType           `json:"harnessType"`
+	HarnessUrl                 string                `json:"harnessUrl"`
+	Id                         openapi_types.UUID    `json:"id"`
+	IdleTimeoutMinutes         int32                 `json:"idleTimeoutMinutes"`
+	LastActiveAt               time.Time             `json:"lastActiveAt"`
+	LastSleptAt                *time.Time            `json:"lastSleptAt,omitempty"`
+	MemberId                   openapi_types.UUID    `json:"memberId"`
+	MemoryMb                   int32                 `json:"memoryMb"`
+	Name                       string                `json:"name"`
+	RepoId                     *openapi_types.UUID   `json:"repoId,omitempty"`
+	Status                     WorkspaceStatus       `json:"status"`
+	TeamId                     openapi_types.UUID    `json:"teamId"`
+	UpdatedAt                  time.Time             `json:"updatedAt"`
+	UpstreamSecretsInWorkspace bool                  `json:"upstreamSecretsInWorkspace"`
+}
+
+// PersonalWorkspaceListResponse defines model for PersonalWorkspaceListResponse.
+type PersonalWorkspaceListResponse struct {
+	Items []PersonalWorkspace `json:"items"`
+}
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	DisplayName string  `json:"displayName"`
@@ -493,6 +728,53 @@ type RegistrationMode string
 type SetTeamCapabilityRequest struct {
 	Enabled bool `json:"enabled"`
 }
+
+// SyncGitRepoResponse defines model for SyncGitRepoResponse.
+type SyncGitRepoResponse struct {
+	DuplicatesSkipped int32         `json:"duplicatesSkipped"`
+	EventsProcessed   int32         `json:"eventsProcessed"`
+	Repo              GitRepository `json:"repo"`
+	TasksUpserted     int32         `json:"tasksUpserted"`
+}
+
+// TaskCard defines model for TaskCard.
+type TaskCard struct {
+	AssigneeDisplayName string              `json:"assigneeDisplayName"`
+	AssigneeMemberId    *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
+	BranchName          string              `json:"branchName"`
+	CreatedAt           time.Time           `json:"createdAt"`
+	Description         string              `json:"description"`
+	ExternalIssueId     string              `json:"externalIssueId"`
+	Id                  openapi_types.UUID  `json:"id"`
+	Kind                TaskKind            `json:"kind"`
+	PrStatus            TaskPrStatus        `json:"prStatus"`
+	PrUrl               string              `json:"prUrl"`
+	Priority            TaskPriority        `json:"priority"`
+	RepoId              *openapi_types.UUID `json:"repoId,omitempty"`
+	SeqNumber           int32               `json:"seqNumber"`
+	Status              TaskStatus          `json:"status"`
+	TeamId              openapi_types.UUID  `json:"teamId"`
+	Title               string              `json:"title"`
+	UpdatedAt           time.Time           `json:"updatedAt"`
+	WorkspaceId         *openapi_types.UUID `json:"workspaceId,omitempty"`
+}
+
+// TaskCardListResponse defines model for TaskCardListResponse.
+type TaskCardListResponse struct {
+	Items []TaskCard `json:"items"`
+}
+
+// TaskKind defines model for TaskKind.
+type TaskKind string
+
+// TaskPrStatus defines model for TaskPrStatus.
+type TaskPrStatus string
+
+// TaskPriority defines model for TaskPriority.
+type TaskPriority string
+
+// TaskStatus defines model for TaskStatus.
+type TaskStatus string
 
 // Team defines model for Team.
 type Team struct {
@@ -562,6 +844,20 @@ type TeamModelAuthConfig struct {
 	WorkspacePolicy    WorkspaceModelPolicy `json:"workspacePolicy"`
 }
 
+// UpdateTaskRequest defines model for UpdateTaskRequest.
+type UpdateTaskRequest struct {
+	AssigneeMemberId *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
+	BranchName       *string             `json:"branchName,omitempty"`
+	ClearAssignee    *bool               `json:"clearAssignee,omitempty"`
+	Description      *string             `json:"description,omitempty"`
+	Kind             *TaskKind           `json:"kind,omitempty"`
+	PrStatus         *TaskPrStatus       `json:"prStatus,omitempty"`
+	PrUrl            *string             `json:"prUrl,omitempty"`
+	Priority         *TaskPriority       `json:"priority,omitempty"`
+	Status           *TaskStatus         `json:"status,omitempty"`
+	Title            *string             `json:"title,omitempty"`
+}
+
 // UpdateTeamModelAuthRequest defines model for UpdateTeamModelAuthRequest.
 type UpdateTeamModelAuthRequest struct {
 	ByosAccountSharing ByosAccountSharing `json:"byosAccountSharing"`
@@ -572,12 +868,25 @@ type UpdateTeamModelAuthRequest struct {
 	RpmLimit           *int32             `json:"rpmLimit,omitempty"`
 }
 
+// UpdateWorkspaceLimitsRequest defines model for UpdateWorkspaceLimitsRequest.
+type UpdateWorkspaceLimitsRequest struct {
+	CpuMillicores      *int32 `json:"cpuMillicores,omitempty"`
+	IdleTimeoutMinutes *int32 `json:"idleTimeoutMinutes,omitempty"`
+	MemoryMb           *int32 `json:"memoryMb,omitempty"`
+}
+
 // User defines model for User.
 type User struct {
 	CreatedAt   time.Time          `json:"createdAt"`
 	DisplayName string             `json:"displayName"`
 	Email       string             `json:"email"`
 	Id          openapi_types.UUID `json:"id"`
+}
+
+// WorkspaceActionResponse defines model for WorkspaceActionResponse.
+type WorkspaceActionResponse struct {
+	SleptWorkspaceIds []openapi_types.UUID `json:"sleptWorkspaceIds"`
+	Workspace         PersonalWorkspace    `json:"workspace"`
 }
 
 // WorkspaceModelPolicy defines model for WorkspaceModelPolicy.
@@ -588,6 +897,9 @@ type WorkspaceModelPolicy struct {
 	StaticCredentialCopyForbidden bool                  `json:"staticCredentialCopyForbidden"`
 	UpstreamSecretsInWorkspace    bool                  `json:"upstreamSecretsInWorkspace"`
 }
+
+// WorkspaceStatus defines model for WorkspaceStatus.
+type WorkspaceStatus string
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -609,6 +921,24 @@ type CreateTeamInviteJSONRequestBody = CreateTeamInviteRequest
 
 // UpdateTeamModelAuthJSONRequestBody defines body for UpdateTeamModelAuth for application/json ContentType.
 type UpdateTeamModelAuthJSONRequestBody = UpdateTeamModelAuthRequest
+
+// ConnectTeamRepoJSONRequestBody defines body for ConnectTeamRepo for application/json ContentType.
+type ConnectTeamRepoJSONRequestBody = ConnectGitRepoRequest
+
+// CreateTeamTaskJSONRequestBody defines body for CreateTeamTask for application/json ContentType.
+type CreateTeamTaskJSONRequestBody = CreateTaskRequest
+
+// UpdateTeamTaskJSONRequestBody defines body for UpdateTeamTask for application/json ContentType.
+type UpdateTeamTaskJSONRequestBody = UpdateTaskRequest
+
+// LaunchTaskDeskJSONRequestBody defines body for LaunchTaskDesk for application/json ContentType.
+type LaunchTaskDeskJSONRequestBody = LaunchTaskDeskRequest
+
+// CreateWorkspaceJSONRequestBody defines body for CreateWorkspace for application/json ContentType.
+type CreateWorkspaceJSONRequestBody = CreateWorkspaceRequest
+
+// UpdateWorkspaceLimitsJSONRequestBody defines body for UpdateWorkspaceLimits for application/json ContentType.
+type UpdateWorkspaceLimitsJSONRequestBody = UpdateWorkspaceLimitsRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -669,6 +999,48 @@ type ServerInterface interface {
 	// CheckTeamModelGateway Probe configured LiteLLM gateway health
 	// (POST /api/v1/teams/{teamId}/model-auth/check)
 	CheckTeamModelGateway(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// ListTeamRepos List connected git repositories for a team space
+	// (GET /api/v1/teams/{teamId}/repos)
+	ListTeamRepos(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// ConnectTeamRepo Connect an existing GitHub/GitLab repository or Forgejo repository
+	// (POST /api/v1/teams/{teamId}/repos)
+	ConnectTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// SyncTeamRepo Incrementally sync issues and PR events using the repository cursor bookmark
+	// (POST /api/v1/teams/{teamId}/repos/{repoId}/sync)
+	SyncTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, repoId openapi_types.UUID)
+	// ListTeamTasks List task cards for a team space
+	// (GET /api/v1/teams/{teamId}/tasks)
+	ListTeamTasks(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreateTeamTask Create a task card on the team board
+	// (POST /api/v1/teams/{teamId}/tasks)
+	CreateTeamTask(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// UpdateTeamTask Partially update a task card
+	// (PATCH /api/v1/teams/{teamId}/tasks/{taskId})
+	UpdateTeamTask(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, taskId openapi_types.UUID)
+	// LaunchTaskDesk Create or reuse a branch and launch a My Desk workspace for a task
+	// (POST /api/v1/teams/{teamId}/tasks/{taskId}/launch)
+	LaunchTaskDesk(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, taskId openapi_types.UUID)
+	// ListTeamWorkspaces List personal workspaces in a team space
+	// (GET /api/v1/teams/{teamId}/workspaces)
+	ListTeamWorkspaces(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreateWorkspace Create and launch a My Desk workspace
+	// (POST /api/v1/teams/{teamId}/workspaces)
+	CreateWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// HeartbeatWorkspace Record activity heartbeat to defer idle sleep
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/heartbeat)
+	HeartbeatWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID)
+	// UpdateWorkspaceLimits Update workspace CPU, memory, and idle-sleep limits
+	// (PATCH /api/v1/teams/{teamId}/workspaces/{workspaceId}/limits)
+	UpdateWorkspaceLimits(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID)
+	// SleepWorkspace Put a running workspace to sleep (0 MB memory)
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/sleep)
+	SleepWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID)
+	// StartWorkspace Start or wake a personal workspace
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/start)
+	StartWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID)
+	// StopWorkspace Stop a personal workspace
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/stop)
+	StopWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1072,6 +1444,442 @@ func (siw *ServerInterfaceWrapper) CheckTeamModelGateway(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// ListTeamRepos operation middleware
+func (siw *ServerInterfaceWrapper) ListTeamRepos(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTeamRepos(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectTeamRepo operation middleware
+func (siw *ServerInterfaceWrapper) ConnectTeamRepo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectTeamRepo(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncTeamRepo operation middleware
+func (siw *ServerInterfaceWrapper) SyncTeamRepo(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "repoId" -------------
+	var repoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repoId", r.PathValue("repoId"), &repoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "repoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncTeamRepo(w, r, teamId, repoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTeamTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListTeamTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTeamTasks(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTeamTask operation middleware
+func (siw *ServerInterfaceWrapper) CreateTeamTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTeamTask(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTeamTask operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTeamTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTeamTask(w, r, teamId, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LaunchTaskDesk operation middleware
+func (siw *ServerInterfaceWrapper) LaunchTaskDesk(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LaunchTaskDesk(w, r, teamId, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTeamWorkspaces operation middleware
+func (siw *ServerInterfaceWrapper) ListTeamWorkspaces(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTeamWorkspaces(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkspace(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HeartbeatWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) HeartbeatWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", r.PathValue("workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HeartbeatWorkspace(w, r, teamId, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWorkspaceLimits operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWorkspaceLimits(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", r.PathValue("workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWorkspaceLimits(w, r, teamId, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SleepWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) SleepWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", r.PathValue("workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SleepWorkspace(w, r, teamId, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) StartWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", r.PathValue("workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartWorkspace(w, r, teamId, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) StopWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", r.PathValue("workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopWorkspace(w, r, teamId, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1211,6 +2019,20 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/model-auth", wrapper.GetTeamModelAuth)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/model-auth", wrapper.UpdateTeamModelAuth)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/model-auth/check", wrapper.CheckTeamModelGateway)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/repos", wrapper.ListTeamRepos)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/repos", wrapper.ConnectTeamRepo)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/repos/{repoId}/sync", wrapper.SyncTeamRepo)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/tasks", wrapper.ListTeamTasks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/tasks", wrapper.CreateTeamTask)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/tasks/{taskId}", wrapper.UpdateTeamTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/tasks/{taskId}/launch", wrapper.LaunchTaskDesk)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces", wrapper.ListTeamWorkspaces)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces", wrapper.CreateWorkspace)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/start", wrapper.StartWorkspace)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/sleep", wrapper.SleepWorkspace)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/stop", wrapper.StopWorkspace)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/limits", wrapper.UpdateWorkspaceLimits)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/heartbeat", wrapper.HeartbeatWorkspace)
 
 	return m
 }
@@ -2374,6 +3196,1168 @@ func (response CheckTeamModelGateway503JSONResponse) VisitCheckTeamModelGatewayR
 	return err
 }
 
+type ListTeamReposRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListTeamReposResponseObject interface {
+	VisitListTeamReposResponse(w http.ResponseWriter) error
+}
+
+type ListTeamRepos200JSONResponse GitRepositoryListResponse
+
+func (response ListTeamRepos200JSONResponse) VisitListTeamReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamRepos401JSONResponse Error
+
+func (response ListTeamRepos401JSONResponse) VisitListTeamReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamRepos403JSONResponse Error
+
+func (response ListTeamRepos403JSONResponse) VisitListTeamReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamRepos503JSONResponse Error
+
+func (response ListTeamRepos503JSONResponse) VisitListTeamReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectTeamRepoRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *ConnectTeamRepoJSONRequestBody
+}
+
+type ConnectTeamRepoResponseObject interface {
+	VisitConnectTeamRepoResponse(w http.ResponseWriter) error
+}
+
+type ConnectTeamRepo201JSONResponse GitRepository
+
+func (response ConnectTeamRepo201JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectTeamRepo400JSONResponse Error
+
+func (response ConnectTeamRepo400JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectTeamRepo401JSONResponse Error
+
+func (response ConnectTeamRepo401JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectTeamRepo403JSONResponse Error
+
+func (response ConnectTeamRepo403JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectTeamRepo409JSONResponse Error
+
+func (response ConnectTeamRepo409JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectTeamRepo503JSONResponse Error
+
+func (response ConnectTeamRepo503JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTeamRepoRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	RepoId openapi_types.UUID `json:"repoId"`
+}
+
+type SyncTeamRepoResponseObject interface {
+	VisitSyncTeamRepoResponse(w http.ResponseWriter) error
+}
+
+type SyncTeamRepo200JSONResponse SyncGitRepoResponse
+
+func (response SyncTeamRepo200JSONResponse) VisitSyncTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTeamRepo401JSONResponse Error
+
+func (response SyncTeamRepo401JSONResponse) VisitSyncTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTeamRepo403JSONResponse Error
+
+func (response SyncTeamRepo403JSONResponse) VisitSyncTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTeamRepo404JSONResponse Error
+
+func (response SyncTeamRepo404JSONResponse) VisitSyncTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTeamRepo503JSONResponse Error
+
+func (response SyncTeamRepo503JSONResponse) VisitSyncTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamTasksRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListTeamTasksResponseObject interface {
+	VisitListTeamTasksResponse(w http.ResponseWriter) error
+}
+
+type ListTeamTasks200JSONResponse TaskCardListResponse
+
+func (response ListTeamTasks200JSONResponse) VisitListTeamTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamTasks401JSONResponse Error
+
+func (response ListTeamTasks401JSONResponse) VisitListTeamTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamTasks403JSONResponse Error
+
+func (response ListTeamTasks403JSONResponse) VisitListTeamTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamTasks503JSONResponse Error
+
+func (response ListTeamTasks503JSONResponse) VisitListTeamTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamTaskRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateTeamTaskJSONRequestBody
+}
+
+type CreateTeamTaskResponseObject interface {
+	VisitCreateTeamTaskResponse(w http.ResponseWriter) error
+}
+
+type CreateTeamTask201JSONResponse TaskCard
+
+func (response CreateTeamTask201JSONResponse) VisitCreateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamTask400JSONResponse Error
+
+func (response CreateTeamTask400JSONResponse) VisitCreateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamTask401JSONResponse Error
+
+func (response CreateTeamTask401JSONResponse) VisitCreateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamTask403JSONResponse Error
+
+func (response CreateTeamTask403JSONResponse) VisitCreateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamTask503JSONResponse Error
+
+func (response CreateTeamTask503JSONResponse) VisitCreateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamTaskRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	TaskId openapi_types.UUID `json:"taskId"`
+	Body   *UpdateTeamTaskJSONRequestBody
+}
+
+type UpdateTeamTaskResponseObject interface {
+	VisitUpdateTeamTaskResponse(w http.ResponseWriter) error
+}
+
+type UpdateTeamTask200JSONResponse TaskCard
+
+func (response UpdateTeamTask200JSONResponse) VisitUpdateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamTask400JSONResponse Error
+
+func (response UpdateTeamTask400JSONResponse) VisitUpdateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamTask401JSONResponse Error
+
+func (response UpdateTeamTask401JSONResponse) VisitUpdateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamTask403JSONResponse Error
+
+func (response UpdateTeamTask403JSONResponse) VisitUpdateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamTask404JSONResponse Error
+
+func (response UpdateTeamTask404JSONResponse) VisitUpdateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamTask503JSONResponse Error
+
+func (response UpdateTeamTask503JSONResponse) VisitUpdateTeamTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDeskRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	TaskId openapi_types.UUID `json:"taskId"`
+	Body   *LaunchTaskDeskJSONRequestBody
+}
+
+type LaunchTaskDeskResponseObject interface {
+	VisitLaunchTaskDeskResponse(w http.ResponseWriter) error
+}
+
+type LaunchTaskDesk200JSONResponse LaunchTaskDeskResponse
+
+func (response LaunchTaskDesk200JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDesk400JSONResponse Error
+
+func (response LaunchTaskDesk400JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDesk401JSONResponse Error
+
+func (response LaunchTaskDesk401JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDesk403JSONResponse Error
+
+func (response LaunchTaskDesk403JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDesk404JSONResponse Error
+
+func (response LaunchTaskDesk404JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDesk409JSONResponse Error
+
+func (response LaunchTaskDesk409JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LaunchTaskDesk503JSONResponse Error
+
+func (response LaunchTaskDesk503JSONResponse) VisitLaunchTaskDeskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamWorkspacesRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListTeamWorkspacesResponseObject interface {
+	VisitListTeamWorkspacesResponse(w http.ResponseWriter) error
+}
+
+type ListTeamWorkspaces200JSONResponse PersonalWorkspaceListResponse
+
+func (response ListTeamWorkspaces200JSONResponse) VisitListTeamWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamWorkspaces401JSONResponse Error
+
+func (response ListTeamWorkspaces401JSONResponse) VisitListTeamWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamWorkspaces403JSONResponse Error
+
+func (response ListTeamWorkspaces403JSONResponse) VisitListTeamWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamWorkspaces503JSONResponse Error
+
+func (response ListTeamWorkspaces503JSONResponse) VisitListTeamWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateWorkspaceJSONRequestBody
+}
+
+type CreateWorkspaceResponseObject interface {
+	VisitCreateWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkspace201JSONResponse WorkspaceActionResponse
+
+func (response CreateWorkspace201JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace400JSONResponse Error
+
+func (response CreateWorkspace400JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace401JSONResponse Error
+
+func (response CreateWorkspace401JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace403JSONResponse Error
+
+func (response CreateWorkspace403JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace409JSONResponse Error
+
+func (response CreateWorkspace409JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace503JSONResponse Error
+
+func (response CreateWorkspace503JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HeartbeatWorkspaceRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+}
+
+type HeartbeatWorkspaceResponseObject interface {
+	VisitHeartbeatWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type HeartbeatWorkspace200JSONResponse PersonalWorkspace
+
+func (response HeartbeatWorkspace200JSONResponse) VisitHeartbeatWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HeartbeatWorkspace401JSONResponse Error
+
+func (response HeartbeatWorkspace401JSONResponse) VisitHeartbeatWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HeartbeatWorkspace403JSONResponse Error
+
+func (response HeartbeatWorkspace403JSONResponse) VisitHeartbeatWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HeartbeatWorkspace404JSONResponse Error
+
+func (response HeartbeatWorkspace404JSONResponse) VisitHeartbeatWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HeartbeatWorkspace503JSONResponse Error
+
+func (response HeartbeatWorkspace503JSONResponse) VisitHeartbeatWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkspaceLimitsRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+	Body        *UpdateWorkspaceLimitsJSONRequestBody
+}
+
+type UpdateWorkspaceLimitsResponseObject interface {
+	VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error
+}
+
+type UpdateWorkspaceLimits200JSONResponse PersonalWorkspace
+
+func (response UpdateWorkspaceLimits200JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkspaceLimits400JSONResponse Error
+
+func (response UpdateWorkspaceLimits400JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkspaceLimits401JSONResponse Error
+
+func (response UpdateWorkspaceLimits401JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkspaceLimits403JSONResponse Error
+
+func (response UpdateWorkspaceLimits403JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkspaceLimits404JSONResponse Error
+
+func (response UpdateWorkspaceLimits404JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkspaceLimits503JSONResponse Error
+
+func (response UpdateWorkspaceLimits503JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SleepWorkspaceRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+}
+
+type SleepWorkspaceResponseObject interface {
+	VisitSleepWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type SleepWorkspace200JSONResponse WorkspaceActionResponse
+
+func (response SleepWorkspace200JSONResponse) VisitSleepWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SleepWorkspace401JSONResponse Error
+
+func (response SleepWorkspace401JSONResponse) VisitSleepWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SleepWorkspace403JSONResponse Error
+
+func (response SleepWorkspace403JSONResponse) VisitSleepWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SleepWorkspace404JSONResponse Error
+
+func (response SleepWorkspace404JSONResponse) VisitSleepWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SleepWorkspace503JSONResponse Error
+
+func (response SleepWorkspace503JSONResponse) VisitSleepWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartWorkspaceRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+}
+
+type StartWorkspaceResponseObject interface {
+	VisitStartWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type StartWorkspace200JSONResponse WorkspaceActionResponse
+
+func (response StartWorkspace200JSONResponse) VisitStartWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartWorkspace401JSONResponse Error
+
+func (response StartWorkspace401JSONResponse) VisitStartWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartWorkspace403JSONResponse Error
+
+func (response StartWorkspace403JSONResponse) VisitStartWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartWorkspace404JSONResponse Error
+
+func (response StartWorkspace404JSONResponse) VisitStartWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartWorkspace409JSONResponse Error
+
+func (response StartWorkspace409JSONResponse) VisitStartWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartWorkspace503JSONResponse Error
+
+func (response StartWorkspace503JSONResponse) VisitStartWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWorkspaceRequestObject struct {
+	TeamId      openapi_types.UUID `json:"teamId"`
+	WorkspaceId openapi_types.UUID `json:"workspaceId"`
+}
+
+type StopWorkspaceResponseObject interface {
+	VisitStopWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type StopWorkspace200JSONResponse WorkspaceActionResponse
+
+func (response StopWorkspace200JSONResponse) VisitStopWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWorkspace401JSONResponse Error
+
+func (response StopWorkspace401JSONResponse) VisitStopWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWorkspace403JSONResponse Error
+
+func (response StopWorkspace403JSONResponse) VisitStopWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWorkspace404JSONResponse Error
+
+func (response StopWorkspace404JSONResponse) VisitStopWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopWorkspace503JSONResponse Error
+
+func (response StopWorkspace503JSONResponse) VisitStopWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAuthConfig Get platform registration and bootstrap configuration
@@ -2433,6 +4417,48 @@ type StrictServerInterface interface {
 	// CheckTeamModelGateway Probe configured LiteLLM gateway health
 	// (POST /api/v1/teams/{teamId}/model-auth/check)
 	CheckTeamModelGateway(ctx context.Context, request CheckTeamModelGatewayRequestObject) (CheckTeamModelGatewayResponseObject, error)
+	// ListTeamRepos List connected git repositories for a team space
+	// (GET /api/v1/teams/{teamId}/repos)
+	ListTeamRepos(ctx context.Context, request ListTeamReposRequestObject) (ListTeamReposResponseObject, error)
+	// ConnectTeamRepo Connect an existing GitHub/GitLab repository or Forgejo repository
+	// (POST /api/v1/teams/{teamId}/repos)
+	ConnectTeamRepo(ctx context.Context, request ConnectTeamRepoRequestObject) (ConnectTeamRepoResponseObject, error)
+	// SyncTeamRepo Incrementally sync issues and PR events using the repository cursor bookmark
+	// (POST /api/v1/teams/{teamId}/repos/{repoId}/sync)
+	SyncTeamRepo(ctx context.Context, request SyncTeamRepoRequestObject) (SyncTeamRepoResponseObject, error)
+	// ListTeamTasks List task cards for a team space
+	// (GET /api/v1/teams/{teamId}/tasks)
+	ListTeamTasks(ctx context.Context, request ListTeamTasksRequestObject) (ListTeamTasksResponseObject, error)
+	// CreateTeamTask Create a task card on the team board
+	// (POST /api/v1/teams/{teamId}/tasks)
+	CreateTeamTask(ctx context.Context, request CreateTeamTaskRequestObject) (CreateTeamTaskResponseObject, error)
+	// UpdateTeamTask Partially update a task card
+	// (PATCH /api/v1/teams/{teamId}/tasks/{taskId})
+	UpdateTeamTask(ctx context.Context, request UpdateTeamTaskRequestObject) (UpdateTeamTaskResponseObject, error)
+	// LaunchTaskDesk Create or reuse a branch and launch a My Desk workspace for a task
+	// (POST /api/v1/teams/{teamId}/tasks/{taskId}/launch)
+	LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskRequestObject) (LaunchTaskDeskResponseObject, error)
+	// ListTeamWorkspaces List personal workspaces in a team space
+	// (GET /api/v1/teams/{teamId}/workspaces)
+	ListTeamWorkspaces(ctx context.Context, request ListTeamWorkspacesRequestObject) (ListTeamWorkspacesResponseObject, error)
+	// CreateWorkspace Create and launch a My Desk workspace
+	// (POST /api/v1/teams/{teamId}/workspaces)
+	CreateWorkspace(ctx context.Context, request CreateWorkspaceRequestObject) (CreateWorkspaceResponseObject, error)
+	// HeartbeatWorkspace Record activity heartbeat to defer idle sleep
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/heartbeat)
+	HeartbeatWorkspace(ctx context.Context, request HeartbeatWorkspaceRequestObject) (HeartbeatWorkspaceResponseObject, error)
+	// UpdateWorkspaceLimits Update workspace CPU, memory, and idle-sleep limits
+	// (PATCH /api/v1/teams/{teamId}/workspaces/{workspaceId}/limits)
+	UpdateWorkspaceLimits(ctx context.Context, request UpdateWorkspaceLimitsRequestObject) (UpdateWorkspaceLimitsResponseObject, error)
+	// SleepWorkspace Put a running workspace to sleep (0 MB memory)
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/sleep)
+	SleepWorkspace(ctx context.Context, request SleepWorkspaceRequestObject) (SleepWorkspaceResponseObject, error)
+	// StartWorkspace Start or wake a personal workspace
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/start)
+	StartWorkspace(ctx context.Context, request StartWorkspaceRequestObject) (StartWorkspaceResponseObject, error)
+	// StopWorkspace Stop a personal workspace
+	// (POST /api/v1/teams/{teamId}/workspaces/{workspaceId}/stop)
+	StopWorkspace(ctx context.Context, request StopWorkspaceRequestObject) (StopWorkspaceResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2995,6 +5021,423 @@ func (sh *strictHandler) CheckTeamModelGateway(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CheckTeamModelGatewayResponseObject); ok {
 		if err := validResponse.VisitCheckTeamModelGatewayResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTeamRepos operation middleware
+func (sh *strictHandler) ListTeamRepos(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListTeamReposRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTeamRepos(ctx, request.(ListTeamReposRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTeamRepos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTeamReposResponseObject); ok {
+		if err := validResponse.VisitListTeamReposResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectTeamRepo operation middleware
+func (sh *strictHandler) ConnectTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ConnectTeamRepoRequestObject
+
+	request.TeamId = teamId
+
+	var body ConnectTeamRepoJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConnectTeamRepo(ctx, request.(ConnectTeamRepoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectTeamRepo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectTeamRepoResponseObject); ok {
+		if err := validResponse.VisitConnectTeamRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncTeamRepo operation middleware
+func (sh *strictHandler) SyncTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, repoId openapi_types.UUID) {
+	var request SyncTeamRepoRequestObject
+
+	request.TeamId = teamId
+	request.RepoId = repoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SyncTeamRepo(ctx, request.(SyncTeamRepoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncTeamRepo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncTeamRepoResponseObject); ok {
+		if err := validResponse.VisitSyncTeamRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTeamTasks operation middleware
+func (sh *strictHandler) ListTeamTasks(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListTeamTasksRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTeamTasks(ctx, request.(ListTeamTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTeamTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTeamTasksResponseObject); ok {
+		if err := validResponse.VisitListTeamTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTeamTask operation middleware
+func (sh *strictHandler) CreateTeamTask(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateTeamTaskRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateTeamTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateTeamTask(ctx, request.(CreateTeamTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTeamTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTeamTaskResponseObject); ok {
+		if err := validResponse.VisitCreateTeamTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTeamTask operation middleware
+func (sh *strictHandler) UpdateTeamTask(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, taskId openapi_types.UUID) {
+	var request UpdateTeamTaskRequestObject
+
+	request.TeamId = teamId
+	request.TaskId = taskId
+
+	var body UpdateTeamTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateTeamTask(ctx, request.(UpdateTeamTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTeamTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTeamTaskResponseObject); ok {
+		if err := validResponse.VisitUpdateTeamTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LaunchTaskDesk operation middleware
+func (sh *strictHandler) LaunchTaskDesk(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, taskId openapi_types.UUID) {
+	var request LaunchTaskDeskRequestObject
+
+	request.TeamId = teamId
+	request.TaskId = taskId
+
+	var body LaunchTaskDeskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.LaunchTaskDesk(ctx, request.(LaunchTaskDeskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LaunchTaskDesk")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LaunchTaskDeskResponseObject); ok {
+		if err := validResponse.VisitLaunchTaskDeskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTeamWorkspaces operation middleware
+func (sh *strictHandler) ListTeamWorkspaces(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListTeamWorkspacesRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTeamWorkspaces(ctx, request.(ListTeamWorkspacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTeamWorkspaces")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTeamWorkspacesResponseObject); ok {
+		if err := validResponse.VisitListTeamWorkspacesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkspace operation middleware
+func (sh *strictHandler) CreateWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateWorkspaceRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateWorkspaceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkspace(ctx, request.(CreateWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkspaceResponseObject); ok {
+		if err := validResponse.VisitCreateWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HeartbeatWorkspace operation middleware
+func (sh *strictHandler) HeartbeatWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID) {
+	var request HeartbeatWorkspaceRequestObject
+
+	request.TeamId = teamId
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HeartbeatWorkspace(ctx, request.(HeartbeatWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HeartbeatWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HeartbeatWorkspaceResponseObject); ok {
+		if err := validResponse.VisitHeartbeatWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateWorkspaceLimits operation middleware
+func (sh *strictHandler) UpdateWorkspaceLimits(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID) {
+	var request UpdateWorkspaceLimitsRequestObject
+
+	request.TeamId = teamId
+	request.WorkspaceId = workspaceId
+
+	var body UpdateWorkspaceLimitsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateWorkspaceLimits(ctx, request.(UpdateWorkspaceLimitsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateWorkspaceLimits")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateWorkspaceLimitsResponseObject); ok {
+		if err := validResponse.VisitUpdateWorkspaceLimitsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SleepWorkspace operation middleware
+func (sh *strictHandler) SleepWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID) {
+	var request SleepWorkspaceRequestObject
+
+	request.TeamId = teamId
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SleepWorkspace(ctx, request.(SleepWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SleepWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SleepWorkspaceResponseObject); ok {
+		if err := validResponse.VisitSleepWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartWorkspace operation middleware
+func (sh *strictHandler) StartWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID) {
+	var request StartWorkspaceRequestObject
+
+	request.TeamId = teamId
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartWorkspace(ctx, request.(StartWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartWorkspaceResponseObject); ok {
+		if err := validResponse.VisitStartWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopWorkspace operation middleware
+func (sh *strictHandler) StopWorkspace(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, workspaceId openapi_types.UUID) {
+	var request StopWorkspaceRequestObject
+
+	request.TeamId = teamId
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopWorkspace(ctx, request.(StopWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopWorkspaceResponseObject); ok {
+		if err := validResponse.VisitStopWorkspaceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

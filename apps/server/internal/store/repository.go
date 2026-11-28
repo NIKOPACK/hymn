@@ -116,7 +116,193 @@ type UpdateTeamModelAuthParams struct {
 	MonthlyBudgetCents int32
 }
 
-// Repository defines transactional persistence operations for Hymn Slice 1.
+// GitRepoRecord represents a connected team git repository and its sync bookmark.
+type GitRepoRecord struct {
+	ID                    string
+	TeamID                string
+	Provider              string
+	Name                  string
+	RemoteURL             string
+	Owner                 string
+	RepoName              string
+	DefaultBranch         string
+	EncryptedAccessToken  string
+	LastSyncedEventCursor string
+	LastCommitSHA         string
+	LastSyncedAt          *time.Time
+	CreatedAt             time.Time
+}
+
+// CreateRepoParams captures inputs for connecting a git repository to a team.
+type CreateRepoParams struct {
+	TeamID               string
+	Provider             string
+	Name                 string
+	RemoteURL            string
+	Owner                string
+	RepoName             string
+	DefaultBranch        string
+	EncryptedAccessToken string
+}
+
+// SyncEventInput represents a single external issue or PR event during incremental sync.
+type SyncEventInput struct {
+	ExternalEventID string
+	EventType       string
+	ExternalIssueID string
+	Title           string
+	Description     string
+	Kind            string
+	Status          string
+	PRURL           string
+	PRStatus        string
+	CursorValue     string
+	CommitSHA       string
+}
+
+// ApplyRepoSyncParams captures inputs for transactionally applying git sync events and advancing bookmarks.
+type ApplyRepoSyncParams struct {
+	TeamID       string
+	RepoID       string
+	MemberID     string
+	NewCursor    string
+	NewCommitSHA string
+	Events       []SyncEventInput
+}
+
+// ApplyRepoSyncResult summarizes the persisted repository bookmark and sync counts.
+type ApplyRepoSyncResult struct {
+	Repo          GitRepoRecord
+	EventsApplied int32
+	TasksUpserted int32
+}
+
+// TaskCardRecord represents a minimal team task card.
+type TaskCardRecord struct {
+	ID                  string
+	TeamID              string
+	RepoID              string
+	SeqNumber           int32
+	ExternalIssueID     string
+	Title               string
+	Description         string
+	Kind                string
+	Status              string
+	Priority            string
+	AssigneeMemberID    string
+	AssigneeDisplayName string
+	BranchName          string
+	PRURL               string
+	PRStatus            string
+	WorkspaceID         string
+	CreatedByMemberID   string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// CreateTaskParams captures inputs for creating a team task card.
+type CreateTaskParams struct {
+	TeamID            string
+	RepoID            string
+	ExternalIssueID   string
+	Title             string
+	Description       string
+	Kind              string
+	Status            string
+	Priority          string
+	AssigneeMemberID  string
+	BranchName        string
+	CreatedByMemberID string
+}
+
+// UpdateTaskParams captures fields for updating a task card.
+type UpdateTaskParams struct {
+	TeamID           string
+	TaskID           string
+	Title            string
+	Description      string
+	Kind             string
+	Status           string
+	Priority         string
+	AssigneeMemberID string
+	BranchName       string
+	PRURL            string
+	PRStatus         string
+}
+
+// LinkTaskBranchWorkspaceParams captures inputs for binding a branch and workspace to a task.
+type LinkTaskBranchWorkspaceParams struct {
+	TeamID      string
+	TaskID      string
+	BranchName  string
+	WorkspaceID string
+	Status      string
+}
+
+// WorkspaceRecord represents a personal Coder/T3 Code developer workspace.
+type WorkspaceRecord struct {
+	ID                         string
+	TeamID                     string
+	MemberID                   string
+	RepoID                     string
+	Name                       string
+	BranchName                 string
+	Status                     string
+	HarnessType                string
+	HarnessURL                 string
+	ExternalWorkspaceID        string
+	CredentialMountPolicy      string
+	DirectLoginAllowed         bool
+	UpstreamSecretsInWorkspace bool
+	CPUMillicores              int32
+	MemoryMB                   int32
+	IdleTimeoutMinutes         int32
+	LastActiveAt               *time.Time
+	LastSleptAt                *time.Time
+	CreatedAt                  time.Time
+	UpdatedAt                  time.Time
+}
+
+// CreateWorkspaceParams captures inputs for creating a personal workspace.
+type CreateWorkspaceParams struct {
+	TeamID                     string
+	MemberID                   string
+	RepoID                     string
+	Name                       string
+	BranchName                 string
+	Status                     string
+	HarnessType                string
+	HarnessURL                 string
+	ExternalWorkspaceID        string
+	CredentialMountPolicy      string
+	DirectLoginAllowed         bool
+	UpstreamSecretsInWorkspace bool
+	CPUMillicores              int32
+	MemoryMB                   int32
+	IdleTimeoutMinutes         int32
+}
+
+// UpdateWorkspaceStateParams captures runtime state updates after Coder/T3 transitions.
+type UpdateWorkspaceStateParams struct {
+	TeamID                string
+	WorkspaceID           string
+	Status                string
+	HarnessURL            string
+	ExternalWorkspaceID   string
+	CredentialMountPolicy string
+	DirectLoginAllowed    bool
+}
+
+// UpdateWorkspaceLimitsParams captures CPU/RAM/idle sleep quota updates.
+type UpdateWorkspaceLimitsParams struct {
+	TeamID             string
+	WorkspaceID        string
+	CPUMillicores      int32
+	MemoryMB           int32
+	IdleTimeoutMinutes int32
+}
+
+// Repository defines transactional persistence operations for Hymn control plane.
 type Repository interface {
 	Ping(ctx context.Context) error
 	CountUsers(ctx context.Context) (int64, error)
@@ -141,4 +327,26 @@ type Repository interface {
 	IsCapabilityEnabled(ctx context.Context, teamID, capabilityKey string) (bool, error)
 	GetTeamModelAuth(ctx context.Context, teamID string) (TeamModelAuthRecord, error)
 	UpdateTeamModelAuth(ctx context.Context, params UpdateTeamModelAuthParams) (TeamModelAuthRecord, error)
+
+	ListTeamRepos(ctx context.Context, teamID string) ([]GitRepoRecord, error)
+	CreateGitRepository(ctx context.Context, params CreateRepoParams) (GitRepoRecord, error)
+	GetGitRepository(ctx context.Context, teamID, repoID string) (GitRepoRecord, error)
+	ApplyRepoSync(ctx context.Context, params ApplyRepoSyncParams) (ApplyRepoSyncResult, error)
+
+	ListTeamTasks(ctx context.Context, teamID string) ([]TaskCardRecord, error)
+	CreateTaskCard(ctx context.Context, params CreateTaskParams) (TaskCardRecord, error)
+	GetTaskCard(ctx context.Context, teamID, taskID string) (TaskCardRecord, error)
+	UpdateTaskCard(ctx context.Context, params UpdateTaskParams) (TaskCardRecord, error)
+	LinkTaskBranchAndWorkspace(ctx context.Context, params LinkTaskBranchWorkspaceParams) (TaskCardRecord, error)
+
+	ListTeamWorkspaces(ctx context.Context, teamID string) ([]WorkspaceRecord, error)
+	CreatePersonalWorkspace(ctx context.Context, params CreateWorkspaceParams) (WorkspaceRecord, error)
+	GetPersonalWorkspace(ctx context.Context, teamID, workspaceID string) (WorkspaceRecord, error)
+	FindMemberWorkspaceByBranch(ctx context.Context, teamID, memberID, branchName string) (WorkspaceRecord, error)
+	UpdateWorkspaceState(ctx context.Context, params UpdateWorkspaceStateParams) (WorkspaceRecord, error)
+	UpdateWorkspaceLimits(ctx context.Context, params UpdateWorkspaceLimitsParams) (WorkspaceRecord, error)
+	TouchWorkspaceHeartbeat(ctx context.Context, teamID, workspaceID string) (WorkspaceRecord, error)
+	SumRunningWorkspaceMemoryMB(ctx context.Context) (int64, error)
+	ListRunningWorkspacesLRU(ctx context.Context) ([]WorkspaceRecord, error)
+	ListIdleRunningWorkspaces(ctx context.Context, cutoff time.Time) ([]WorkspaceRecord, error)
 }

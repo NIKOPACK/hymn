@@ -104,6 +104,13 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
             }),
           );
         }
+        if (
+          url.endsWith("/repos") ||
+          url.endsWith("/tasks") ||
+          url.endsWith("/workspaces")
+        ) {
+          return Promise.resolve(jsonResponse({ items: [] }));
+        }
         return Promise.resolve(jsonResponse({}));
       }),
     );
@@ -135,6 +142,13 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
               teams: [],
             }),
           );
+        }
+        if (
+          url.endsWith("/repos") ||
+          url.endsWith("/tasks") ||
+          url.endsWith("/workspaces")
+        ) {
+          return Promise.resolve(jsonResponse({ items: [] }));
         }
         return Promise.resolve(jsonResponse({}));
       }),
@@ -285,6 +299,13 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
             }),
           );
         }
+        if (
+          url.endsWith("/repos") ||
+          url.endsWith("/tasks") ||
+          url.endsWith("/workspaces")
+        ) {
+          return Promise.resolve(jsonResponse({ items: [] }));
+        }
         return Promise.resolve(jsonResponse({}));
       }),
     );
@@ -408,5 +429,218 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
     await screen.findByText("db: disabled · degraded");
     expect(res2.container.querySelector(".bg-emerald-400")).toBeNull();
     expect(res2.container.querySelector(".bg-amber-400")).toBeTruthy();
+  });
+
+  it("supports Slice 2 C-shortcut task creation, optimistic move, Launch Desk, and sleep/limits", async () => {
+    const teamId = sampleTeams[0]?.id ?? "";
+    const memberId = sampleTeams[0]?.currentMemberId ?? "";
+    const reposState = [
+      {
+        id: "repo-1",
+        teamId,
+        provider: "github",
+        name: "acme/web",
+        remoteUrl: "https://github.com/acme/web",
+        owner: "acme",
+        repoName: "web",
+        defaultBranch: "main",
+        hasAccessToken: true,
+        lastSyncedEventCursor: "",
+        lastCommitSha: "abc1234",
+        createdAt: "2026-11-28T00:00:00Z",
+      },
+    ];
+    let tasksState = [
+      {
+        id: "task-1",
+        teamId,
+        repoId: "repo-1",
+        seqNumber: 1,
+        externalIssueId: "",
+        title: "Existing task",
+        description: "",
+        kind: "task",
+        status: "todo",
+        priority: "high",
+        assigneeDisplayName: "Alice",
+        branchName: "",
+        prUrl: "",
+        prStatus: "none",
+        createdAt: "2026-11-28T00:00:00Z",
+        updatedAt: "2026-11-28T00:00:00Z",
+      },
+    ];
+    let workspacesState: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method =
+          init?.method ??
+          (typeof input !== "string" && !(input instanceof URL)
+            ? input.method
+            : "GET");
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              user: {
+                id: "99999999-9999-9999-9999-999999999999",
+                email: "alice@hymn.dev",
+                displayName: "Alice",
+                createdAt: "2026-11-28T00:00:00Z",
+              },
+              teams: [sampleTeams[0]],
+            }),
+          );
+        }
+        if (url.endsWith("/repos") && method === "GET") {
+          return Promise.resolve(jsonResponse({ items: reposState }));
+        }
+        if (url.endsWith("/tasks") && method === "GET") {
+          return Promise.resolve(jsonResponse({ items: tasksState }));
+        }
+        if (url.endsWith("/tasks") && method === "POST") {
+          const created = {
+            id: "task-2",
+            teamId,
+            repoId: "repo-1",
+            seqNumber: 2,
+            externalIssueId: "",
+            title: "Ship OAuth callback",
+            description: "",
+            kind: "task",
+            status: "todo",
+            priority: "medium",
+            assigneeDisplayName: "",
+            branchName: "",
+            prUrl: "",
+            prStatus: "none",
+            createdAt: "2026-11-28T00:05:00Z",
+            updatedAt: "2026-11-28T00:05:00Z",
+          };
+          tasksState = [created, ...tasksState];
+          return Promise.resolve(jsonResponse(created, 201));
+        }
+        if (url.endsWith("/tasks/task-1") && method === "PATCH") {
+          tasksState = tasksState.map((t) =>
+            t.id === "task-1" ? { ...t, status: "in_review" } : t,
+          );
+          return Promise.resolve(jsonResponse(tasksState.find((t) => t.id === "task-1")));
+        }
+        if (url.endsWith("/tasks/task-2/launch") && method === "POST") {
+          const ws = {
+            id: "ws-2",
+            teamId,
+            memberId,
+            repoId: "repo-1",
+            name: "feat/task-2-ship-oauth-callback",
+            branchName: "feat/task-2-ship-oauth-callback",
+            status: "running",
+            harnessType: "t3_code",
+            harnessUrl: "https://coder.local/ws-2",
+            credentialMountPolicy: "per_member_volume",
+            directLoginAllowed: true,
+            upstreamSecretsInWorkspace: false,
+            cpuMillicores: 2000,
+            memoryMb: 2048,
+            idleTimeoutMinutes: 30,
+            lastActiveAt: "2026-11-28T00:06:00Z",
+            createdAt: "2026-11-28T00:06:00Z",
+            updatedAt: "2026-11-28T00:06:00Z",
+          };
+          workspacesState = [ws];
+          tasksState = tasksState.map((t) =>
+            t.id === "task-2"
+              ? {
+                  ...t,
+                  status: "in_progress",
+                  branchName: "feat/task-2-ship-oauth-callback",
+                }
+              : t,
+          );
+          return Promise.resolve(
+            jsonResponse({
+              task: tasksState.find((t) => t.id === "task-2"),
+              workspace: ws,
+              sleptWorkspaceIds: [],
+            }),
+          );
+        }
+        if (url.endsWith("/workspaces") && method === "GET") {
+          return Promise.resolve(jsonResponse({ items: workspacesState }));
+        }
+        if (url.endsWith("/workspaces/ws-2/sleep") && method === "POST") {
+          return Promise.resolve(
+            jsonResponse(
+              { code: "SOURCE_UNAVAILABLE", message: "coder backend unavailable" },
+              503,
+            ),
+          );
+        }
+        if (url.endsWith("/workspaces/ws-2/limits") && method === "PATCH") {
+          workspacesState = workspacesState.map((w) => ({
+            ...w,
+            cpuMillicores: 4000,
+            memoryMb: 1024,
+            idleTimeoutMinutes: 15,
+          }));
+          return Promise.resolve(jsonResponse(workspacesState[0]));
+        }
+        return Promise.resolve(jsonResponse({ items: reposState }));
+      }),
+    );
+
+    const { container } = render(<App />);
+    const nav = await screen.findByRole("complementary", {
+      name: "Primary navigation",
+    });
+    expect(nav.querySelectorAll("button")).toHaveLength(3);
+
+    // Press C to open task creation modal and create task-2.
+    fireEvent.keyDown(window, { key: "c" });
+    const titleInput = await screen.findByLabelText("Title");
+    fireEvent.change(titleInput, { target: { value: "Ship OAuth callback" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
+
+    // Switch to View 2 (Task Board via G 2).
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "2" });
+    await screen.findByText("Ship OAuth callback");
+
+    // Optimistic status transition on task-1 moves card into In Review column.
+    const statusSelect = screen.getByLabelText("Status for Existing task");
+    fireEvent.change(statusSelect, { target: { value: "in_review" } });
+    await waitFor(() => {
+      const updatedSelect = screen.getByLabelText<HTMLSelectElement>(
+        "Status for Existing task",
+      );
+      expect(updatedSelect.value).toBe("in_review");
+    });
+
+    // Launch Desk on task-2 navigates directly to My Desk with dual-track policy badge.
+    const launchButtons = screen.getAllByRole("button", { name: "Launch Desk" });
+    const firstLaunch = launchButtons[0];
+    expect(firstLaunch).toBeTruthy();
+    if (firstLaunch !== undefined) {
+      fireEvent.click(firstLaunch);
+    }
+    await screen.findByText("BYOS personal volume");
+    expect(screen.getByText("T3 Code Session")).toBeTruthy();
+
+    // Update limits succeeds; backend 503 on Sleep surfaces honest error alert.
+    fireEvent.click(screen.getByRole("button", { name: "Limits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save limits" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Save limits" })).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sleep" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("SOURCE_UNAVAILABLE");
+
+    // Zero native emoji in production DOM.
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
   });
 });

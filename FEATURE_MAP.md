@@ -12,15 +12,22 @@
 - `F1.1 (team_space_core)`: Registration & login (`POST /api/v1/auth/register`, `/login`, `/logout`, `/me`, `/config`) gated by `HYMN_REGISTRATION_MODE` (`invite_only` with advisory-locked first-user bootstrap | `open`), PBKDF2-HMAC-SHA256 passwords, opaque HTTP-only cookie sessions with same-origin CSRF middleware (`HYMN_TRUSTED_ORIGINS`), 10-second team creation (`github|gitlab|forgejo` × `byos|litellm_gateway`), invite code join/revoke, top-bar multi-team isolation switcher, bottom-left capability blocks drawer, and PostgreSQL-backed `acl.Directory` (`store.NewACLDirectory`, verified against PostgreSQL 16).
 - `F2.5 Base (model_auth_core)`: Dual-track team model auth configuration (`GET/PATCH /api/v1/teams/{teamId}/model-auth`, `POST /api/v1/teams/{teamId}/model-auth/check`) gated by `requireTeamCapability("model_auth_core")`, supporting BYOS (`strict_personal` | `team_shared`) and LiteLLM Gateway (`gateway_virtual_key_only`) policies with fail-closed `SOURCE_UNAVAILABLE` health checks and zero upstream secret leakage.
 
+## Implemented Engineering Capabilities (Slice 2)
+
+- `F3.1 (simple_task_board)`: AES-256-GCM token sealer (`internal/crypto`), SSRF-safe Git provider adapter (`internal/gitadapter` for GitHub, GitLab, Forgejo) with persistent bookmark cursors (`last_synced_event_cursor`, `last_commit_sha`) & transactional sync event deduplication, race-safe sequential task cards (`GET/POST /tasks`, partial `PATCH /tasks/{taskId}`), and optimistic `<50 ms` React board + global `C` / `⌘K` creation.
+- `F3.2 (task_branch_launch)`: One-click `POST /api/v1/teams/{teamId}/tasks/{taskId}/launch` generating validated semantic branch names (`feat|fix|docs/task-<seq>-<slug>`), idempotently creating upstream branches, provisioning/resuming My Desk workspaces, linking branch + workspace, and advancing `todo -> in_progress`.
+- `F1.3 (my_desk_cli)`: Coder workspace orchestrator (`internal/workspace.CoderAdapter`) + `T3 Code` (`internal/harness.T3CodeAdapter`) mounting zero-secret BYOS volumes (`per_member_volume`, `team_shared_locked_volume`) or ephemeral LiteLLM virtual keys (`gateway_virtual_key_only`, `T3_ALLOW_DIRECT_LOGIN=false`), exposed in the minimalist 3-column `My Desk` UI.
+- `F1.5 (workspace_sleep_limit)`: Workspace Start/Wake, Sleep (0 MB RAM), Stop, activity heartbeat (`POST /workspaces/{workspaceId}/heartbeat`), per-workspace CPU/RAM/idle-timeout limits (`PATCH /workspaces/{workspaceId}/limits`), host-wide memory budget LRU eviction (`SleepManager.EnsureMemoryBudget`), and 60-second background idle-sleep sweeper.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | F1.1 | Team Space & Auth | `team_space_core` | v0.1 | on | shipped | Top-bar Team Switcher |
 | F1.2 | Workspace Blueprints | `workspace_blueprints` | v0.2 | off | planned | Settings -> Capability Blocks |
-| F1.3 | Personal Workspace (`My Desk`) | `my_desk_cli` | v0.1 | on | planned | L1 Nav: My Desk |
+| F1.3 | Personal Workspace (`My Desk`) | `my_desk_cli` | v0.1 | on | shipped | L1 Nav: My Desk |
 | F1.4 | Workspace Snapshot & Handoff | `workspace_snapshot_handoff` | v0.2 | off | planned | My Desk Top Bar |
-| F1.5 | Workspace Sleep & Limits | `workspace_sleep_limit` | v0.1 | on | planned | My Desk Top Bar |
+| F1.5 | Workspace Sleep & Limits | `workspace_sleep_limit` | v0.1 | on | shipped | My Desk Top Bar |
 | F1.6 | Skillshare Sync | `skillshare_sync` | v0.3 | off | planned | Settings -> Capability Blocks |
 | F1.8 | Local IDE Bridge | `local_ide_bridge` | v0.2 | off | planned | My Desk Top Bar |
 | F10.4 | Local LLM Routing | `local_llm` | v0.2 | off | planned | Settings -> Model Gateway |
@@ -32,8 +39,8 @@
 | F2.4 | Container Controlled Actions | `container_action_proxy` | v0.2 | off | planned | Access & Resource Map |
 | F2.5 | Dual-Track Model Auth & HTTP Proxy | `model_auth_core` | v0.1 | on | shipped | Settings -> Model Gateway |
 | F2.6 | High-Risk Approval & Audit | `high_risk_approval` | v0.3 | off | planned | Real-time Approval Overlay |
-| F3.1 | Simple Task Board & Git Adapter | `simple_task_board` | v0.1 | on | planned | L1 Nav: Branch Arena / Tasks |
-| F3.2 | Task-to-Branch & Desk Launch | `task_branch_launch` | v0.1 | on | planned | Task Card Action |
+| F3.1 | Simple Task Board & Git Adapter | `simple_task_board` | v0.1 | on | shipped | L1 Nav: Branch Arena / Tasks |
+| F3.2 | Task-to-Branch & Desk Launch | `task_branch_launch` | v0.1 | on | shipped | Task Card Action |
 | F3.6 | Live File-Lane Guardrails | `file_lane_guard` | v0.3 | off | planned | My Desk Collision Pill |
 | F4.1 | Multi-Branch Exploration | `branch_arena_core` | v0.1 | on | planned | L1 Nav: Branch Arena |
 | F4.2 | Hybrid Preview Artifacts | `preview_artifacts` | v0.1 | on | planned | L1 Nav: Branch Arena |

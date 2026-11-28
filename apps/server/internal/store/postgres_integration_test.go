@@ -37,7 +37,7 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	repo := store.NewPostgresRepository(pool)
 
 	if os.Getenv("HYMN_TEST_CLEAN_DB") == "1" {
-		if _, execErr := pool.Exec(ctx, "TRUNCATE TABLE hymn.team_model_configs, hymn.team_invites, hymn.team_capabilities, hymn.team_members, hymn.team_spaces, hymn.sessions, hymn.users CASCADE"); execErr != nil {
+		if _, execErr := pool.Exec(ctx, "TRUNCATE TABLE hymn.task_cards, hymn.personal_workspaces, hymn.git_sync_events, hymn.git_repositories, hymn.team_model_configs, hymn.team_invites, hymn.team_capabilities, hymn.team_members, hymn.team_spaces, hymn.sessions, hymn.users CASCADE"); execErr != nil {
 			t.Fatalf("truncate tables: %v", execErr)
 		}
 
@@ -224,5 +224,136 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	crossDecision, err := engine.Check(ctx, team.ID, otherTeam.CurrentMemberID, acl.Node{Path: "/team"}, acl.ActionView)
 	if err != nil || crossDecision.Allowed || crossDecision.Reason != acl.ReasonACLDenied {
 		t.Fatalf("cross-team check = %+v, err = %v", crossDecision, err)
+	}
+
+	// Slice 2: Git repo connect, transactional sync bookmark & deduplication, task sequence, workspace LRU & limits.
+	repoRec, err := repo.CreateGitRepository(ctx, store.CreateRepoParams{
+		TeamID:               team.ID,
+		Provider:             "github",
+		Name:                 "acme/web",
+		RemoteURL:            "https://github.com/acme/web",
+		Owner:                "acme",
+		RepoName:             "web",
+		DefaultBranch:        "main",
+		EncryptedAccessToken: "v1:sealed-token",
+	})
+	if err != nil {
+		t.Fatalf("CreateGitRepository() error = %v", err)
+	}
+	syncRes, err := repo.ApplyRepoSync(ctx, store.ApplyRepoSyncParams{
+		TeamID:       team.ID,
+		RepoID:       repoRec.ID,
+		MemberID:     team.CurrentMemberID,
+		NewCursor:    "2026-11-28T12:00:00Z",
+		NewCommitSHA: "abc1234",
+		Events: []store.SyncEventInput{
+			{
+				ExternalEventID: "github:gh-101:2026-11-28T12:00:00Z",
+				EventType:       "issue_sync",
+				ExternalIssueID: "gh-101",
+				Title:           "Sync issue 101",
+				Description:     "Synced body",
+				Kind:            "bug",
+				Status:          "todo",
+				PRStatus:        "none",
+				CursorValue:     "2026-11-28T12:00:00Z",
+				CommitSHA:       "abc1234",
+			},
+		},
+	})
+	if err != nil || syncRes.EventsApplied != 1 || syncRes.TasksUpserted != 1 {
+		t.Fatalf("ApplyRepoSync() = %+v, err = %v", syncRes, err)
+	}
+	// Idempotent re-sync of identical event ID does not duplicate event or task.
+	reSyncRes, err := repo.ApplyRepoSync(ctx, store.ApplyRepoSyncParams{
+		TeamID:       team.ID,
+		RepoID:       repoRec.ID,
+		MemberID:     team.CurrentMemberID,
+		NewCursor:    "2026-11-28T12:00:00Z",
+		NewCommitSHA: "abc1234",
+		Events: []store.SyncEventInput{
+			{
+				ExternalEventID: "github:gh-101:2026-11-28T12:00:00Z",
+				EventType:       "issue_sync",
+				ExternalIssueID: "gh-101",
+				Title:           "Sync issue 101",
+				Kind:            "bug",
+				Status:          "todo",
+				PRStatus:        "none",
+				CursorValue:     "2026-11-28T12:00:00Z",
+				CommitSHA:       "abc1234",
+			},
+		},
+	})
+	if err != nil || reSyncRes.EventsApplied != 0 || reSyncRes.TasksUpserted != 0 {
+		t.Fatalf("idempotent ApplyRepoSync() = %+v, err = %v", reSyncRes, err)
+	}
+
+	taskRec, err := repo.CreateTaskCard(ctx, store.CreateTaskParams{
+		TeamID:            team.ID,
+		RepoID:            repoRec.ID,
+		Title:             "Manual PG task",
+		Kind:              "task",
+		Status:            "todo",
+		Priority:          "high",
+		AssigneeMemberID:  memberRec.ID,
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || taskRec.SeqNumber != 2 || taskRec.AssigneeDisplayName == "" {
+		t.Fatalf("CreateTaskCard() = %+v, err = %v", taskRec, err)
+	}
+
+	wsRec, err := repo.CreatePersonalWorkspace(ctx, store.CreateWorkspaceParams{
+		TeamID:                team.ID,
+		MemberID:              team.CurrentMemberID,
+		RepoID:                repoRec.ID,
+		Name:                  "desk-1",
+		BranchName:            "feat/task-2-manual-pg-task",
+		Status:                "running",
+		HarnessType:           "t3_code",
+		HarnessURL:            "http://coder.local/ws-1",
+		ExternalWorkspaceID:   "coder-1",
+		CredentialMountPolicy: "gateway_virtual_key_only",
+		DirectLoginAllowed:    false,
+		CPUMillicores:         2000,
+		MemoryMB:              2048,
+		IdleTimeoutMinutes:    30,
+	})
+	if err != nil {
+		t.Fatalf("CreatePersonalWorkspace() error = %v", err)
+	}
+	if _, err := repo.LinkTaskBranchAndWorkspace(ctx, store.LinkTaskBranchWorkspaceParams{
+		TeamID:      team.ID,
+		TaskID:      taskRec.ID,
+		BranchName:  wsRec.BranchName,
+		WorkspaceID: wsRec.ID,
+		Status:      "in_progress",
+	}); err != nil {
+		t.Fatalf("LinkTaskBranchAndWorkspace() error = %v", err)
+	}
+	memUsed, err := repo.SumRunningWorkspaceMemoryMB(ctx)
+	if err != nil || memUsed < 2048 {
+		t.Fatalf("SumRunningWorkspaceMemoryMB() = %d, err = %v", memUsed, err)
+	}
+	updatedWS, err := repo.UpdateWorkspaceLimits(ctx, store.UpdateWorkspaceLimitsParams{
+		TeamID:             team.ID,
+		WorkspaceID:        wsRec.ID,
+		CPUMillicores:      4000,
+		MemoryMB:           3072,
+		IdleTimeoutMinutes: 15,
+	})
+	if err != nil || updatedWS.MemoryMB != 3072 {
+		t.Fatalf("UpdateWorkspaceLimits() = %+v, err = %v", updatedWS, err)
+	}
+	if _, err := repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
+		TeamID:                team.ID,
+		WorkspaceID:           wsRec.ID,
+		Status:                "sleeping",
+		HarnessURL:            updatedWS.HarnessURL,
+		ExternalWorkspaceID:   updatedWS.ExternalWorkspaceID,
+		CredentialMountPolicy: updatedWS.CredentialMountPolicy,
+		DirectLoginAllowed:    updatedWS.DirectLoginAllowed,
+	}); err != nil {
+		t.Fatalf("UpdateWorkspaceState(sleeping) error = %v", err)
 	}
 }

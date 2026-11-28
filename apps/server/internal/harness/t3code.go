@@ -1,0 +1,137 @@
+// Package harness builds zero-secret launch specifications for My Desk AI harnesses.
+package harness
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
+)
+
+// LaunchSpecRequest captures team model-auth and workspace inputs for T3 Code launch.
+type LaunchSpecRequest struct {
+	TeamID             string
+	MemberID           string
+	WorkspaceID        string
+	BranchName         string
+	ModelAuthMode      string
+	ByosAccountSharing string
+	GatewayBaseURL     string
+	DefaultModel       string
+	RPMLimit           int32
+	MonthlyBudgetCents int32
+}
+
+// LaunchEnvSpec describes volume mounts and environment variables injected into a workspace container.
+type LaunchEnvSpec struct {
+	HarnessType                string
+	CredentialMountPolicy      modelauth.CredentialMountPolicy
+	VolumeName                 string
+	LockFile                   string
+	DirectLoginAllowed         bool
+	StaticCredentialCopyForbid bool
+	UpstreamSecretsInWorkspace bool
+	Env                        map[string]string
+	SecretEnv                  map[string]string
+}
+
+// Adapter resolves workspace AI harness launch specifications.
+type Adapter interface {
+	BuildLaunchSpec(ctx context.Context, req LaunchSpecRequest) (LaunchEnvSpec, error)
+}
+
+// T3CodeAdapter implements Adapter for the built-in T3 Code harness (Claude Code + Codex).
+type T3CodeAdapter struct {
+	gateway         modelauth.GatewayAdapter
+	fallbackLiteLLM string
+}
+
+// NewT3CodeAdapter constructs a T3CodeAdapter using the provided LiteLLM gateway adapter.
+func NewT3CodeAdapter(gateway modelauth.GatewayAdapter, fallbackLiteLLMBaseURL string) *T3CodeAdapter {
+	return &T3CodeAdapter{
+		gateway:         gateway,
+		fallbackLiteLLM: strings.TrimSpace(fallbackLiteLLMBaseURL),
+	}
+}
+
+// BuildLaunchSpec builds a zero-secret T3 Code container specification matching the team's dual-track policy.
+func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecRequest) (LaunchEnvSpec, error) {
+	policy, err := modelauth.ResolveWorkspacePolicy(req.ModelAuthMode, req.ByosAccountSharing)
+	if err != nil {
+		return LaunchEnvSpec{}, err
+	}
+
+	env := map[string]string{
+		"HYMN_HARNESS":          "t3_code",
+		"HYMN_TEAM_ID":          req.TeamID,
+		"HYMN_MEMBER_ID":        req.MemberID,
+		"HYMN_WORKSPACE_ID":     req.WorkspaceID,
+		"HYMN_BRANCH":           req.BranchName,
+		"T3_CLAUDE_BIN":         "claude",
+		"T3_CODEX_BIN":          "codex",
+		"T3_DEVTOOLS_MCP":       "enabled",
+		"T3_ALLOW_DIRECT_LOGIN": "true",
+	}
+	secretEnv := map[string]string{}
+
+	spec := LaunchEnvSpec{
+		HarnessType:                "t3_code",
+		CredentialMountPolicy:      policy.CredentialMountPolicy,
+		DirectLoginAllowed:         policy.DirectLoginAllowed,
+		StaticCredentialCopyForbid: policy.StaticCredentialCopyForbid,
+		UpstreamSecretsInWorkspace: policy.UpstreamSecretsInWorkspace,
+		Env:                        env,
+		SecretEnv:                  secretEnv,
+	}
+
+	switch policy.CredentialMountPolicy {
+	case modelauth.PolicyPerMemberVolume:
+		spec.VolumeName = "hymn_byos_member_" + req.MemberID
+		env["HYMN_CREDENTIAL_VOLUME"] = spec.VolumeName
+		return spec, nil
+
+	case modelauth.PolicyTeamSharedLockedVol:
+		spec.VolumeName = "hymn_byos_team_" + req.TeamID
+		spec.LockFile = "/var/run/hymn/byos-oauth.lock"
+		env["HYMN_CREDENTIAL_VOLUME"] = spec.VolumeName
+		env["HYMN_CREDENTIAL_LOCK_FILE"] = spec.LockFile
+		return spec, nil
+
+	case modelauth.PolicyGatewayVirtualKeyOnly:
+		env["T3_ALLOW_DIRECT_LOGIN"] = "false"
+		gatewayURL := strings.TrimSpace(req.GatewayBaseURL)
+		if gatewayURL == "" {
+			gatewayURL = a.fallbackLiteLLM
+		}
+		if gatewayURL == "" {
+			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway URL not configured", modelauth.ErrGatewayUnavailable)
+		}
+		if a.gateway == nil {
+			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway adapter unavailable", modelauth.ErrGatewayUnavailable)
+		}
+		grant, grantErr := a.gateway.IssueVirtualKey(ctx, gatewayURL, modelauth.VirtualKeyRequest{
+			TeamID:             req.TeamID,
+			MemberID:           req.MemberID,
+			DefaultModel:       req.DefaultModel,
+			RPMLimit:           req.RPMLimit,
+			MonthlyBudgetCents: req.MonthlyBudgetCents,
+		})
+		if grantErr != nil {
+			return LaunchEnvSpec{}, grantErr
+		}
+
+		env["ANTHROPIC_BASE_URL"] = gatewayURL
+		env["OPENAI_BASE_URL"] = gatewayURL
+		if req.DefaultModel != "" {
+			env["HYMN_DEFAULT_MODEL"] = req.DefaultModel
+		}
+		secretEnv["ANTHROPIC_API_KEY"] = grant.VirtualKey
+		secretEnv["OPENAI_API_KEY"] = grant.VirtualKey
+		secretEnv["LITELLM_VIRTUAL_KEY"] = grant.VirtualKey
+		return spec, nil
+
+	default:
+		return LaunchEnvSpec{}, fmt.Errorf("unsupported credential mount policy %q", policy.CredentialMountPolicy)
+	}
+}

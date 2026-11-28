@@ -12,6 +12,7 @@ import {
   type Team,
 } from "../api/types.ts";
 import { AuthScreen } from "../features/auth/AuthScreen.tsx";
+import { MyDeskView } from "../features/desk/MyDeskView.tsx";
 import { HealthStatusCard } from "../features/health/HealthStatusCard.tsx";
 import {
   CreateTeamForm,
@@ -22,6 +23,10 @@ import {
   SettingsDrawer,
   type SettingsTab,
 } from "../features/settings/SettingsDrawer.tsx";
+import {
+  CreateTaskModal,
+  TaskBoardView,
+} from "../features/tasks/TaskBoardView.tsx";
 import { TeamSwitcher } from "../features/teams/TeamSwitcher.tsx";
 import { useKeyboardShortcuts } from "../shared/hooks/useKeyboardShortcuts.ts";
 import {
@@ -38,6 +43,7 @@ import {
 } from "../shared/ui/Icons.tsx";
 
 type ViewKey = "desk" | "arena";
+type ArenaSubView = "tasks" | "arena";
 type TeamModalMode = "create" | "join" | null;
 
 class UnauthenticatedError extends Error {
@@ -83,12 +89,17 @@ function AuthenticatedShell({
 }) {
   const queryClient = useQueryClient();
   const [activeView, setActiveView] = useState<ViewKey>("desk");
+  const [arenaSubView, setArenaSubView] = useState<ArenaSubView>("tasks");
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(() =>
     readStoredTeamId(session.user.id),
+  );
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(
+    null,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("capabilities");
   const [teamModal, setTeamModal] = useState<TeamModalMode>(null);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
 
   const activeTeam: Team | undefined = useMemo(() => {
@@ -108,6 +119,9 @@ function AuthenticatedShell({
     activeTeam !== undefined && hasCapability(activeTeam, "my_desk_cli");
   const arenaEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "branch_arena_core");
+  const taskBoardEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "simple_task_board");
+  const view2Enabled = arenaEnabled || taskBoardEnabled;
   const modelAuthEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "model_auth_core");
 
@@ -115,25 +129,59 @@ function AuthenticatedShell({
     if (activeView === "desk" && deskEnabled) {
       return "desk";
     }
-    if (activeView === "arena" && arenaEnabled) {
+    if (activeView === "arena" && view2Enabled) {
       return "arena";
     }
     if (deskEnabled) {
       return "desk";
     }
-    if (arenaEnabled) {
+    if (view2Enabled) {
       return "arena";
     }
     return null;
-  }, [activeView, arenaEnabled, deskEnabled]);
+  }, [activeView, deskEnabled, view2Enabled]);
+
+  const effectiveArenaTab: ArenaSubView = useMemo(() => {
+    if (arenaSubView === "tasks" && taskBoardEnabled) {
+      return "tasks";
+    }
+    if (arenaSubView === "arena" && arenaEnabled) {
+      return "arena";
+    }
+    if (taskBoardEnabled) {
+      return "tasks";
+    }
+    return "arena";
+  }, [arenaEnabled, arenaSubView, taskBoardEnabled]);
+
+  const quickReposQuery = useQuery({
+    queryKey: ["team-repos", activeTeam?.id ?? ""],
+    enabled: activeTeam !== undefined && createTaskOpen && taskBoardEnabled,
+    queryFn: async () => {
+      if (activeTeam === undefined) {
+        return [];
+      }
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/repos", {
+        params: { path: { teamId: activeTeam.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        return [];
+      }
+      return res.data.items;
+    },
+  });
 
   const handleSelectTeam = useCallback(
     (teamId: string) => {
       setSelectedTeamId(teamId);
+      setSelectedWorkspaceId(null);
       writeStoredTeamId(session.user.id, teamId);
       void queryClient.invalidateQueries({ queryKey: ["team-members"] });
       void queryClient.invalidateQueries({ queryKey: ["team-invites"] });
       void queryClient.invalidateQueries({ queryKey: ["team-model-auth"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-repos"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-workspaces"] });
     },
     [queryClient, session.user.id],
   );
@@ -149,6 +197,7 @@ function AuthenticatedShell({
         teams: nextTeams,
       });
       setSelectedTeamId(team.id);
+      setSelectedWorkspaceId(null);
       writeStoredTeamId(session.user.id, team.id);
       setTeamModal(null);
       void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
@@ -186,13 +235,24 @@ function AuthenticatedShell({
         }
       },
       onNavigateArena: () => {
-        if (arenaEnabled) {
+        if (view2Enabled) {
           setActiveView("arena");
         }
       },
+      ...(taskBoardEnabled
+        ? {
+            onCreateTask: () => {
+              setCreateTaskOpen(true);
+            },
+          }
+        : {}),
       onEscape: () => {
         if (commandOpen) {
           setCommandOpen(false);
+          return;
+        }
+        if (createTaskOpen) {
+          setCreateTaskOpen(false);
           return;
         }
         if (teamModal !== null) {
@@ -204,13 +264,32 @@ function AuthenticatedShell({
         }
       },
     }),
-    [activeTeam, arenaEnabled, commandOpen, deskEnabled, settingsOpen, teamModal],
+    [
+      activeTeam,
+      commandOpen,
+      createTaskOpen,
+      deskEnabled,
+      settingsOpen,
+      taskBoardEnabled,
+      teamModal,
+      view2Enabled,
+    ],
   );
 
   useKeyboardShortcuts(shortcutOptions);
 
   const commands: CommandItem[] = useMemo(() => {
     const base: CommandItem[] = [];
+    if (taskBoardEnabled) {
+      base.push({
+        id: "create-task",
+        label: "Create task",
+        hint: "C",
+        onSelect: () => {
+          setCreateTaskOpen(true);
+        },
+      });
+    }
     if (deskEnabled) {
       base.push({
         id: "nav-desk",
@@ -221,7 +300,7 @@ function AuthenticatedShell({
         },
       });
     }
-    if (arenaEnabled) {
+    if (view2Enabled) {
       base.push({
         id: "nav-arena",
         label: "Go to Branch Arena",
@@ -292,7 +371,14 @@ function AuthenticatedShell({
     }
 
     return base;
-  }, [arenaEnabled, deskEnabled, handleSelectTeam, modelAuthEnabled, session.teams]);
+  }, [
+    deskEnabled,
+    handleSelectTeam,
+    modelAuthEnabled,
+    session.teams,
+    taskBoardEnabled,
+    view2Enabled,
+  ]);
 
   if (activeTeam === undefined) {
     return (
@@ -332,7 +418,7 @@ function AuthenticatedShell({
             </button>
           )}
 
-          {arenaEnabled && (
+          {view2Enabled && (
             <button
               type="button"
               aria-label="Branch Arena"
@@ -417,8 +503,8 @@ function AuthenticatedShell({
         </header>
 
         <main className="flex-1 p-6">
-          <div className="mx-auto max-w-4xl space-y-6">
-            <div className="flex items-baseline justify-between border-b border-zinc-800/70 pb-3">
+          <div className="mx-auto max-w-6xl space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/70 pb-3">
               <div>
                 <h1 className="text-[15px] font-semibold tracking-tight text-zinc-100">
                   {effectiveView === "desk"
@@ -429,37 +515,123 @@ function AuthenticatedShell({
                 </h1>
                 <p className="mt-0.5 text-xs text-zinc-400">
                   {effectiveView === "desk"
-                    ? `${activeTeam.name} · workspace container base ready for Slice 2`
+                    ? `${activeTeam.name} · T3 Code container workbench & sleep limits`
                     : effectiveView === "arena"
-                      ? `${activeTeam.name} · multi-branch preview gallery ready for Slice 3`
+                      ? `${activeTeam.name} · task board & branch exploration`
                       : `${activeTeam.name} · enable My Desk or Branch Arena in Capability Blocks`}
                 </p>
               </div>
-              <span className="font-mono text-xs text-zinc-500">
-                {String(activeTeam.enabledCapabilities.length)} blocks active
-              </span>
+
+              <div className="flex items-center gap-3">
+                {effectiveView === "arena" &&
+                  taskBoardEnabled &&
+                  arenaEnabled && (
+                    <div
+                      role="tablist"
+                      aria-label="Branch Arena mode"
+                      className="inline-flex border border-zinc-800 bg-zinc-950 p-0.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveArenaTab === "tasks"}
+                        onClick={() => {
+                          setArenaSubView("tasks");
+                        }}
+                        className={`px-2.5 py-1 ${
+                          effectiveArenaTab === "tasks"
+                            ? "bg-zinc-800 text-zinc-100"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        Tasks
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={effectiveArenaTab === "arena"}
+                        onClick={() => {
+                          setArenaSubView("arena");
+                        }}
+                        className={`px-2.5 py-1 ${
+                          effectiveArenaTab === "arena"
+                            ? "bg-zinc-800 text-zinc-100"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        Arena
+                      </button>
+                    </div>
+                  )}
+
+                <span className="font-mono text-xs text-zinc-500">
+                  {String(activeTeam.enabledCapabilities.length)} blocks active
+                </span>
+              </div>
             </div>
 
-            <div className="max-w-xl space-y-4">
-              <HealthStatusCard />
+            {effectiveView === "desk" ? (
+              <MyDeskView
+                team={activeTeam}
+                selectedWorkspaceId={selectedWorkspaceId}
+                onSelectWorkspace={setSelectedWorkspaceId}
+                onOpenTasks={() => {
+                  setActiveView("arena");
+                  setArenaSubView("tasks");
+                }}
+              />
+            ) : effectiveView === "arena" ? (
+              effectiveArenaTab === "tasks" ? (
+                <TaskBoardView
+                  team={activeTeam}
+                  onOpenCreateTask={() => {
+                    setCreateTaskOpen(true);
+                  }}
+                  onOpenDeskForWorkspace={(workspaceId) => {
+                    setSelectedWorkspaceId(workspaceId);
+                    setActiveView("desk");
+                  }}
+                />
+              ) : (
+                <div className="border border-zinc-800/80 bg-zinc-900/20 p-6 text-xs text-zinc-400">
+                  <p className="text-zinc-200">
+                    Multi-branch preview gallery & comparison lands in Slice 3.
+                  </p>
+                  {taskBoardEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setArenaSubView("tasks");
+                      }}
+                      className="mt-3 border border-zinc-700 px-3 py-1.5 text-zinc-200 hover:bg-zinc-900"
+                    >
+                      Open Task Board
+                    </button>
+                  )}
+                </div>
+              )
+            ) : (
+              <div className="max-w-xl space-y-4">
+                <HealthStatusCard />
 
-              <section className="border border-zinc-800/80 bg-zinc-900/20 px-4 py-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-zinc-400">Team isolation boundary</span>
-                  <span className="font-mono text-zinc-200">
-                    {activeTeam.gitProvider} · {activeTeam.modelAuthMode}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-center justify-between border-t border-zinc-800/70 pt-2 text-xs">
-                  <span className="text-zinc-400">Governance role</span>
-                  <span className="font-mono text-zinc-300">
-                    {activeTeam.currentMemberIsOwner
-                      ? "Team Owner"
-                      : "Egalitarian member"}
-                  </span>
-                </div>
-              </section>
-            </div>
+                <section className="border border-zinc-800/80 bg-zinc-900/20 px-4 py-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-400">Team isolation boundary</span>
+                    <span className="font-mono text-zinc-200">
+                      {activeTeam.gitProvider} · {activeTeam.modelAuthMode}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between border-t border-zinc-800/70 pt-2 text-xs">
+                    <span className="text-zinc-400">Governance role</span>
+                    <span className="font-mono text-zinc-300">
+                      {activeTeam.currentMemberIsOwner
+                        ? "Team Owner"
+                        : "Egalitarian member"}
+                    </span>
+                  </div>
+                </section>
+              </div>
+            )}
           </div>
         </main>
       </div>
@@ -470,10 +642,22 @@ function AuthenticatedShell({
         onTabChange={setSettingsTab}
         team={activeTeam}
         onTeamUpdated={handleTeamUpdated}
+        statusSlot={<HealthStatusCard />}
         onClose={() => {
           setSettingsOpen(false);
         }}
       />
+
+      {taskBoardEnabled && (
+        <CreateTaskModal
+          open={createTaskOpen}
+          teamId={activeTeam.id}
+          repos={quickReposQuery.data ?? []}
+          onClose={() => {
+            setCreateTaskOpen(false);
+          }}
+        />
+      )}
 
       <CommandPalette
         open={commandOpen}

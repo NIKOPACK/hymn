@@ -171,3 +171,79 @@ export function RefreshIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function GitBranchIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <circle cx="6" cy="5" r="1.75" />
+      <circle cx="14" cy="7" r="1.75" />
+      <circle cx="6" cy="15" r="1.75" />
+      <path d="M6 6.75v6.5" />
+      <path d="M14 8.75A4.25 4.25 0 0 1 9.75 13H6" />
+    </svg>
+  );
+}
+
+export function PlayIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <polygon points="6.5,4.5 15.5,10 6.5,15.5" />
+    </svg>
+  );
+}
+
+export function MoonIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M15 12.2A5.75 5.75 0 0 1 7.8 5a5.75 5.75 0 1 0 7.2 7.2Z" />
+    </svg>
+  );
+}
+
+export function SquareIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="5" y="5" width="10" height="10" rx="1.25" />
+    </svg>
+  );
+}
+
+export function TerminalIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="1.5" />
+      <path d="m6 8 2.5 2L6 12" />
+      <path d="M10.5 12h3.5" />
+    </svg>
+  );
+}
+
+export function CpuIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="5.5" y="5.5" width="9" height="9" rx="1" />
+      <path d="M8 2.75v2.75M12 2.75v2.75M8 14.5v2.75M12 14.5v2.75M2.75 8h2.75M2.75 12h2.75M14.5 8h2.75M14.5 12h2.75" />
+    </svg>
+  );
+}
+
+export function FolderGitIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M3 5.5A1.5 1.5 0 0 1 4.5 4h3.25l1.5 1.5h6.25A1.5 1.5 0 0 1 17 7v7.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-9Z" />
+      <circle cx="8" cy="11" r="1.25" />
+      <circle cx="12.5" cy="9.5" r="1.25" />
+      <path d="M9.25 10.6 11.25 9.9" />
+    </svg>
+  );
+}
+
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M11.5 3.5h5v5" />
+      <path d="M9.5 10.5 16.5 3.5" />
+      <path d="M15.5 11.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5h3.5" />
+    </svg>
+  );
+}

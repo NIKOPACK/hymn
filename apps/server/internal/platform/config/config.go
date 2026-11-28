@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 )
 
@@ -21,18 +22,26 @@ const (
 	RegistrationOpen       RegistrationMode = "open"
 )
 
-const defaultSessionTTL = 7 * 24 * time.Hour
+const (
+	defaultSessionTTL                = 7 * 24 * time.Hour
+	defaultWorkspaceMaxTotalMemoryMB = int32(6144)
+)
 
 // Config holds runtime settings for the Hymn server.
 type Config struct {
-	HTTPAddr         string
-	DatabaseURL      string
-	RegistrationMode RegistrationMode
-	Version          string
-	LiteLLMBaseURL   string
-	LiteLLMMasterKey string
-	SessionTTL       time.Duration
-	TrustedOrigins   []string
+	HTTPAddr                  string
+	DatabaseURL               string
+	RegistrationMode          RegistrationMode
+	Version                   string
+	MasterKey                 string
+	LiteLLMBaseURL            string
+	LiteLLMMasterKey          string
+	CoderAccessURL            string
+	CoderSessionToken         string
+	ForgejoBaseURL            string
+	WorkspaceMaxTotalMemoryMB int32
+	SessionTTL                time.Duration
+	TrustedOrigins            []string
 }
 
 // Load reads environment variables and validates runtime configuration.
@@ -59,12 +68,39 @@ func Load() (Config, error) {
 		version = "0.1.0-dev"
 	}
 
+	masterKey := strings.TrimSpace(os.Getenv("HYMN_MASTER_KEY"))
+	if masterKey != "" {
+		if _, err := crypto.ValidateBase64MasterKey(masterKey); err != nil {
+			return Config{}, err
+		}
+	}
+
 	liteLLMBaseURL, err := modelauth.ValidateGatewayURL(os.Getenv("HYMN_LITELLM_BASE_URL"))
 	if err != nil {
 		return Config{}, fmt.Errorf("invalid HYMN_LITELLM_BASE_URL: %w", err)
 	}
 
 	liteLLMMasterKey := strings.TrimSpace(os.Getenv("LITELLM_MASTER_KEY"))
+
+	coderAccessURL, err := modelauth.ValidateGatewayURL(os.Getenv("CODER_ACCESS_URL"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid CODER_ACCESS_URL: %w", err)
+	}
+	coderSessionToken := strings.TrimSpace(os.Getenv("CODER_SESSION_TOKEN"))
+
+	forgejoBaseURL, err := modelauth.ValidateGatewayURL(os.Getenv("HYMN_FORGEJO_BASE_URL"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid HYMN_FORGEJO_BASE_URL: %w", err)
+	}
+
+	maxMemMB := defaultWorkspaceMaxTotalMemoryMB
+	if memRaw := strings.TrimSpace(os.Getenv("HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB")); memRaw != "" {
+		parsedMem, convErr := strconv.Atoi(memRaw)
+		if convErr != nil || parsedMem < 512 || parsedMem > 262144 {
+			return Config{}, fmt.Errorf("invalid HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB %q: must be between 512 and 262144", memRaw)
+		}
+		maxMemMB = int32(parsedMem)
+	}
 
 	sessionTTL := defaultSessionTTL
 	if ttlRaw := strings.TrimSpace(os.Getenv("HYMN_SESSION_TTL_HOURS")); ttlRaw != "" {
@@ -81,14 +117,19 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		HTTPAddr:         addr,
-		DatabaseURL:      dbURL,
-		RegistrationMode: regMode,
-		Version:          version,
-		LiteLLMBaseURL:   liteLLMBaseURL,
-		LiteLLMMasterKey: liteLLMMasterKey,
-		SessionTTL:       sessionTTL,
-		TrustedOrigins:   trustedOrigins,
+		HTTPAddr:                  addr,
+		DatabaseURL:               dbURL,
+		RegistrationMode:          regMode,
+		Version:                   version,
+		MasterKey:                 masterKey,
+		LiteLLMBaseURL:            liteLLMBaseURL,
+		LiteLLMMasterKey:          liteLLMMasterKey,
+		CoderAccessURL:            coderAccessURL,
+		CoderSessionToken:         coderSessionToken,
+		ForgejoBaseURL:            forgejoBaseURL,
+		WorkspaceMaxTotalMemoryMB: maxMemMB,
+		SessionTTL:                sessionTTL,
+		TrustedOrigins:            trustedOrigins,
 	}, nil
 }
 

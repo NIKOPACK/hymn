@@ -1,0 +1,182 @@
+package gitadapter_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
+)
+
+type roundTripFunc func(req *http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestBranchHelpersAndRepoURLValidation(t *testing.T) {
+	t.Parallel()
+
+	if got := gitadapter.BuildTaskBranchName("task", 12, "Implement OAuth Login Flow!"); got != "feat/task-12-implement-oauth-login-flow" {
+		t.Fatalf("BuildTaskBranchName(task) = %q", got)
+	}
+	if got := gitadapter.BuildTaskBranchName("bug", 42, "Fix Panic On Nil Body"); got != "fix/task-42-fix-panic-on-nil-body" {
+		t.Fatalf("BuildTaskBranchName(bug) = %q", got)
+	}
+	if got := gitadapter.BuildTaskBranchName("doc", 7, "Update API Docs"); got != "docs/task-7-update-api-docs" {
+		t.Fatalf("BuildTaskBranchName(doc) = %q", got)
+	}
+
+	branchTests := []struct {
+		branch  string
+		wantErr bool
+	}{
+		{"feat/task-12-oauth", false},
+		{"fix/issue_99.v1", false},
+		{"", true},
+		{"feat/bad..ref", true},
+		{"-leading-dash", true},
+		{"feat with space", true},
+		{"feat/bad.lock", true},
+	}
+	for _, tc := range branchTests {
+		err := gitadapter.ValidateBranchName(tc.branch)
+		if (err != nil) != tc.wantErr {
+			t.Fatalf("ValidateBranchName(%q) err = %v, wantErr = %v", tc.branch, err, tc.wantErr)
+		}
+	}
+
+	if got, err := gitadapter.ValidateRepoURL("https://github.com/hymn-dev/hymn.git"); err != nil || got != "https://github.com/hymn-dev/hymn" {
+		t.Fatalf("ValidateRepoURL() = %q, err = %v", got, err)
+	}
+	if _, err := gitadapter.ValidateRepoURL("http://169.254.169.254/org/repo"); !errors.Is(err, gitadapter.ErrInvalidRepoURL) {
+		t.Fatalf("ValidateRepoURL(metadata) err = %v, want ErrInvalidRepoURL", err)
+	}
+}
+
+func TestHTTPAdapterProviders(t *testing.T) {
+	t.Parallel()
+
+	t.Run("github sync and idempotent branch creation", func(t *testing.T) {
+		t.Parallel()
+		client := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Header.Get("Authorization") != "Bearer tok-gh" {
+					t.Fatalf("unexpected auth header: %q", req.Header.Get("Authorization"))
+				}
+				switch {
+				case req.Method == http.MethodGet && strings.Contains(req.URL.String(), "/issues"):
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body: io.NopCloser(strings.NewReader(`[
+							{"number":12,"title":"Fix button","body":"details","state":"open","updated_at":"2026-11-28T10:00:00Z","html_url":"https://github.com/acme/web/issues/12","labels":[{"name":"bug"}]}
+						]`)),
+						Header: make(http.Header),
+					}, nil
+				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.String(), "/git/ref/heads/main"):
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"object":{"sha":"deadbeef1234"}}`)),
+						Header:     make(http.Header),
+					}, nil
+				case req.Method == http.MethodPost && strings.HasSuffix(req.URL.String(), "/git/refs"):
+					return &http.Response{
+						StatusCode: http.StatusUnprocessableEntity,
+						Body:       io.NopCloser(strings.NewReader(`{"message":"Reference already exists"}`)),
+						Header:     make(http.Header),
+					}, nil
+				case req.Method == http.MethodGet && strings.HasSuffix(req.URL.String(), "/git/ref/heads/fix/task-12-fix-button"):
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"object":{"sha":"cafebabe5678"}}`)),
+						Header:     make(http.Header),
+					}, nil
+				default:
+					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+				}
+			}),
+		}
+
+		adapter := gitadapter.NewHTTPAdapter(client)
+		repo := gitadapter.Repository{
+			ID:            "repo-1",
+			Provider:      "github",
+			RemoteURL:     "https://github.com/acme/web",
+			Owner:         "acme",
+			RepoName:      "web",
+			DefaultBranch: "main",
+		}
+
+		res, err := adapter.SyncSince(context.Background(), repo, "tok-gh", gitadapter.SyncBookmark{})
+		if err != nil {
+			t.Fatalf("SyncSince() error = %v", err)
+		}
+		if res.NewBookmark.LastCommitSHA != "deadbeef1234" || res.NewBookmark.LastSyncedEventCursor != "2026-11-28T10:00:00Z" {
+			t.Fatalf("unexpected bookmark: %+v", res.NewBookmark)
+		}
+		if len(res.Events) != 1 || res.Events[0].Kind != "bug" || res.Events[0].ExternalIssueID != "gh-12" {
+			t.Fatalf("unexpected events: %+v", res.Events)
+		}
+
+		br, err := adapter.CreateBranch(context.Background(), repo, "tok-gh", "main", "fix/task-12-fix-button")
+		if err != nil {
+			t.Fatalf("CreateBranch() error = %v", err)
+		}
+		if br.CommitSHA != "cafebabe5678" {
+			t.Fatalf("CreateBranch() sha = %q, want cafebabe5678", br.CommitSHA)
+		}
+	})
+
+	t.Run("gitlab and forgejo sync & upstream failure fail-closed", func(t *testing.T) {
+		t.Parallel()
+		glClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.Contains(req.URL.String(), "/issues") {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`[{"iid":5,"title":"API docs","description":"","state":"closed","updated_at":"2026-11-28T11:00:00Z","labels":["doc"]}]`)),
+						Header:     make(http.Header),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"commit":{"id":"glsha111"}}`)),
+					Header:     make(http.Header),
+				}, nil
+			}),
+		}
+		glRes, err := gitadapter.NewHTTPAdapter(glClient).SyncSince(context.Background(), gitadapter.Repository{
+			Provider:      "gitlab",
+			RemoteURL:     "https://gitlab.example.com/team/api",
+			Owner:         "team",
+			RepoName:      "api",
+			DefaultBranch: "main",
+		}, "tok-gl", gitadapter.SyncBookmark{})
+		if err != nil || len(glRes.Events) != 1 || glRes.Events[0].Kind != "doc" || glRes.Events[0].Status != "done" {
+			t.Fatalf("gitlab sync = %+v, err = %v", glRes, err)
+		}
+
+		fjClient := &http.Client{
+			Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusBadGateway,
+					Body:       io.NopCloser(strings.NewReader("bad gateway")),
+					Header:     make(http.Header),
+				}, nil
+			}),
+		}
+		_, err = gitadapter.NewHTTPAdapter(fjClient).SyncSince(context.Background(), gitadapter.Repository{
+			Provider:      "forgejo",
+			RemoteURL:     "http://forgejo:3000/org/app",
+			Owner:         "org",
+			RepoName:      "app",
+			DefaultBranch: "main",
+		}, "tok-fj", gitadapter.SyncBookmark{})
+		if !errors.Is(err, gitadapter.ErrSourceUnavailable) {
+			t.Fatalf("forgejo error = %v, want ErrSourceUnavailable", err)
+		}
+	})
+}

@@ -1,0 +1,125 @@
+package harness_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/hymn-dev/hymn/apps/server/internal/harness"
+	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
+)
+
+type fakeGateway struct {
+	virtualKey string
+	err        error
+}
+
+func (f *fakeGateway) CheckHealth(_ context.Context, _ string) error {
+	return f.err
+}
+
+func (f *fakeGateway) IssueVirtualKey(_ context.Context, _ string, _ modelauth.VirtualKeyRequest) (modelauth.VirtualKeyGrant, error) {
+	if f.err != nil {
+		return modelauth.VirtualKeyGrant{}, f.err
+	}
+	return modelauth.VirtualKeyGrant{VirtualKey: f.virtualKey}, nil
+}
+
+func TestT3CodeAdapterBuildLaunchSpec(t *testing.T) {
+	t.Parallel()
+
+	t.Run("byos strict_personal uses per-member volume with zero gateway secrets", func(t *testing.T) {
+		t.Parallel()
+		adapter := harness.NewT3CodeAdapter(&fakeGateway{}, "")
+		spec, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:             "team-1",
+			MemberID:           "member-1",
+			WorkspaceID:        "ws-1",
+			BranchName:         "feat/task-1",
+			ModelAuthMode:      "byos",
+			ByosAccountSharing: "strict_personal",
+		})
+		if err != nil {
+			t.Fatalf("BuildLaunchSpec() error = %v", err)
+		}
+		if spec.CredentialMountPolicy != modelauth.PolicyPerMemberVolume ||
+			spec.VolumeName != "hymn_byos_member_member-1" ||
+			!spec.DirectLoginAllowed ||
+			!spec.StaticCredentialCopyForbid ||
+			spec.UpstreamSecretsInWorkspace ||
+			len(spec.SecretEnv) != 0 {
+			t.Fatalf("unexpected strict_personal spec: %+v", spec)
+		}
+	})
+
+	t.Run("byos team_shared mounts locked shared volume", func(t *testing.T) {
+		t.Parallel()
+		adapter := harness.NewT3CodeAdapter(&fakeGateway{}, "")
+		spec, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:             "team-1",
+			MemberID:           "member-2",
+			WorkspaceID:        "ws-2",
+			BranchName:         "feat/task-2",
+			ModelAuthMode:      "byos",
+			ByosAccountSharing: "team_shared",
+		})
+		if err != nil {
+			t.Fatalf("BuildLaunchSpec() error = %v", err)
+		}
+		if spec.CredentialMountPolicy != modelauth.PolicyTeamSharedLockedVol ||
+			spec.VolumeName != "hymn_byos_team_team-1" ||
+			spec.LockFile == "" ||
+			!spec.StaticCredentialCopyForbid {
+			t.Fatalf("unexpected team_shared spec: %+v", spec)
+		}
+	})
+
+	t.Run("litellm_gateway issues virtual key and blocks direct login without upstream master key", func(t *testing.T) {
+		t.Parallel()
+		adapter := harness.NewT3CodeAdapter(&fakeGateway{virtualKey: "sk-virt-999"}, "http://litellm:4000")
+		spec, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:             "team-1",
+			MemberID:           "member-1",
+			WorkspaceID:        "ws-3",
+			BranchName:         "feat/task-3",
+			ModelAuthMode:      "litellm_gateway",
+			ByosAccountSharing: "strict_personal",
+			DefaultModel:       "claude-sonnet-4",
+		})
+		if err != nil {
+			t.Fatalf("BuildLaunchSpec() error = %v", err)
+		}
+		if spec.CredentialMountPolicy != modelauth.PolicyGatewayVirtualKeyOnly ||
+			spec.DirectLoginAllowed ||
+			spec.UpstreamSecretsInWorkspace ||
+			spec.Env["T3_ALLOW_DIRECT_LOGIN"] != "false" ||
+			spec.Env["ANTHROPIC_BASE_URL"] != "http://litellm:4000" ||
+			spec.SecretEnv["LITELLM_VIRTUAL_KEY"] != "sk-virt-999" {
+			t.Fatalf("unexpected gateway spec: %+v", spec)
+		}
+		for _, forbidden := range []string{"LITELLM_MASTER_KEY", "HYMN_MASTER_KEY", "DOCKER_HOST"} {
+			if _, ok := spec.Env[forbidden]; ok {
+				t.Fatalf("forbidden env %q present", forbidden)
+			}
+			if _, ok := spec.SecretEnv[forbidden]; ok {
+				t.Fatalf("forbidden secretEnv %q present", forbidden)
+			}
+		}
+	})
+
+	t.Run("litellm_gateway fails closed when virtual key issuance fails", func(t *testing.T) {
+		t.Parallel()
+		adapter := harness.NewT3CodeAdapter(&fakeGateway{err: modelauth.ErrGatewayUnavailable}, "http://litellm:4000")
+		_, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:             "team-1",
+			MemberID:           "member-1",
+			WorkspaceID:        "ws-4",
+			BranchName:         "feat/task-4",
+			ModelAuthMode:      "litellm_gateway",
+			ByosAccountSharing: "strict_personal",
+		})
+		if !errors.Is(err, modelauth.ErrGatewayUnavailable) {
+			t.Fatalf("BuildLaunchSpec() err = %v, want ErrGatewayUnavailable", err)
+		}
+	})
+}

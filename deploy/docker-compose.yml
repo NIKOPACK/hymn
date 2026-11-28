@@ -41,7 +41,14 @@ services:
       HYMN_HTTP_ADDR: ${HYMN_HTTP_ADDR:-:8080}
       HYMN_DATABASE_URL: ${HYMN_DATABASE_URL:-postgres://hymn:hymn_dev_password@postgres:5432/hymn?sslmode=disable}
       HYMN_REGISTRATION_MODE: ${HYMN_REGISTRATION_MODE:-invite_only}
+      HYMN_TRUSTED_ORIGINS: ${HYMN_TRUSTED_ORIGINS:-}
       HYMN_MASTER_KEY: ${HYMN_MASTER_KEY:-}
+      HYMN_LITELLM_BASE_URL: ${HYMN_LITELLM_BASE_URL:-}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+      CODER_ACCESS_URL: ${CODER_ACCESS_URL:-}
+      CODER_SESSION_TOKEN: ${CODER_SESSION_TOKEN:-}
+      HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB: ${HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB:-6144}
+      HYMN_FORGEJO_BASE_URL: ${HYMN_FORGEJO_BASE_URL:-}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.hymn.rule=Host(`${HYMN_DOMAIN:-localhost}`)"

@@ -9,10 +9,14 @@ import (
 
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/capability"
+	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
+	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
+	"github.com/hymn-dev/hymn/apps/server/internal/harness"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
+	"github.com/hymn-dev/hymn/apps/server/internal/workspace"
 	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -21,16 +25,25 @@ const defaultSessionTTL = 7 * 24 * time.Hour
 
 // ServerOptions configures the Hymn control plane API server.
 type ServerOptions struct {
-	Version          string
-	Pool             *pgxpool.Pool
-	Repo             store.Repository
-	ACLEngine        acl.Engine
-	GatewayAdapter   modelauth.GatewayAdapter
-	RegistrationMode config.RegistrationMode
-	LiteLLMBaseURL   string
-	LiteLLMMasterKey string
-	SessionTTL       time.Duration
-	TrustedOrigins   []string
+	Version                   string
+	Pool                      *pgxpool.Pool
+	Repo                      store.Repository
+	ACLEngine                 acl.Engine
+	GatewayAdapter            modelauth.GatewayAdapter
+	Sealer                    crypto.Sealer
+	GitAdapter                gitadapter.Adapter
+	HarnessAdapter            harness.Adapter
+	WorkspaceAdapter          workspace.Adapter
+	SleepManager              *workspace.SleepManager
+	RegistrationMode          config.RegistrationMode
+	LiteLLMBaseURL            string
+	LiteLLMMasterKey          string
+	MasterKey                 string
+	CoderAccessURL            string
+	CoderSessionToken         string
+	WorkspaceMaxTotalMemoryMB int32
+	SessionTTL                time.Duration
+	TrustedOrigins            []string
 }
 
 // Server implements StrictServerInterface for the Hymn control plane API.
@@ -40,6 +53,11 @@ type Server struct {
 	repo             store.Repository
 	aclEngine        acl.Engine
 	gatewayAdapter   modelauth.GatewayAdapter
+	sealer           crypto.Sealer
+	gitAdapter       gitadapter.Adapter
+	harnessAdapter   harness.Adapter
+	workspaceAdapter workspace.Adapter
+	sleepManager     *workspace.SleepManager
 	registrationMode config.RegistrationMode
 	liteLLMBaseURL   string
 	sessionTTL       time.Duration
@@ -67,6 +85,33 @@ func NewServer(opts ServerOptions) *Server {
 		gatewayAdapter = modelauth.NewLiteLLMAdapter(nil, opts.LiteLLMMasterKey)
 	}
 
+	sealer := opts.Sealer
+	if sealer == nil && opts.MasterKey != "" {
+		if s, err := crypto.NewAESGCMSealer(opts.MasterKey); err == nil {
+			sealer = s
+		}
+	}
+
+	gitAdapter := opts.GitAdapter
+	if gitAdapter == nil {
+		gitAdapter = gitadapter.NewHTTPAdapter(nil)
+	}
+
+	harnessAdapter := opts.HarnessAdapter
+	if harnessAdapter == nil {
+		harnessAdapter = harness.NewT3CodeAdapter(gatewayAdapter, opts.LiteLLMBaseURL)
+	}
+
+	workspaceAdapter := opts.WorkspaceAdapter
+	if workspaceAdapter == nil {
+		workspaceAdapter = workspace.NewCoderAdapter(opts.CoderAccessURL, opts.CoderSessionToken, nil)
+	}
+
+	sleepManager := opts.SleepManager
+	if sleepManager == nil {
+		sleepManager = workspace.NewSleepManager(NewRepoSleepStore(repo), workspaceAdapter, opts.WorkspaceMaxTotalMemoryMB)
+	}
+
 	regMode := opts.RegistrationMode
 	if regMode == "" {
 		regMode = config.RegistrationInviteOnly
@@ -83,6 +128,11 @@ func NewServer(opts ServerOptions) *Server {
 		repo:             repo,
 		aclEngine:        aclEngine,
 		gatewayAdapter:   gatewayAdapter,
+		sealer:           sealer,
+		gitAdapter:       gitAdapter,
+		harnessAdapter:   harnessAdapter,
+		workspaceAdapter: workspaceAdapter,
+		sleepManager:     sleepManager,
 		registrationMode: regMode,
 		liteLLMBaseURL:   opts.LiteLLMBaseURL,
 		sessionTTL:       sessionTTL,
@@ -226,6 +276,100 @@ func toAPIModelAuthConfig(rec store.TeamModelAuthRecord, fallbackBaseURL string)
 			UpstreamSecretsInWorkspace:    policy.UpstreamSecretsInWorkspace,
 		},
 	}, nil
+}
+
+func parseOptionalOpenAPIUUID(raw string) *openapi_types.UUID {
+	if raw == "" {
+		return nil
+	}
+	id := parseOpenAPIUUID(raw)
+	return &id
+}
+
+func parseUUIDSlice(ids []string) []openapi_types.UUID {
+	out := make([]openapi_types.UUID, 0, len(ids))
+	for _, raw := range ids {
+		out = append(out, parseOpenAPIUUID(raw))
+	}
+	return out
+}
+
+func toAPIGitRepo(r store.GitRepoRecord) GitRepository {
+	return GitRepository{
+		Id:                    parseOpenAPIUUID(r.ID),
+		TeamId:                parseOpenAPIUUID(r.TeamID),
+		Provider:              GitProvider(r.Provider),
+		Name:                  r.Name,
+		RemoteUrl:             r.RemoteURL,
+		Owner:                 r.Owner,
+		RepoName:              r.RepoName,
+		DefaultBranch:         r.DefaultBranch,
+		HasAccessToken:        r.EncryptedAccessToken != "",
+		LastSyncedEventCursor: r.LastSyncedEventCursor,
+		LastCommitSha:         r.LastCommitSHA,
+		LastSyncedAt:          r.LastSyncedAt,
+		CreatedAt:             r.CreatedAt,
+	}
+}
+
+func toAPITaskCard(t store.TaskCardRecord) TaskCard {
+	prStatus := TaskPrStatus(t.PRStatus)
+	if prStatus == "" {
+		prStatus = None
+	}
+	return TaskCard{
+		Id:                  parseOpenAPIUUID(t.ID),
+		TeamId:              parseOpenAPIUUID(t.TeamID),
+		RepoId:              parseOptionalOpenAPIUUID(t.RepoID),
+		SeqNumber:           t.SeqNumber,
+		ExternalIssueId:     t.ExternalIssueID,
+		Title:               t.Title,
+		Description:         t.Description,
+		Kind:                TaskKind(t.Kind),
+		Status:              TaskStatus(t.Status),
+		Priority:            TaskPriority(t.Priority),
+		AssigneeMemberId:    parseOptionalOpenAPIUUID(t.AssigneeMemberID),
+		AssigneeDisplayName: t.AssigneeDisplayName,
+		BranchName:          t.BranchName,
+		PrUrl:               t.PRURL,
+		PrStatus:            prStatus,
+		WorkspaceId:         parseOptionalOpenAPIUUID(t.WorkspaceID),
+		CreatedAt:           t.CreatedAt,
+		UpdatedAt:           t.UpdatedAt,
+	}
+}
+
+func toAPIWorkspace(ws store.WorkspaceRecord) PersonalWorkspace {
+	lastActive := ws.UpdatedAt
+	if ws.LastActiveAt != nil {
+		lastActive = *ws.LastActiveAt
+	}
+	return PersonalWorkspace{
+		Id:                         parseOpenAPIUUID(ws.ID),
+		TeamId:                     parseOpenAPIUUID(ws.TeamID),
+		MemberId:                   parseOpenAPIUUID(ws.MemberID),
+		RepoId:                     parseOptionalOpenAPIUUID(ws.RepoID),
+		Name:                       ws.Name,
+		BranchName:                 ws.BranchName,
+		Status:                     WorkspaceStatus(ws.Status),
+		HarnessType:                HarnessType(ws.HarnessType),
+		HarnessUrl:                 ws.HarnessURL,
+		CredentialMountPolicy:      CredentialMountPolicy(ws.CredentialMountPolicy),
+		DirectLoginAllowed:         ws.DirectLoginAllowed,
+		UpstreamSecretsInWorkspace: ws.UpstreamSecretsInWorkspace,
+		CpuMillicores:              ws.CPUMillicores,
+		MemoryMb:                   ws.MemoryMB,
+		IdleTimeoutMinutes:         ws.IdleTimeoutMinutes,
+		LastActiveAt:               lastActive,
+		LastSleptAt:                ws.LastSleptAt,
+		CreatedAt:                  ws.CreatedAt,
+		UpdatedAt:                  ws.UpdatedAt,
+	}
+}
+
+// SleepManager returns the server's workspace sleep manager for periodic idle-sleep sweeps.
+func (s *Server) SleepManager() *workspace.SleepManager {
+	return s.sleepManager
 }
 
 func isSourceUnavailable(err error) bool {

@@ -8,15 +8,27 @@ export type CapabilityDefinition = components["schemas"]["CapabilityDefinition"]
 export type CapabilityKey = components["schemas"]["CapabilityKey"];
 export type CredentialMountPolicy = components["schemas"]["CredentialMountPolicy"];
 export type GitProvider = components["schemas"]["GitProvider"];
+export type GitRepository = components["schemas"]["GitRepository"];
+export type HarnessType = components["schemas"]["HarnessType"];
+export type LaunchTaskDeskResponse = components["schemas"]["LaunchTaskDeskResponse"];
 export type ModelAuthMode = components["schemas"]["ModelAuthMode"];
 export type ModelGatewayCheckResponse = components["schemas"]["ModelGatewayCheckResponse"];
+export type PersonalWorkspace = components["schemas"]["PersonalWorkspace"];
 export type RegistrationMode = components["schemas"]["RegistrationMode"];
+export type SyncGitRepoResponse = components["schemas"]["SyncGitRepoResponse"];
+export type TaskCard = components["schemas"]["TaskCard"];
+export type TaskKind = components["schemas"]["TaskKind"];
+export type TaskPrStatus = components["schemas"]["TaskPrStatus"];
+export type TaskPriority = components["schemas"]["TaskPriority"];
+export type TaskStatus = components["schemas"]["TaskStatus"];
 export type Team = components["schemas"]["Team"];
 export type TeamInvite = components["schemas"]["TeamInvite"];
 export type TeamMember = components["schemas"]["TeamMember"];
 export type TeamModelAuthConfig = components["schemas"]["TeamModelAuthConfig"];
 export type User = components["schemas"]["User"];
+export type WorkspaceActionResponse = components["schemas"]["WorkspaceActionResponse"];
 export type WorkspaceModelPolicy = components["schemas"]["WorkspaceModelPolicy"];
+export type WorkspaceStatus = components["schemas"]["WorkspaceStatus"];
 
 export function hasCapability(team: Team, key: CapabilityKey): boolean {
   return team.enabledCapabilities.includes(key);
