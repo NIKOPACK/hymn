@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+bin
+coverage
+apps/web/dist
+apps/server/internal/webui/dist/*
+!apps/server/internal/webui/dist/.gitkeep
+*.tsbuildinfo
+.DS_Store
+deploy/coder

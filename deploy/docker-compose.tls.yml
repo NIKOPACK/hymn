@@ -1,0 +1,47 @@
+# Optional production HTTPS & *.preview.<HYMN_DOMAIN> wildcard TLS DNS-01 override.
+# Usage: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tls.yml --env-file .env up -d
+services:
+  traefik:
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=${HYMN_DOCKER_NETWORK:-hymn_net}"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entrypoints.web.http.redirections.entryPoint.permanent=true"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.websecure.http.tls.certResolver=letsencrypt"
+      - "--entrypoints.websecure.http.tls.domains[0].main=${HYMN_DOMAIN:-localhost}"
+      - "--entrypoints.websecure.http.tls.domains[0].sans=*.preview.${HYMN_DOMAIN:-localhost}"
+      - "--certificatesresolvers.letsencrypt.acme.email=${TRAEFIK_ACME_EMAIL:-ops@example.com}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.dnschallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.dnschallenge.provider=${TRAEFIK_DNS_PROVIDER:-cloudflare}"
+      - "--certificatesresolvers.letsencrypt.acme.dnschallenge.resolvers=1.1.1.1:53,8.8.8.8:53"
+      - "--ping=true"
+    environment:
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:-}
+    ports:
+      - "${HYMN_HTTP_PORT:-80}:80"
+      - "${HYMN_HTTPS_PORT:-443}:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic/preview.yml:ro
+      - ./traefik/dynamic.tls.yml:/etc/traefik/dynamic/preview-tls.yml:ro
+      - traefik_letsencrypt:/letsencrypt
+
+  hymn:
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${HYMN_DOCKER_NETWORK:-hymn_net}"
+      - "traefik.http.routers.hymn.rule=Host(`${HYMN_DOMAIN:-localhost}`)"
+      - "traefik.http.routers.hymn.entrypoints=websecure"
+      - "traefik.http.routers.hymn.tls=true"
+      - "traefik.http.routers.hymn.priority=100"
+      - "traefik.http.services.hymn.loadbalancer.server.port=8080"
+
+volumes:
+  traefik_letsencrypt:

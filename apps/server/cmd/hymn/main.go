@@ -78,7 +78,7 @@ func run(logger *slog.Logger) error {
 		go runWorkspaceIdleSweeper(ctx, srv, logger)
 	}
 
-	rootHandler := httpserver.New(apiHandler, webui.Handler(), logger)
+	rootHandler := httpserver.NewWithDomain(cfg.Domain, apiHandler, webui.Handler(), logger)
 	srvHTTP := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           rootHandler,

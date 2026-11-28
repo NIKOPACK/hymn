@@ -51,25 +51,37 @@ AI 时代下，团队研发的瓶颈已经从“个人敲代码速度”转移�
 
 ---
 
-## 快速体验目标（规划形态）
+## 快速启动（v0.1 Compose + Coder 工位）
 
 ```bash
-# 规划中的单机一键启动流程（v0.1 目标体验）
 git clone <repository-url>
 cd TEAM
 cp .env.example .env
-docker compose up -d
+# 可选：生成主密钥（保存加密仓库 Access Token 前必填）
+# openssl rand -base64 32
+make up
 ```
 
-启动后通过浏览器访问单一入口地址即可完成**注册登录 → 10 秒创建自己的 Team（团队空间 `Team Space`）或受邀加入团队**，即刻开始拉线授权、邀请队友并启用全员内置 Claude Code / Codex 的个人工位（支持多团队严格隔离切换）。
+启动后访问单一入口 `http://localhost`（Traefik 自动反代主站及 `*.preview.localhost` 分支预览）：
+- `*.preview.<HYMN_DOMAIN>` 运行中预览容器由 Traefik Docker 标签接管（返回预览并附加 `X-Hymn-Preview: true`），未启动或已回收分支由 Hymn 控制面 Fail-Closed 返回 `503`（`X-Hymn-Preview-Fallback: true`）。
+- 如需 HTTPS 与泛域名 DNS-01 通配证书，可叠加生产覆盖文件：
+  `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tls.yml --env-file .env up -d`
+- 如需启用 Coder 云端工位 (`hymn-my-desk`)：
+  `docker compose -f deploy/docker-compose.yml --profile workspaces --env-file .env up -d && make coder-template-push`
+- 运行完整 Docker Compose + Traefik + PostgreSQL 17 端到端冒烟测试：
+  `make smoke-compose`
+
+启动后通过浏览器访问单一入口地址即可完成**注册登录 → 10 秒创建自己的 Team（团队空间 `Team Space`）或受邀加入团队**，即刻开始任务协作、`My Desk` 开发、分支比选采纳与成员切换（支持多团队严格隔离）。
 
 ### 本地开发常用命令
 
 ```bash
-make install     # 安装前端依赖
-make verify      # 运行全部门禁（生成校验、lint、类型检查、单测、构建）
-make dev-server  # 启动 Go 控制面（:8080）
-make dev-web     # 启动 Vite 开发服务器（:5173）
+make install             # 安装前端依赖
+make verify              # 运行全部门禁（生成校验、lint、类型检查、单测、构建）
+make dev-server          # 启动 Go 控制面（:8080）
+make dev-web             # 启动 Vite 开发服务器（:5173）
+make coder-template-push # 构建并推送 deploy/coder/hymn-my-desk 模板
+make smoke-compose       # 本地拉起完整 Compose + PostgreSQL 17 执行真库与预览路由冒烟
 ```
 
 ---

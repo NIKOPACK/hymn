@@ -1,0 +1,10 @@
+http:
+  routers:
+    # HTTPS wildcard fallback for *.preview.<HYMN_DOMAIN> when deploy/docker-compose.tls.yml is active.
+    hymn-preview-fallback-tls:
+      entryPoints:
+        - websecure
+      priority: 10
+      rule: 'HostRegexp(`^[a-z0-9][a-z0-9-]*\.preview\.{{ env "HYMN_DOMAIN" | default "localhost" | replace "." "\\." }}$`)'
+      tls: {}
+      service: hymn-preview-fallback-svc

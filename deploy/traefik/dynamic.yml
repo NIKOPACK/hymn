@@ -1,0 +1,24 @@
+http:
+  middlewares:
+    hymn-preview-headers:
+      headers:
+        customResponseHeaders:
+          X-Hymn-Preview: "true"
+          X-Robots-Tag: "noindex, nofollow"
+
+  routers:
+    # Low-priority wildcard fallback for *.preview.<HYMN_DOMAIN>.
+    # Running candidate preview containers attach Traefik Docker labels with priority=100,
+    # so live containers take precedence and stopped/missing previews fail closed with 503 via Hymn.
+    hymn-preview-fallback:
+      entryPoints:
+        - web
+      priority: 10
+      rule: 'HostRegexp(`^[a-z0-9][a-z0-9-]*\.preview\.{{ env "HYMN_DOMAIN" | default "localhost" | replace "." "\\." }}$`)'
+      service: hymn-preview-fallback-svc
+
+  services:
+    hymn-preview-fallback-svc:
+      loadBalancer:
+        servers:
+          - url: "http://hymn:8080"

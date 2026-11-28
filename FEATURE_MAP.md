@@ -22,9 +22,15 @@
 ## Implemented Engineering Capabilities (Slice 3)
 
 - `F4.1 (branch_arena_core)`: Same-origin multi-branch exploration topics (`GET/POST /api/v1/teams/{teamId}/arena/topics`, `GET /api/v1/teams/{teamId}/arena/topics/{topicId}`) & branch candidates (`POST /api/v1/teams/{teamId}/arena/topics/{topicId}/candidates`) anchored to a shared `base_branch` / `base_commit_sha` via `GitAndIssueAdapter.GetHeadCommitSHA`, with optional personal My Desk launch.
-- `F4.2 (preview_artifacts)`: Hybrid Web/API `PreviewArtifact` reporting (`POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts`) with SSRF URL validation, JSON payload validation, canonical preview hosts (`previewSlug + "." + HYMN_DOMAIN`), and preview route resolution (`GET /api/v1/teams/{teamId}/arena/preview/{slug}`).
+- `F4.2 (preview_artifacts)`: Hybrid Web/API `PreviewArtifact` reporting (`POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts`) with SSRF URL validation, JSON payload validation, canonical preview hosts (`<previewSlug>.preview.<HYMN_DOMAIN>`), and preview route resolution (`GET /api/v1/teams/{teamId}/arena/preview/{slug}`).
 - `F4.3 (arena_compare_pins)`: Side-by-side Split & Slider Web/API comparator in `BranchArenaView`, interactive `(xPct, yPct)` pin comments (`POST .../pins`, author/owner `PATCH /pins/{pinId}` resolve/reopen), and idempotent optimistic `<50 ms` voting (`PUT .../vote`).
 - `F4.4 (arena_adopt_cleanup)`: One-click `POST /api/v1/teams/{teamId}/arena/topics/{topicId}/adopt` merging the winning branch via Git provider (`ErrMergeConflict` fail-closed 409), transitioning linked task to `done`, destroying sibling preview containers (`internal/preview.RuntimeAdapter`), and auto-sleeping sibling desks under strict lock ordering while reporting honest per-sibling `cleaned` vs `cleanup_failed` outcomes.
+
+## Runtime & Deployment Hardening (Slice 3.5)
+
+- `deploy/coder/hymn-my-desk`: Docker-backed Coder workspace template & non-root `T3 Code` harness image synced with `CoderAdapter` (`28` mutable rich parameters, `coder_app` slug `t3-code`, zero-secret BYOS/flock vs `gateway_virtual_key_only` physical isolation, no `docker.sock` / SSH / DB / master key mounts, hard CPU/RAM caps, optional Traefik preview labels).
+- `deploy/traefik` & `deploy/docker-compose*.yml`: Wildcard `*.preview.<HYMN_DOMAIN>` routing (priority `100` active preview containers override priority `10` fail-closed `503` Hymn fallback), internal `hymn_db_net` database isolation, and opt-in `docker-compose.tls.yml` DNS-01 wildcard TLS + `docker-compose.dev-db.yml`.
+- `scripts/smoke-compose.sh`: Reproducible end-to-end Docker Compose + Traefik wildcard preview + real PostgreSQL 17 integration & API smoke suite (`make smoke-compose`).
 
 ## 35 Locked Capabilities (Single Source of Truth)
 

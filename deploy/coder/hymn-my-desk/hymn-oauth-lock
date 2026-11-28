@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -eq 0 ]]; then
+  echo "usage: hymn-oauth-lock <command> [args...]" >&2
+  exit 64
+fi
+
+LOCK_FILE="${HYMN_CREDENTIAL_LOCK_FILE:-/var/run/hymn/byos-oauth.lock}"
+mkdir -p "$(dirname "${LOCK_FILE}")"
+
+exec flock --wait 30 "${LOCK_FILE}" "$@"

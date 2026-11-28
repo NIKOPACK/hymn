@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: tools-check install gen gen-api gen-sql gen-check lint test web-build build verify dev-server dev-web up down
+.PHONY: tools-check install gen gen-api gen-sql gen-check lint test web-build build verify dev-server dev-web up down smoke-compose coder-template-push
 
 tools-check:
 	@missing=0; \
@@ -60,3 +60,9 @@ up:
 
 down:
 	docker compose -f deploy/docker-compose.yml --env-file .env down
+
+coder-template-push:
+	./deploy/coder/push-template.sh
+
+smoke-compose:
+	./scripts/smoke-compose.sh
