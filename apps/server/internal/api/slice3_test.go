@@ -50,7 +50,7 @@ func newSlice3Server(
 		PreviewRuntime:            previewRt,
 		RegistrationMode:          config.RegistrationOpen,
 		LiteLLMBaseURL:            "http://litellm:4000",
-		WorkspaceMaxTotalMemoryMB: 8192,
+		WorkspaceMaxTotalMemoryMB: 16384,
 	})
 	return api.NewHTTPHandler(srv)
 }
@@ -215,12 +215,59 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		t.Fatalf("invalid JSON artifact = %d, want 400", badJSONArt.Code)
 	}
 
-	// Report initial "building" artifact with old URL, then newer "ready" artifact on candA.
+	// Create real owned managed workspaces for preview binding & a cross-team workspace in teamB.
+	createManagedWS := func(teamID, name, branch string, cookie *http.Cookie) (string, string) {
+		res := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamID+"/workspaces", map[string]any{
+			"name":       name,
+			"branchName": branch,
+		}, cookie)
+		if res.Code != http.StatusCreated {
+			t.Fatalf("create workspace %s = %d: %s", name, res.Code, res.Body.String())
+		}
+		var wsResp api.WorkspaceActionResponse
+		_ = json.NewDecoder(res.Body).Decode(&wsResp)
+		rec, err := repo.GetPersonalWorkspace(t.Context(), teamID, wsResp.Workspace.Id.String())
+		if err != nil {
+			t.Fatalf("GetPersonalWorkspace(%s) error = %v", wsResp.Workspace.Id, err)
+		}
+		return wsResp.Workspace.Id.String(), rec.ExternalWorkspaceID
+	}
+	wsAID, wsAExtID := createManagedWS(teamA.Id.String(), "cand-a-preview", "arena/cand-a-preview", ownerCookie)
+	wsBPreviewID, _ := createManagedWS(teamA.Id.String(), "cand-b-preview", "arena/cand-b-preview", bobCookie)
+	wsCID, wsCExtID := createManagedWS(teamA.Id.String(), "cand-c-preview", "arena/cand-c-preview", bobCookie)
+	teamBWSID, teamBExtID := createManagedWS(teamB.Id.String(), "team-b-desk", "feat/team-b-secret", otherCookie)
+
+	// P1 security guards on ReportPreviewArtifact: reject cross-team IDs, arbitrary IDs, teammate IDs, and foreign candidate writes.
+	for _, tc := range []struct {
+		name        string
+		candidateID string
+		containerID string
+		cookie      *http.Cookie
+		wantCode    int
+	}{
+		{name: "cross-team external id rejected", candidateID: candB.Id.String(), containerID: teamBExtID, cookie: bobCookie, wantCode: http.StatusBadRequest},
+		{name: "cross-team workspace id rejected", candidateID: candB.Id.String(), containerID: teamBWSID, cookie: bobCookie, wantCode: http.StatusBadRequest},
+		{name: "arbitrary unowned container id rejected", candidateID: candB.Id.String(), containerID: "arbitrary-coder-ws", cookie: bobCookie, wantCode: http.StatusBadRequest},
+		{name: "teammate workspace hijacking rejected", candidateID: candB.Id.String(), containerID: wsAID, cookie: bobCookie, wantCode: http.StatusBadRequest},
+		{name: "non-owner writing artifact container to alice candidate rejected", candidateID: candA.Id.String(), containerID: wsBPreviewID, cookie: bobCookie, wantCode: http.StatusForbidden},
+	} {
+		badRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+tc.candidateID+"/artifacts", map[string]any{
+			"artifactType":       "web",
+			"status":             "ready",
+			"previewUrl":         "https://" + candA.CanonicalPreviewHost + "/test",
+			"previewContainerId": tc.containerID,
+		}, tc.cookie)
+		if badRes.Code != tc.wantCode {
+			t.Fatalf("%s: got %d (%s), want %d", tc.name, badRes.Code, badRes.Body.String(), tc.wantCode)
+		}
+	}
+
+	// Report initial "building" artifact with old URL, then newer "ready" artifact on candA (bound to Alice's wsAID).
 	buildArtA := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candA.Id.String()+"/artifacts", map[string]any{
 		"artifactType":       "web",
 		"status":             "building",
 		"previewUrl":         "https://" + candA.CanonicalPreviewHost + "/old-building",
-		"previewContainerId": "preview-ctr-a",
+		"previewContainerId": wsAID,
 	}, ownerCookie)
 	if buildArtA.Code != http.StatusCreated {
 		t.Fatalf("report building web artifact A = %d: %s", buildArtA.Code, buildArtA.Body.String())
@@ -230,13 +277,47 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		"artifactType":       "web",
 		"status":             "ready",
 		"previewUrl":         "https://" + candA.CanonicalPreviewHost + "/checkout",
-		"previewContainerId": "preview-ctr-a",
+		"previewContainerId": wsAID,
 	}, ownerCookie)
 	if artARes.Code != http.StatusCreated {
 		t.Fatalf("report web artifact A = %d: %s", artARes.Code, artARes.Body.String())
 	}
 	var artA api.PreviewArtifact
 	_ = json.NewDecoder(artARes.Body).Decode(&artA)
+
+	// Rebinding candA's claimed container onto another active candidate in same topic returns 409 CONFLICT.
+	candDRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Fourth Owner Variant",
+		"branchName": "arena/fourth-owner",
+	}, ownerCookie)
+	var candD api.ArenaCandidate
+	_ = json.NewDecoder(candDRes.Body).Decode(&candD)
+	dupBindRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/candidates/"+candD.Id.String()+"/artifacts", map[string]any{
+		"artifactType":       "web",
+		"status":             "ready",
+		"previewUrl":         "https://" + candD.CanonicalPreviewHost + "/dup",
+		"previewContainerId": wsAID,
+	}, ownerCookie)
+	if dupBindRes.Code != http.StatusConflict {
+		t.Fatalf("binding container claimed by candA onto candD = %d, want 409", dupBindRes.Code)
+	}
+
+	// Defense-in-depth test setup: inject tampered container IDs directly into fakeRepo on candD & candE
+	// (simulating legacy pre-patch DB rows pointing to cross-team teamBExtID and winner wsAExtID).
+	candERes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Fifth Tampered Winner Ref",
+		"branchName": "arena/fifth-tampered",
+	}, ownerCookie)
+	var candE api.ArenaCandidate
+	_ = json.NewDecoder(candERes.Body).Decode(&candE)
+	repo.mu.Lock()
+	tamperedD := repo.arenaCands[candD.Id.String()]
+	tamperedD.PreviewContainerID = teamBExtID
+	repo.arenaCands[candD.Id.String()] = tamperedD
+	tamperedE := repo.arenaCands[candE.Id.String()]
+	tamperedE.PreviewContainerID = wsAExtID
+	repo.arenaCands[candE.Id.String()] = tamperedE
+	repo.mu.Unlock()
 
 	// Resolve preview route for candA must return the NEWEST "ready" artifact and URL (never stale "building").
 	routeA := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/arena/preview/"+candA.PreviewRouteSlug, nil, ownerCookie)
@@ -255,7 +336,7 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		"openapiDiffJson":    `{"added":["POST /v2/checkout"],"modified":[],"breaking":[]}`,
 		"perfMetricsJson":    `{"qps":2200,"p99_ms":15}`,
 		"sampleResponseJson": `{"status":"ok","latencyMs":15}`,
-		"previewContainerId": "preview-ctr-b",
+		"previewContainerId": wsBPreviewID,
 	}, bobCookie)
 	if artBRes.Code != http.StatusCreated {
 		t.Fatalf("report api artifact B = %d: %s", artBRes.Code, artBRes.Body.String())
@@ -265,7 +346,7 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		"artifactType":       "web",
 		"status":             "ready",
 		"previewUrl":         "https://" + candC.CanonicalPreviewHost + "/checkout",
-		"previewContainerId": "preview-ctr-fail",
+		"previewContainerId": wsCID,
 	}, bobCookie)
 
 	// Resolve preview route returns ready status and canonical host.
@@ -329,8 +410,8 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	gitAd.mergeErr = nil
 
 	// Successful adopt merges winner, marks task done, destroys candB container + sleeps candB workspace,
-	// and honestly marks candC as cleanup_failed when preview-ctr-fail errors while still completing cleanup!
-	previewRt.failID = "preview-ctr-fail"
+	// skips winner wsAExtID & cross-team teamBExtID despite legacy tampering, and honestly marks candC/candD as cleanup_failed!
+	previewRt.failID = wsCExtID
 	adoptRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
 		"candidateId":       candA.Id,
 		"cleanupWorkspaces": true,
@@ -343,11 +424,17 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	if adoptBody.Detail.Topic.Status != api.ArenaTopicStatusAdopted || adoptBody.MergeCommitSha != "mergedsha999" {
 		t.Fatalf("unexpected adopt response: %+v", adoptBody.Detail.Topic)
 	}
-	if len(adoptBody.CleanupResults) != 2 {
-		t.Fatalf("expected 2 cleanup results, got %d", len(adoptBody.CleanupResults))
+	if len(adoptBody.CleanupResults) != 4 {
+		t.Fatalf("expected 4 cleanup results, got %d", len(adoptBody.CleanupResults))
+	}
+	for _, destroyedID := range previewRt.destroyed {
+		if destroyedID == teamBExtID || destroyedID == wsAExtID {
+			t.Fatalf("P1 teardown leak: destroyed forbidden container %q (all=%+v)", destroyedID, previewRt.destroyed)
+		}
 	}
 	seenCleanedB := false
 	seenFailedC := false
+	seenFailedD := false
 	for _, cr := range adoptBody.CleanupResults {
 		if cr.CandidateId == candB.Id && cr.CleanupStatus == api.ArenaCleanupStatusCleaned && cr.WorkspaceSlept && cr.PreviewDestroyed {
 			seenCleanedB = true
@@ -355,8 +442,11 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 		if cr.CandidateId == candC.Id && cr.CleanupStatus == api.ArenaCleanupStatusCleanupFailed && cr.CleanupError != "" {
 			seenFailedC = true
 		}
+		if cr.CandidateId == candD.Id && cr.CleanupStatus == api.ArenaCleanupStatusCleanupFailed && strings.Contains(cr.CleanupError, "ownership") {
+			seenFailedD = true
+		}
 	}
-	if !seenCleanedB || !seenFailedC {
+	if !seenCleanedB || !seenFailedC || !seenFailedD {
 		t.Fatalf("unexpected per-sibling cleanup results: %+v", adoptBody.CleanupResults)
 	}
 

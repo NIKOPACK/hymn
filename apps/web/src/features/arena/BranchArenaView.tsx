@@ -10,6 +10,7 @@ import {
   type ArenaTopicSummary,
   type ArenaVoteResponse,
   type GitRepository,
+  type PersonalWorkspace,
   type PreviewArtifact,
   type PreviewArtifactStatus,
   type PreviewArtifactType,
@@ -346,6 +347,22 @@ export function BranchArenaView({
       if (!res.response.ok || res.data === undefined) {
         throw new Error(
           extractApiErrorMessage(res.error, "Failed to load team tasks"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const workspacesQuery = useQuery({
+    queryKey: ["team-workspaces", team.id],
+    enabled: artifactCandidateId !== null && deskEnabled,
+    queryFn: async (): Promise<PersonalWorkspace[]> => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/workspaces", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load team workspaces"),
         );
       }
       return res.data.items;
@@ -1592,14 +1609,27 @@ export function BranchArenaView({
                             placeholder="Screenshot URL (optional)"
                             className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
                           />
-                          <input
-                            value={artifactContainerId}
-                            onChange={(e) => {
-                              setArtifactContainerId(e.target.value);
-                            }}
-                            placeholder="Preview container ID (for auto cleanup)"
-                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
-                          />
+                          {deskEnabled && (
+                            <select
+                              aria-label="Managed preview workspace"
+                              value={artifactContainerId}
+                              onChange={(e) => {
+                                setArtifactContainerId(e.target.value);
+                              }}
+                              className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                            >
+                              <option value="">
+                                No managed preview workspace (optional)
+                              </option>
+                              {(workspacesQuery.data ?? [])
+                                .filter((ws) => ws.memberId === cand.memberId)
+                                .map((ws) => (
+                                  <option key={ws.id} value={ws.id}>
+                                    {ws.name} ({ws.branchName} · {ws.status})
+                                  </option>
+                                ))}
+                            </select>
+                          )}
                         </div>
                       ) : (
                         <div className="space-y-2">

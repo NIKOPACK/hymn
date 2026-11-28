@@ -390,9 +390,47 @@ func (s *Server) ReportPreviewArtifact(ctx context.Context, request ReportPrevie
 
 	containerID := ""
 	if request.Body.PreviewContainerId != nil {
-		containerID = strings.TrimSpace(*request.Body.PreviewContainerId)
-		if len(containerID) > 128 {
+		rawContainerID := strings.TrimSpace(*request.Body.PreviewContainerId)
+		if len(rawContainerID) > 128 {
 			return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: "previewContainerId exceeds 128 characters"}, nil
+		}
+		if rawContainerID != "" {
+			if cand.MemberID != member.ID && !member.IsOwner {
+				return ReportPreviewArtifact403JSONResponse{Code: ACLDENIED, Message: "only candidate owner or team owner may bind a preview container"}, nil
+			}
+			teamWorkspaces, wsErr := s.repo.ListTeamWorkspaces(ctx, teamID)
+			if wsErr != nil {
+				return ReportPreviewArtifact503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+			}
+			var matchedWS *store.WorkspaceRecord
+			for i := range teamWorkspaces {
+				ws := &teamWorkspaces[i]
+				extID := strings.TrimSpace(ws.ExternalWorkspaceID)
+				if extID == "" || ws.MemberID != cand.MemberID {
+					continue
+				}
+				if ws.ID == rawContainerID || extID == rawContainerID {
+					matchedWS = ws
+					break
+				}
+			}
+			if matchedWS == nil {
+				return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: "previewContainerId must reference an owned managed workspace in this team"}, nil
+			}
+			containerID = strings.TrimSpace(matchedWS.ExternalWorkspaceID)
+
+			topicCands, candErr := s.repo.ListArenaCandidatesByTopic(ctx, teamID, cand.TopicID)
+			if candErr != nil {
+				return ReportPreviewArtifact503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+			}
+			for _, other := range topicCands {
+				if other.ID == cand.ID || other.Status == string(ArenaCandidateStatusEliminated) {
+					continue
+				}
+				if strings.TrimSpace(other.PreviewContainerID) == containerID || (matchedWS.ID != "" && other.WorkspaceID == matchedWS.ID) {
+					return ReportPreviewArtifact409JSONResponse{Code: CONFLICT, Message: "preview container is already bound to another active candidate"}, nil
+				}
+			}
 		}
 	}
 
@@ -796,7 +834,7 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 	}
 
 	releaseTopicLock()
-	cleanupResults := s.cleanupEliminatedCandidates(ctx, teamID, adoptRes.AdoptedCandidate.WorkspaceID, adoptRes.EliminatedCandidates, cleanupWorkspaces)
+	cleanupResults := s.cleanupEliminatedCandidates(ctx, teamID, adoptRes.AdoptedCandidate, adoptRes.EliminatedCandidates, cleanupWorkspaces)
 
 	detail, dCode, dMsg, dStatus := s.loadArenaTopicDetail(ctx, teamID, topic.ID, member.ID)
 	if dStatus != http.StatusOK {
@@ -814,12 +852,28 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 func (s *Server) cleanupEliminatedCandidates(
 	ctx context.Context,
 	teamID string,
-	winnerWorkspaceID string,
+	winner store.ArenaCandidateRecord,
 	eliminated []store.ArenaCandidateRecord,
 	cleanupWorkspaces bool,
 ) []ArenaCleanupResult {
 	results := make([]ArenaCleanupResult, 0, len(eliminated))
 	destroyedContainers := make(map[string]bool)
+
+	teamWorkspaces, wsListErr := s.repo.ListTeamWorkspaces(ctx, teamID)
+	ownedByExtID := make(map[string]store.WorkspaceRecord, len(teamWorkspaces))
+	protectedExtIDs := make(map[string]bool)
+	if winCtrID := strings.TrimSpace(winner.PreviewContainerID); winCtrID != "" {
+		protectedExtIDs[winCtrID] = true
+	}
+	for _, ws := range teamWorkspaces {
+		extID := strings.TrimSpace(ws.ExternalWorkspaceID)
+		if ws.TeamID == teamID && extID != "" {
+			ownedByExtID[extID] = ws
+			if winner.WorkspaceID != "" && ws.ID == winner.WorkspaceID {
+				protectedExtIDs[extID] = true
+			}
+		}
+	}
 
 	for _, sib := range eliminated {
 		var errs []string
@@ -828,19 +882,33 @@ func (s *Server) cleanupEliminatedCandidates(
 
 		ctrID := strings.TrimSpace(sib.PreviewContainerID)
 		if ctrID != "" {
-			if destroyedContainers[ctrID] {
+			switch {
+			case protectedExtIDs[ctrID]:
+				slog.WarnContext(ctx, "skipped preview teardown for winner container", "team_id", teamID, "candidate_id", sib.ID, "container_id", ctrID)
+			case destroyedContainers[ctrID]:
 				previewDestroyed = true
-			} else if err := s.previewRuntime.DestroyPreview(ctx, ctrID); err != nil {
-				slog.WarnContext(ctx, "destroy eliminated preview container failed", "candidate_id", sib.ID, "container_id", ctrID, "error", err)
-				errs = append(errs, "preview container destroy failed")
-			} else {
-				destroyedContainers[ctrID] = true
-				previewDestroyed = true
+			case wsListErr != nil:
+				errs = append(errs, "preview container ownership verification unavailable")
+			default:
+				ws, ok := ownedByExtID[ctrID]
+				if !ok || ws.TeamID != teamID || ws.MemberID != sib.MemberID {
+					slog.WarnContext(ctx, "refused to destroy unowned preview container", "team_id", teamID, "candidate_id", sib.ID, "container_id", ctrID)
+					errs = append(errs, "preview container ownership verification failed")
+				} else if err := s.previewRuntime.DestroyPreview(ctx, ctrID); err != nil {
+					slog.WarnContext(ctx, "destroy eliminated preview container failed", "candidate_id", sib.ID, "container_id", ctrID, "error", err)
+					errs = append(errs, "preview container destroy failed")
+				} else {
+					destroyedContainers[ctrID] = true
+					previewDestroyed = true
+					if ws.ID != sib.WorkspaceID || !cleanupWorkspaces {
+						s.markWorkspaceStoppedIfRunning(ctx, teamID, ws.ID)
+					}
+				}
 			}
 		}
 
-		if cleanupWorkspaces && sib.WorkspaceID != "" && sib.WorkspaceID != winnerWorkspaceID {
-			slept, wsErrMsg := s.sleepSiblingWorkspace(ctx, teamID, sib.WorkspaceID)
+		if cleanupWorkspaces && sib.WorkspaceID != "" && sib.WorkspaceID != winner.WorkspaceID {
+			slept, wsErrMsg := s.sleepSiblingWorkspace(ctx, teamID, sib.WorkspaceID, destroyedContainers)
 			workspaceSlept = slept
 			if wsErrMsg != "" {
 				errs = append(errs, wsErrMsg)
@@ -870,7 +938,28 @@ func (s *Server) cleanupEliminatedCandidates(
 	return results
 }
 
-func (s *Server) sleepSiblingWorkspace(ctx context.Context, teamID, workspaceID string) (bool, string) {
+func (s *Server) markWorkspaceStoppedIfRunning(ctx context.Context, teamID, workspaceID string) {
+	s.workspaceMu.Lock()
+	defer s.workspaceMu.Unlock()
+
+	ws, err := s.repo.GetPersonalWorkspace(ctx, teamID, workspaceID)
+	if err != nil || ws.Status != string(WorkspaceStatusRunning) {
+		return
+	}
+	if _, updErr := s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
+		TeamID:                teamID,
+		WorkspaceID:           ws.ID,
+		Status:                string(WorkspaceStatusStopped),
+		HarnessURL:            ws.HarnessURL,
+		ExternalWorkspaceID:   ws.ExternalWorkspaceID,
+		CredentialMountPolicy: ws.CredentialMountPolicy,
+		DirectLoginAllowed:    ws.DirectLoginAllowed,
+	}); updErr != nil {
+		slog.WarnContext(ctx, "mark stopped workspace state failed", "workspace_id", ws.ID, "error", updErr)
+	}
+}
+
+func (s *Server) sleepSiblingWorkspace(ctx context.Context, teamID, workspaceID string, alreadyStopped map[string]bool) (bool, string) {
 	s.workspaceMu.Lock()
 	defer s.workspaceMu.Unlock()
 
@@ -884,8 +973,9 @@ func (s *Server) sleepSiblingWorkspace(ctx context.Context, teamID, workspaceID 
 	if ws.Status != string(WorkspaceStatusRunning) {
 		return false, ""
 	}
-	if strings.TrimSpace(ws.ExternalWorkspaceID) != "" {
-		if err := s.workspaceAdapter.Sleep(ctx, ws.ExternalWorkspaceID); err != nil {
+	extID := strings.TrimSpace(ws.ExternalWorkspaceID)
+	if extID != "" && !alreadyStopped[extID] {
+		if err := s.workspaceAdapter.Sleep(ctx, extID); err != nil {
 			return false, "workspace sleep failed"
 		}
 	}
