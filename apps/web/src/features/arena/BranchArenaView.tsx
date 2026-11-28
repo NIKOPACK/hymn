@@ -39,6 +39,7 @@ interface BranchArenaViewProps {
 
 const TOPIC_STATUS_STYLE: Record<ArenaTopicSummary["status"], string> = {
   open: "border-emerald-900/70 bg-emerald-950/30 text-emerald-300",
+  adopting: "border-amber-800/70 bg-amber-950/30 text-amber-300",
   adopted: "border-zinc-700 bg-zinc-900 text-zinc-200",
   archived: "border-zinc-800 bg-zinc-950 text-zinc-500",
 };
@@ -1209,6 +1210,17 @@ export function BranchArenaView({
             )}
           </section>
 
+          {detail.topic.status === "adopting" && (
+            <div
+              role="status"
+              className="border border-amber-800/70 bg-amber-950/20 px-3 py-2 text-xs text-amber-200"
+            >
+              Adoption is locked in progress for the selected winning branch.
+              Other branches cannot be merged; you can resume finalization on
+              that candidate if an interruption occurred.
+            </div>
+          )}
+
           {comparePinsEnabled && comparedCandidates.length === 2 && (
             <section
               aria-label="Side-by-side preview comparison"
@@ -1512,8 +1524,10 @@ export function BranchArenaView({
                     </div>
 
                     {adoptCleanupEnabled &&
-                      detail.topic.status === "open" &&
-                      !isEliminated && (
+                      !isEliminated &&
+                      (detail.topic.status === "open" ||
+                        (detail.topic.status === "adopting" &&
+                          detail.topic.adoptedCandidateId === cand.id)) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1524,7 +1538,9 @@ export function BranchArenaView({
                           className="inline-flex items-center gap-1 border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-zinc-200"
                         >
                           <CheckIcon className="h-3 w-3" />
-                          Adopt & Merge
+                          {detail.topic.status === "adopting"
+                            ? "Resume Adopt"
+                            : "Adopt & Merge"}
                         </button>
                       )}
                   </div>

@@ -71,12 +71,32 @@ FROM hymn.arena_topics t
 WHERE t.team_id = $1
 ORDER BY t.created_at DESC, t.id ASC;
 
+-- name: BeginArenaTopicAdoption :one
+UPDATE hymn.arena_topics
+SET status = 'adopting',
+    adopted_candidate_id = $3,
+    updated_at = now()
+WHERE team_id = $1 AND id = $2
+  AND (status = 'open' OR (status = 'adopting' AND adopted_candidate_id = $3))
+RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
+          status, adopted_candidate_id, created_by_member_id, created_at, updated_at;
+
+-- name: AbortArenaTopicAdoption :one
+UPDATE hymn.arena_topics
+SET status = 'open',
+    adopted_candidate_id = NULL,
+    updated_at = now()
+WHERE team_id = $1 AND id = $2 AND status = 'adopting' AND adopted_candidate_id = $3
+RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
+          status, adopted_candidate_id, created_by_member_id, created_at, updated_at;
+
 -- name: MarkArenaTopicAdopted :one
 UPDATE hymn.arena_topics
 SET status = 'adopted',
     adopted_candidate_id = $3,
     updated_at = now()
-WHERE team_id = $1 AND id = $2 AND status = 'open'
+WHERE team_id = $1 AND id = $2
+  AND (status = 'open' OR (status = 'adopting' AND adopted_candidate_id = $3))
 RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
           status, adopted_candidate_id, created_by_member_id, created_at, updated_at;
 

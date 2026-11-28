@@ -11,6 +11,81 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const abortArenaTopicAdoption = `-- name: AbortArenaTopicAdoption :one
+UPDATE hymn.arena_topics
+SET status = 'open',
+    adopted_candidate_id = NULL,
+    updated_at = now()
+WHERE team_id = $1 AND id = $2 AND status = 'adopting' AND adopted_candidate_id = $3
+RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
+          status, adopted_candidate_id, created_by_member_id, created_at, updated_at
+`
+
+type AbortArenaTopicAdoptionParams struct {
+	TeamID             pgtype.UUID `json:"team_id"`
+	ID                 pgtype.UUID `json:"id"`
+	AdoptedCandidateID pgtype.UUID `json:"adopted_candidate_id"`
+}
+
+func (q *Queries) AbortArenaTopicAdoption(ctx context.Context, arg AbortArenaTopicAdoptionParams) (HymnArenaTopic, error) {
+	row := q.db.QueryRow(ctx, abortArenaTopicAdoption, arg.TeamID, arg.ID, arg.AdoptedCandidateID)
+	var i HymnArenaTopic
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RepoID,
+		&i.TaskID,
+		&i.Title,
+		&i.Description,
+		&i.BaseBranch,
+		&i.BaseCommitSha,
+		&i.Status,
+		&i.AdoptedCandidateID,
+		&i.CreatedByMemberID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const beginArenaTopicAdoption = `-- name: BeginArenaTopicAdoption :one
+UPDATE hymn.arena_topics
+SET status = 'adopting',
+    adopted_candidate_id = $3,
+    updated_at = now()
+WHERE team_id = $1 AND id = $2
+  AND (status = 'open' OR (status = 'adopting' AND adopted_candidate_id = $3))
+RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
+          status, adopted_candidate_id, created_by_member_id, created_at, updated_at
+`
+
+type BeginArenaTopicAdoptionParams struct {
+	TeamID             pgtype.UUID `json:"team_id"`
+	ID                 pgtype.UUID `json:"id"`
+	AdoptedCandidateID pgtype.UUID `json:"adopted_candidate_id"`
+}
+
+func (q *Queries) BeginArenaTopicAdoption(ctx context.Context, arg BeginArenaTopicAdoptionParams) (HymnArenaTopic, error) {
+	row := q.db.QueryRow(ctx, beginArenaTopicAdoption, arg.TeamID, arg.ID, arg.AdoptedCandidateID)
+	var i HymnArenaTopic
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RepoID,
+		&i.TaskID,
+		&i.Title,
+		&i.Description,
+		&i.BaseBranch,
+		&i.BaseCommitSha,
+		&i.Status,
+		&i.AdoptedCandidateID,
+		&i.CreatedByMemberID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const countArenaCandidateVotes = `-- name: CountArenaCandidateVotes :one
 SELECT COUNT(*)::INT AS vote_count
 FROM hymn.arena_votes
@@ -1045,7 +1120,8 @@ UPDATE hymn.arena_topics
 SET status = 'adopted',
     adopted_candidate_id = $3,
     updated_at = now()
-WHERE team_id = $1 AND id = $2 AND status = 'open'
+WHERE team_id = $1 AND id = $2
+  AND (status = 'open' OR (status = 'adopting' AND adopted_candidate_id = $3))
 RETURNING id, team_id, repo_id, task_id, title, description, base_branch, base_commit_sha,
           status, adopted_candidate_id, created_by_member_id, created_at, updated_at
 `

@@ -597,4 +597,84 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if adoptOK != 1 || adoptConflict != 1 {
 		t.Fatalf("concurrent adopt results: ok=%d conflict=%d, want 1 and 1", adoptOK, adoptConflict)
 	}
+
+	// Two-phase BeginArenaAdoption (with concurrent claim race) + AbortArenaAdoption + resume finalize against real PG16.
+	twoPhaseTopic, err := repo.CreateArenaTopic(ctx, store.CreateArenaTopicParams{
+		TeamID:            team.ID,
+		Title:             "Two-Phase Adopting PG",
+		BaseBranch:        "main",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaTopic(two-phase) error = %v", err)
+	}
+	tpCandA, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID: team.ID, TopicID: twoPhaseTopic.ID, MemberID: team.CurrentMemberID, BranchName: "arena/tp-a", Label: "TP A", PreviewRouteSlug: "tp-pg-a",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(tpA) error = %v", err)
+	}
+	tpCandB, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID: team.ID, TopicID: twoPhaseTopic.ID, MemberID: memberRec.ID, BranchName: "arena/tp-b", Label: "TP B", PreviewRouteSlug: "tp-pg-b",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(tpB) error = %v", err)
+	}
+
+	var beginWG sync.WaitGroup
+	beginErrs := make(chan error, 2)
+	for _, cid := range []string{tpCandA.ID, tpCandB.ID} {
+		beginWG.Add(1)
+		go func(candidateID string) {
+			defer beginWG.Done()
+			_, _, bErr := repo.BeginArenaAdoption(ctx, team.ID, twoPhaseTopic.ID, candidateID, 15*time.Second)
+			beginErrs <- bErr
+		}(cid)
+	}
+	beginWG.Wait()
+	close(beginErrs)
+
+	var beginOK, beginConflict int
+	for bErr := range beginErrs {
+		switch {
+		case bErr == nil:
+			beginOK++
+		case errors.Is(bErr, store.ErrConflict):
+			beginConflict++
+		default:
+			t.Fatalf("unexpected concurrent BeginArenaAdoption error: %v", bErr)
+		}
+	}
+	if beginOK != 1 || beginConflict != 1 {
+		t.Fatalf("concurrent BeginArenaAdoption results: ok=%d conflict=%d, want 1 and 1", beginOK, beginConflict)
+	}
+
+	lockedTopic, err := repo.GetArenaTopic(ctx, team.ID, twoPhaseTopic.ID)
+	if err != nil || lockedTopic.Status != "adopting" {
+		t.Fatalf("twoPhaseTopic status = %+v, err = %v", lockedTopic, err)
+	}
+
+	// Abort releases adopting -> open.
+	if err := repo.AbortArenaAdoption(ctx, team.ID, twoPhaseTopic.ID, lockedTopic.AdoptedCandidateID); err != nil {
+		t.Fatalf("AbortArenaAdoption() error = %v", err)
+	}
+	if _, _, err := repo.BeginArenaAdoption(ctx, team.ID, twoPhaseTopic.ID, tpCandA.ID, 15*time.Second); err != nil {
+		t.Fatalf("BeginArenaAdoption(tpCandA) after abort error = %v", err)
+	}
+	// Candidate B cannot steal lock or finalize while tpCandA holds 'adopting'.
+	if _, err := repo.AdoptArenaCandidate(ctx, store.AdoptArenaParams{
+		TeamID: team.ID, TopicID: twoPhaseTopic.ID, CandidateID: tpCandB.ID,
+	}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("AdoptArenaCandidate(tpCandB during adopting tpCandA) err = %v, want ErrConflict", err)
+	}
+	// Lease zero simulates expired lease resume for tpCandA -> finalizes adopting -> adopted cleanly.
+	if _, _, err := repo.BeginArenaAdoption(ctx, team.ID, twoPhaseTopic.ID, tpCandA.ID, 0); err != nil {
+		t.Fatalf("BeginArenaAdoption(resume tpCandA with expired lease) error = %v", err)
+	}
+	tpFinal, err := repo.AdoptArenaCandidate(ctx, store.AdoptArenaParams{
+		TeamID: team.ID, TopicID: twoPhaseTopic.ID, CandidateID: tpCandA.ID,
+	})
+	if err != nil || tpFinal.Topic.Status != "adopted" {
+		t.Fatalf("final AdoptArenaCandidate(tpCandA) = %+v, err = %v", tpFinal, err)
+	}
 }

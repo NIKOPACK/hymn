@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -642,6 +643,124 @@ func (r *PostgresRepository) ListArenaVotesByTopic(ctx context.Context, teamID, 
 	return out, nil
 }
 
+// BeginArenaAdoption durably claims a topic in 'adopting' status before upstream Git merging.
+func (r *PostgresRepository) BeginArenaAdoption(ctx context.Context, teamID, topicID, candidateID string, lease time.Duration) (ArenaTopicRecord, ArenaCandidateRecord, error) {
+	if r.pool == nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrNotFound
+	}
+	parsedTopicID, err := parseUUID(topicID)
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrNotFound
+	}
+	parsedCandID, err := parseUUID(candidateID)
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrNotFound
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, mapDBError(err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	topicRow, err := qtx.GetArenaTopicForUpdate(ctx, sqlcdb.GetArenaTopicForUpdateParams{
+		TeamID: parsedTeamID,
+		ID:     parsedTopicID,
+	})
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, mapDBError(err)
+	}
+
+	candRow, err := qtx.GetArenaCandidate(ctx, sqlcdb.GetArenaCandidateParams{
+		TeamID: parsedTeamID,
+		ID:     parsedCandID,
+	})
+	if err != nil || candRow.TopicID != topicRow.ID {
+		if err != nil && !errors.Is(mapDBError(err), ErrNotFound) {
+			return ArenaTopicRecord{}, ArenaCandidateRecord{}, mapDBError(err)
+		}
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrNotFound
+	}
+
+	switch topicRow.Status {
+	case "open":
+		// Ready to claim.
+	case "adopting":
+		if formatUUID(topicRow.AdoptedCandidateID) != candidateID {
+			return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrConflict
+		}
+		if lease > 0 && time.Since(topicRow.UpdatedAt.Time) < lease {
+			return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrConflict
+		}
+	default:
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrConflict
+	}
+
+	if _, err := qtx.BeginArenaTopicAdoption(ctx, sqlcdb.BeginArenaTopicAdoptionParams{
+		TeamID:             parsedTeamID,
+		ID:                 parsedTopicID,
+		AdoptedCandidateID: parsedCandID,
+	}); err != nil {
+		mapped := mapDBError(err)
+		if errors.Is(mapped, ErrNotFound) {
+			return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrConflict
+		}
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, mapped
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, mapDBError(err)
+	}
+
+	topicRec, err := r.GetArenaTopic(ctx, teamID, topicID)
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, err
+	}
+	candRec, err := r.GetArenaCandidate(ctx, teamID, candidateID)
+	if err != nil {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, err
+	}
+	return topicRec, candRec, nil
+}
+
+// AbortArenaAdoption releases an 'adopting' lock back to 'open' when pre-merge validation or merge conflict guarantees no merge occurred.
+func (r *PostgresRepository) AbortArenaAdoption(ctx context.Context, teamID, topicID, candidateID string) error {
+	if r.queries == nil {
+		return ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return nil
+	}
+	parsedTopicID, err := parseUUID(topicID)
+	if err != nil {
+		return nil
+	}
+	parsedCandID, err := parseUUID(candidateID)
+	if err != nil {
+		return nil
+	}
+	if _, err := r.queries.AbortArenaTopicAdoption(ctx, sqlcdb.AbortArenaTopicAdoptionParams{
+		TeamID:             parsedTeamID,
+		ID:                 parsedTopicID,
+		AdoptedCandidateID: parsedCandID,
+	}); err != nil {
+		mapped := mapDBError(err)
+		if errors.Is(mapped, ErrNotFound) {
+			return nil
+		}
+		return mapped
+	}
+	return nil
+}
+
 // AdoptArenaCandidate transactionally marks the winning candidate adopted, eliminates siblings, destroys sibling artifacts, and updates any linked task.
 func (r *PostgresRepository) AdoptArenaCandidate(ctx context.Context, params AdoptArenaParams) (AdoptArenaResult, error) {
 	if r.pool == nil {
@@ -676,7 +795,7 @@ func (r *PostgresRepository) AdoptArenaCandidate(ctx context.Context, params Ado
 	if err != nil {
 		return AdoptArenaResult{}, mapDBError(err)
 	}
-	if topicRow.Status != "open" {
+	if topicRow.Status != "open" && (topicRow.Status != "adopting" || formatUUID(topicRow.AdoptedCandidateID) != params.CandidateID) {
 		return AdoptArenaResult{}, ErrConflict
 	}
 

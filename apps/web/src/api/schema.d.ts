@@ -975,7 +975,7 @@ export interface components {
             sleptWorkspaceIds: string[];
         };
         /** @enum {string} */
-        ArenaTopicStatus: "open" | "adopted" | "archived";
+        ArenaTopicStatus: "open" | "adopting" | "adopted" | "archived";
         /** @enum {string} */
         ArenaCandidateStatus: "exploring" | "ready" | "adopted" | "eliminated";
         /** @enum {string} */

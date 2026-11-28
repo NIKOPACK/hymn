@@ -84,6 +84,7 @@ func (e ArenaCleanupStatus) Valid() bool {
 // Defines values for ArenaTopicStatus.
 const (
 	ArenaTopicStatusAdopted  ArenaTopicStatus = "adopted"
+	ArenaTopicStatusAdopting ArenaTopicStatus = "adopting"
 	ArenaTopicStatusArchived ArenaTopicStatus = "archived"
 	ArenaTopicStatusOpen     ArenaTopicStatus = "open"
 )
@@ -92,6 +93,8 @@ const (
 func (e ArenaTopicStatus) Valid() bool {
 	switch e {
 	case ArenaTopicStatusAdopted:
+		return true
+	case ArenaTopicStatusAdopting:
 		return true
 	case ArenaTopicStatusArchived:
 		return true

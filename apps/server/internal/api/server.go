@@ -51,6 +51,7 @@ type ServerOptions struct {
 	ForgejoBaseURL            string
 	WorkspaceMaxTotalMemoryMB int32
 	SessionTTL                time.Duration
+	ArenaAdoptionLease        time.Duration
 	TrustedOrigins            []string
 }
 
@@ -70,6 +71,7 @@ type Server struct {
 	sleepManager       *workspace.SleepManager
 	arenaMu            sync.Mutex
 	adoptingTopics     map[string]struct{}
+	arenaAdoptionLease time.Duration
 	workspaceMu        sync.Mutex
 	registrationMode   config.RegistrationMode
 	liteLLMBaseURL     string
@@ -155,6 +157,10 @@ func NewServer(opts ServerOptions) *Server {
 	if sessionTTL <= 0 {
 		sessionTTL = defaultSessionTTL
 	}
+	arenaLease := opts.ArenaAdoptionLease
+	if arenaLease <= 0 {
+		arenaLease = 15 * time.Second
+	}
 
 	return &Server{
 		domain:             domain,
@@ -170,6 +176,7 @@ func NewServer(opts ServerOptions) *Server {
 		previewRuntime:     previewRuntime,
 		sleepManager:       sleepManager,
 		adoptingTopics:     make(map[string]struct{}),
+		arenaAdoptionLease: arenaLease,
 		registrationMode:   regMode,
 		liteLLMBaseURL:     cleanLiteLLMBase,
 		allowedLiteLLMURLs: allowedLiteLLMURLs,

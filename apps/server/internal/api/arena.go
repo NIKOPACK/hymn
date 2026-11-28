@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
@@ -776,22 +777,18 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 	}
 	defer releaseTopicLock()
 
-	topic, err := s.repo.GetArenaTopic(ctx, teamID, topicID)
+	winnerID := request.Body.CandidateId.String()
+	lease := s.arenaAdoptionLease
+	if lease <= 0 {
+		lease = 15 * time.Second
+	}
+	topic, winner, err := s.repo.BeginArenaAdoption(ctx, teamID, topicID, winnerID, lease)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return AdoptArenaCandidate404JSONResponse{Code: NOTFOUND, Message: "topic not found"}, nil
+			return AdoptArenaCandidate404JSONResponse{Code: NOTFOUND, Message: "topic or candidate not found"}, nil
 		}
-		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
-	}
-	if topic.Status != string(ArenaTopicStatusOpen) {
-		return AdoptArenaCandidate409JSONResponse{Code: CONFLICT, Message: "topic is already adopted or archived"}, nil
-	}
-
-	winnerID := request.Body.CandidateId.String()
-	winner, err := s.repo.GetArenaCandidate(ctx, teamID, winnerID)
-	if err != nil || winner.TopicID != topic.ID {
-		if errors.Is(err, store.ErrNotFound) || (err == nil && winner.TopicID != topic.ID) {
-			return AdoptArenaCandidate404JSONResponse{Code: NOTFOUND, Message: "candidate not found in topic"}, nil
+		if errors.Is(err, store.ErrConflict) {
+			return AdoptArenaCandidate409JSONResponse{Code: CONFLICT, Message: "topic is already adopting, adopted, or archived"}, nil
 		}
 		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
@@ -800,17 +797,21 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 	if topic.RepoID != "" {
 		repoRec, repoErr := s.repo.GetGitRepository(ctx, teamID, topic.RepoID)
 		if repoErr != nil {
+			_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to load topic repository"}, nil
 		}
 		token, decErr := s.decryptRepoToken(repoRec)
 		if decErr != nil {
+			_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to decrypt repository access token"}, nil
 		}
 		merged, mergeErr := s.gitAdapter.MergeBranch(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, winner.BranchName, commitTitle)
 		if mergeErr != nil {
 			if errors.Is(mergeErr, gitadapter.ErrMergeConflict) {
+				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
 				return AdoptArenaCandidate409JSONResponse{Code: CONFLICT, Message: "merge conflict between candidate branch and baseBranch"}, nil
 			}
+			// Keep topic locked in 'adopting' for winner.ID when remote merge outcome is uncertain.
 			slog.WarnContext(ctx, "arena merge failed", "topic_id", topic.ID, "winner_id", winner.ID, "error", mergeErr)
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "upstream git merge unavailable"}, nil
 		}
@@ -830,6 +831,7 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 		if errors.Is(err, store.ErrNotFound) {
 			return AdoptArenaCandidate404JSONResponse{Code: NOTFOUND, Message: "topic or candidate not found"}, nil
 		}
+		// Preserve durable 'adopting' lock for winner.ID on DB write failure so no second branch can merge.
 		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
 

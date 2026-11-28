@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/api"
@@ -475,5 +476,100 @@ func TestSlice3BranchArenaLifecycleAndCleanup(t *testing.T) {
 	blockedAdopt := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{"candidateId": candA.Id}, ownerCookie)
 	if blockedAdopt.Code != http.StatusForbidden || !strings.Contains(blockedAdopt.Body.String(), "CAPABILITY_DISABLED") {
 		t.Fatalf("disabled arena_adopt_cleanup = %d: %s", blockedAdopt.Code, blockedAdopt.Body.String())
+	}
+}
+
+func TestSlice3ArenaAdoptionSplitBrainAndResume(t *testing.T) {
+	repo := newFakeRepo()
+	gitAd := &fakeGitAdapter{headSHA: "baseabc123"}
+	wsAd := &fakeWorkspaceAdapter{}
+	previewRt := &fakePreviewRuntime{}
+	h := newSlice3Server(t, repo, gitAd, wsAd, previewRt)
+
+	ownerCookie, team := registerAndCreateTeam(t, h, "owner-sb@hymn.dev", "Alice", "SplitBrain Team", "byos")
+	repoRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/repos", map[string]any{
+		"name":      "acme/api",
+		"owner":     "acme",
+		"repoName":  "api",
+		"remoteUrl": "https://github.com/acme/api",
+	}, ownerCookie)
+	var connectedRepo api.GitRepository
+	_ = json.NewDecoder(repoRes.Body).Decode(&connectedRepo)
+
+	topicRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics", map[string]any{
+		"title":  "Prevent double merge",
+		"repoId": connectedRepo.Id,
+	}, ownerCookie)
+	var topic api.ArenaTopicSummary
+	_ = json.NewDecoder(topicRes.Body).Decode(&topic)
+
+	var candA, candB api.ArenaCandidate
+	cARes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Candidate A",
+		"branchName": "arena/cand-a",
+	}, ownerCookie)
+	_ = json.NewDecoder(cARes.Body).Decode(&candA)
+	cBRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String()+"/candidates", map[string]any{
+		"label":      "Candidate B",
+		"branchName": "arena/cand-b",
+	}, ownerCookie)
+	_ = json.NewDecoder(cBRes.Body).Decode(&candB)
+
+	// Simulate DB failure AFTER remote Git MergeBranch succeeds on Candidate A.
+	repo.failAdoptDB = true
+	failedAdopt := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
+		"candidateId": candA.Id,
+	}, ownerCookie)
+	if failedAdopt.Code != http.StatusServiceUnavailable {
+		t.Fatalf("post-merge DB fail adopt = %d, want 503", failedAdopt.Code)
+	}
+	repo.failAdoptDB = false
+
+	// Topic must now be durably locked in 'adopting' with AdoptedCandidateId == candA.Id.
+	detailRes := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String(), nil, ownerCookie)
+	var detail api.ArenaTopicDetail
+	_ = json.NewDecoder(detailRes.Body).Decode(&detail)
+	if detail.Topic.Status != api.ArenaTopicStatusAdopting || detail.Topic.AdoptedCandidateId == nil || *detail.Topic.AdoptedCandidateId != candA.Id {
+		t.Fatalf("topic after post-merge DB failure = %+v, want adopting locked to candA", detail.Topic)
+	}
+
+	// Adopting Candidate B MUST be rejected with 409 CONFLICT and MUST NOT invoke MergeBranch for Candidate B.
+	adoptB := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
+		"candidateId": candB.Id,
+	}, ownerCookie)
+	if adoptB.Code != http.StatusConflict {
+		t.Fatalf("adopt candB during adopting(candA) = %d, want 409", adoptB.Code)
+	}
+	for _, merged := range gitAd.mergedBranches {
+		if merged == candB.BranchName {
+			t.Fatalf("candB was merged despite topic locked in adopting(candA)")
+		}
+	}
+
+	// Retrying Candidate A while lease is still active is rejected with 409 CONFLICT (multi-instance concurrent guard).
+	activeRetry := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
+		"candidateId": candA.Id,
+	}, ownerCookie)
+	if activeRetry.Code != http.StatusConflict {
+		t.Fatalf("concurrent/active-lease retry on candA = %d, want 409", activeRetry.Code)
+	}
+
+	// Once the lease expires, retrying Candidate A resumes cleanly and finalizes adoption.
+	repo.mu.Lock()
+	lockedTopic := repo.arenaTopics[topic.Id.String()]
+	lockedTopic.UpdatedAt = lockedTopic.UpdatedAt.Add(-time.Minute)
+	repo.arenaTopics[topic.Id.String()] = lockedTopic
+	repo.mu.Unlock()
+
+	resumeRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/arena/topics/"+topic.Id.String()+"/adopt", map[string]any{
+		"candidateId": candA.Id,
+	}, ownerCookie)
+	if resumeRes.Code != http.StatusOK {
+		t.Fatalf("resume adopt candA after lease expiry = %d: %s", resumeRes.Code, resumeRes.Body.String())
+	}
+	var resumed api.AdoptArenaCandidateResponse
+	_ = json.NewDecoder(resumeRes.Body).Decode(&resumed)
+	if resumed.Detail.Topic.Status != api.ArenaTopicStatusAdopted || len(resumed.CleanupResults) != 1 || resumed.CleanupResults[0].CandidateId != candB.Id {
+		t.Fatalf("unexpected resumed adopt state: %+v", resumed)
 	}
 }

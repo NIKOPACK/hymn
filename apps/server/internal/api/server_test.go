@@ -48,6 +48,7 @@ type fakeRepo struct {
 	arenaPins   map[string]store.ArenaPinCommentRecord
 	arenaVotes  map[string]store.ArenaVoteRecord
 	lastArtTime time.Time
+	failAdoptDB bool
 }
 
 func newFakeRepo() *fakeRepo {
@@ -1404,17 +1405,67 @@ func (f *fakeRepo) ListArenaVotesByTopic(_ context.Context, teamID, topicID stri
 	return out, nil
 }
 
-func (f *fakeRepo) AdoptArenaCandidate(_ context.Context, params store.AdoptArenaParams) (store.AdoptArenaResult, error) {
+func (f *fakeRepo) BeginArenaAdoption(_ context.Context, teamID, topicID, candidateID string, lease time.Duration) (store.ArenaTopicRecord, store.ArenaCandidateRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failDB {
+		return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrDatabaseUnavailable
+	}
+	topic, ok := f.arenaTopics[topicID]
+	if !ok || topic.TeamID != teamID {
+		return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrNotFound
+	}
+	cand, ok := f.arenaCands[candidateID]
+	if !ok || cand.TeamID != teamID || cand.TopicID != topicID {
+		return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrNotFound
+	}
+	switch topic.Status {
+	case "open":
+		// Proceed to claim.
+	case "adopting":
+		if topic.AdoptedCandidateID != candidateID {
+			return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrConflict
+		}
+		if lease > 0 && time.Since(topic.UpdatedAt) < lease {
+			return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrConflict
+		}
+	default:
+		return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrConflict
+	}
+	topic.Status = "adopting"
+	topic.AdoptedCandidateID = candidateID
+	topic.UpdatedAt = time.Now().UTC()
+	f.arenaTopics[topicID] = topic
+	return f.hydrateTopicCounts(topic), f.hydrateCandidateMember(cand), nil
+}
+
+func (f *fakeRepo) AbortArenaAdoption(_ context.Context, teamID, topicID, candidateID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	topic, ok := f.arenaTopics[topicID]
+	if !ok || topic.TeamID != teamID {
+		return nil
+	}
+	if topic.Status == "adopting" && topic.AdoptedCandidateID == candidateID {
+		topic.Status = "open"
+		topic.AdoptedCandidateID = ""
+		topic.UpdatedAt = time.Now().UTC()
+		f.arenaTopics[topicID] = topic
+	}
+	return nil
+}
+
+func (f *fakeRepo) AdoptArenaCandidate(_ context.Context, params store.AdoptArenaParams) (store.AdoptArenaResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB || f.failAdoptDB {
 		return store.AdoptArenaResult{}, store.ErrDatabaseUnavailable
 	}
 	topic, ok := f.arenaTopics[params.TopicID]
 	if !ok || topic.TeamID != params.TeamID {
 		return store.AdoptArenaResult{}, store.ErrNotFound
 	}
-	if topic.Status != "open" {
+	if topic.Status != "open" && (topic.Status != "adopting" || topic.AdoptedCandidateID != params.CandidateID) {
 		return store.AdoptArenaResult{}, store.ErrConflict
 	}
 

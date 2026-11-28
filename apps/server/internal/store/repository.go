@@ -522,5 +522,7 @@ type Repository interface {
 	SetArenaVote(ctx context.Context, teamID, topicID, candidateID, memberID string, voted bool) (int32, error)
 	ListArenaVotesByTopic(ctx context.Context, teamID, topicID string) ([]ArenaVoteRecord, error)
 
+	BeginArenaAdoption(ctx context.Context, teamID, topicID, candidateID string, lease time.Duration) (ArenaTopicRecord, ArenaCandidateRecord, error)
+	AbortArenaAdoption(ctx context.Context, teamID, topicID, candidateID string) error
 	AdoptArenaCandidate(ctx context.Context, params AdoptArenaParams) (AdoptArenaResult, error)
 }

@@ -2804,6 +2804,7 @@ components:
       type: string
       enum:
         - open
+        - adopting
         - adopted
         - archived
     ArenaCandidateStatus:
