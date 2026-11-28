@@ -179,4 +179,67 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			t.Fatalf("forgejo error = %v, want ErrSourceUnavailable", err)
 		}
 	})
+
+	t.Run("forgejo sort=leastupdate, mixed timezone RFC3339 cursor comparison, and redirect SSRF block", func(t *testing.T) {
+		t.Parallel()
+		var gotIssueURL string
+		fjClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.Contains(req.URL.Path, "/issues") {
+					gotIssueURL = req.URL.String()
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body: io.NopCloser(strings.NewReader(`[
+							{"number":1,"title":"Later UTC","body":"","state":"open","updated_at":"2026-11-28T11:00:00Z","html_url":"http://forgejo:3000/org/app/issues/1"},
+							{"number":2,"title":"Earlier UTC despite +08","body":"","state":"open","updated_at":"2026-11-28T18:30:00+08:00","html_url":"http://forgejo:3000/org/app/issues/2"}
+						]`)),
+						Header: make(http.Header),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"commit":{"id":"fjsha222"}}`)),
+					Header:     make(http.Header),
+				}, nil
+			}),
+		}
+
+		res, err := gitadapter.NewHTTPAdapter(fjClient).SyncSince(context.Background(), gitadapter.Repository{
+			Provider:      "forgejo",
+			RemoteURL:     "http://forgejo:3000/org/app",
+			Owner:         "org",
+			RepoName:      "app",
+			DefaultBranch: "main",
+		}, "tok-fj", gitadapter.SyncBookmark{})
+		if err != nil {
+			t.Fatalf("forgejo SyncSince() error = %v", err)
+		}
+		if !strings.Contains(gotIssueURL, "sort=leastupdate") {
+			t.Fatalf("expected sort=leastupdate in URL, got %s", gotIssueURL)
+		}
+		if res.NewBookmark.LastSyncedEventCursor != "2026-11-28T11:00:00Z" {
+			t.Fatalf("cursor = %q, want 2026-11-28T11:00:00Z (not string-max +08:00)", res.NewBookmark.LastSyncedEventCursor)
+		}
+
+		redirClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Host == "api.github.com" {
+					hdr := make(http.Header)
+					hdr.Set("Location", "http://169.254.169.254/latest/meta-data")
+					return &http.Response{StatusCode: http.StatusFound, Body: io.NopCloser(strings.NewReader("")), Header: hdr, Request: req}, nil
+				}
+				t.Fatalf("followed forbidden metadata redirect to %s", req.URL.String())
+				return nil, nil
+			}),
+		}
+		if _, err := gitadapter.NewHTTPAdapter(redirClient).SyncSince(context.Background(), gitadapter.Repository{
+			Provider:      "github",
+			RemoteURL:     "https://github.com/acme/web",
+			Owner:         "acme",
+			RepoName:      "web",
+			DefaultBranch: "main",
+		}, "tok", gitadapter.SyncBookmark{}); !errors.Is(err, gitadapter.ErrSourceUnavailable) {
+			t.Fatalf("metadata redirect err = %v, want ErrSourceUnavailable", err)
+		}
+	})
 }

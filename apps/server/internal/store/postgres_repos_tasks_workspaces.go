@@ -192,7 +192,7 @@ func (r *PostgresRepository) ApplyRepoSync(ctx context.Context, params ApplyRepo
 			Title:            defaultNonEmpty(ev.Title, existing.Title),
 			Description:      ev.Description,
 			Kind:             defaultNonEmpty(ev.Kind, existing.Kind),
-			Status:           defaultNonEmpty(ev.Status, existing.Status),
+			Status:           MergeSyncedTaskStatus(existing.Status, ev.Status),
 			Priority:         existing.Priority,
 			AssigneeMemberID: existing.AssigneeMemberID,
 			BranchName:       existing.BranchName,
@@ -668,6 +668,24 @@ func defaultNonEmpty(val, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+// MergeSyncedTaskStatus preserves local board progress (in_progress/in_review) on open issue updates while honoring done/reopened transitions.
+func MergeSyncedTaskStatus(existingStatus, incomingStatus string) string {
+	switch incomingStatus {
+	case "done":
+		return "done"
+	case "todo":
+		if existingStatus == "in_progress" || existingStatus == "in_review" {
+			return existingStatus
+		}
+		if existingStatus == "done" {
+			return "todo"
+		}
+		return defaultNonEmpty(existingStatus, "todo")
+	default:
+		return defaultNonEmpty(existingStatus, "todo")
+	}
 }
 
 func toTimePtr(ts pgtype.Timestamptz) *time.Time {

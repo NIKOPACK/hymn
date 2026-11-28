@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
@@ -41,6 +42,7 @@ type ServerOptions struct {
 	MasterKey                 string
 	CoderAccessURL            string
 	CoderSessionToken         string
+	ForgejoBaseURL            string
 	WorkspaceMaxTotalMemoryMB int32
 	SessionTTL                time.Duration
 	TrustedOrigins            []string
@@ -58,8 +60,10 @@ type Server struct {
 	harnessAdapter   harness.Adapter
 	workspaceAdapter workspace.Adapter
 	sleepManager     *workspace.SleepManager
+	workspaceMu      sync.Mutex
 	registrationMode config.RegistrationMode
 	liteLLMBaseURL   string
+	forgejoBaseURL   string
 	sessionTTL       time.Duration
 	trustedOrigins   []string
 }
@@ -135,6 +139,7 @@ func NewServer(opts ServerOptions) *Server {
 		sleepManager:     sleepManager,
 		registrationMode: regMode,
 		liteLLMBaseURL:   opts.LiteLLMBaseURL,
+		forgejoBaseURL:   opts.ForgejoBaseURL,
 		sessionTTL:       sessionTTL,
 		trustedOrigins:   opts.TrustedOrigins,
 	}
@@ -370,6 +375,13 @@ func toAPIWorkspace(ws store.WorkspaceRecord) PersonalWorkspace {
 // SleepManager returns the server's workspace sleep manager for periodic idle-sleep sweeps.
 func (s *Server) SleepManager() *workspace.SleepManager {
 	return s.sleepManager
+}
+
+// SweepIdleWorkspaces executes idle-workspace sleep sweeps while holding the host workspace budget lock.
+func (s *Server) SweepIdleWorkspaces(ctx context.Context, now time.Time) ([]string, error) {
+	s.workspaceMu.Lock()
+	defer s.workspaceMu.Unlock()
+	return s.sleepManager.SleepIdleWorkspaces(ctx, now)
 }
 
 func isSourceUnavailable(err error) bool {

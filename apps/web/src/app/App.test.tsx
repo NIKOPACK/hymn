@@ -643,4 +643,120 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
     // Zero native emoji in production DOM.
     expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
   });
+
+  it("resets stale state on team/workspace switches, gates teammate workspace controls, ignores C in modals, and shows /tasks error", async () => {
+    const teamA = sampleTeams[0];
+    const teamB = sampleTeams[1];
+    if (teamA === undefined || teamB === undefined) {
+      throw new Error("missing sample teams");
+    }
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              user: {
+                id: "99999999-9999-9999-9999-999999999999",
+                email: "dev@hymn.dev",
+                displayName: "Dev",
+                createdAt: "2026-11-28T00:00:00Z",
+              },
+              teams: [teamB, teamA],
+            }),
+          );
+        }
+        if (url.includes(`/teams/${teamB.id}/workspaces`)) {
+          return Promise.resolve(
+            jsonResponse({
+              items: [
+                {
+                  id: "ws-own",
+                  teamId: teamB.id,
+                  memberId: teamB.currentMemberId,
+                  name: "own-desk",
+                  branchName: "feat/own",
+                  status: "running",
+                  harnessType: "t3_code",
+                  harnessUrl: "https://coder.local/own",
+                  credentialMountPolicy: "gateway_virtual_key_only",
+                  directLoginAllowed: false,
+                  upstreamSecretsInWorkspace: false,
+                  cpuMillicores: 2000,
+                  memoryMb: 2048,
+                  idleTimeoutMinutes: 30,
+                  lastActiveAt: "2026-11-28T00:00:00Z",
+                  createdAt: "2026-11-28T00:00:00Z",
+                  updatedAt: "2026-11-28T00:00:00Z",
+                },
+                {
+                  id: "ws-teammate",
+                  teamId: teamB.id,
+                  memberId: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                  name: "teammate-desk",
+                  branchName: "feat/other",
+                  status: "running",
+                  harnessType: "t3_code",
+                  harnessUrl: "https://coder.local/other",
+                  credentialMountPolicy: "gateway_virtual_key_only",
+                  directLoginAllowed: false,
+                  upstreamSecretsInWorkspace: false,
+                  cpuMillicores: 4000,
+                  memoryMb: 4096,
+                  idleTimeoutMinutes: 60,
+                  lastActiveAt: "2026-11-28T00:00:00Z",
+                  createdAt: "2026-11-28T00:00:00Z",
+                  updatedAt: "2026-11-28T00:00:00Z",
+                },
+              ],
+            }),
+          );
+        }
+        if (url.includes(`/teams/${teamB.id}/tasks`)) {
+          return Promise.resolve(
+            jsonResponse(
+              { code: "SOURCE_UNAVAILABLE", message: "tasks db offline" },
+              503,
+            ),
+          );
+        }
+        return Promise.resolve(jsonResponse({ items: [] }));
+      }),
+    );
+
+    render(<App />);
+    await screen.findByText("LiteLLM virtual key only");
+
+    // Failing /tasks query inside MyDeskView surfaces an honest error alert.
+    const tasksAlert = await screen.findByRole("alert");
+    expect(tasksAlert.textContent).toContain("SOURCE_UNAVAILABLE");
+
+    // Pressing C while CommandPalette is open must NOT open CreateTaskModal.
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "c" });
+    expect(screen.queryByRole("dialog", { name: "Create task" })).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // Open Limits form on own-desk, then switch to teammate-desk -> closes stale limits draft & hides controls.
+    fireEvent.click(screen.getByRole("button", { name: "Limits" }));
+    expect(screen.getByRole("button", { name: "Save limits" })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Active workspace"), {
+      target: { value: "ws-teammate" },
+    });
+    await screen.findByText("Read-only · teammate workspace");
+    expect(screen.queryByRole("button", { name: "Save limits" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sleep" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+
+    // Switching teams resets MyDeskView state cleanly via key={activeTeam.id}.
+    fireEvent.click(
+      screen.getByRole("button", { name: `Active team ${teamB.name}` }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: new RegExp(teamA.name, "i") }));
+    await screen.findByText("No personal workspace running yet.");
+  });
 });

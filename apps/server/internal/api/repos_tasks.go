@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -84,8 +85,32 @@ func (s *Server) ConnectTeamRepo(ctx context.Context, request ConnectTeamRepoReq
 			Message: "name, owner, and repoName are required",
 		}, nil
 	}
+	if len(name) > 120 || len(owner) > 100 || len(repoName) > 100 {
+		return ConnectTeamRepo400JSONResponse{
+			Code:    INVALIDARGUMENT,
+			Message: "name, owner, or repoName exceeds maximum length",
+		}, nil
+	}
 
-	normalizedURL, err := gitadapter.ValidateRepoURL(request.Body.RemoteUrl)
+	team, err := s.repo.GetTeamForUser(ctx, teamID, user.ID)
+	if err != nil {
+		return ConnectTeamRepo503JSONResponse{
+			Code:    SOURCEUNAVAILABLE,
+			Message: "database unavailable",
+		}, nil
+	}
+
+	rawRemoteURL := strings.TrimSpace(request.Body.RemoteUrl)
+	if rawRemoteURL == "" && team.GitProvider == "forgejo" && s.forgejoBaseURL != "" {
+		rawRemoteURL = fmt.Sprintf("%s/%s/%s", strings.TrimRight(s.forgejoBaseURL, "/"), owner, repoName)
+	}
+	if len(rawRemoteURL) > 512 {
+		return ConnectTeamRepo400JSONResponse{
+			Code:    INVALIDARGUMENT,
+			Message: "remoteUrl exceeds maximum length",
+		}, nil
+	}
+	normalizedURL, err := gitadapter.ValidateRepoURL(rawRemoteURL)
 	if err != nil {
 		return ConnectTeamRepo400JSONResponse{
 			Code:    INVALIDARGUMENT,
@@ -106,13 +131,20 @@ func (s *Server) ConnectTeamRepo(ctx context.Context, request ConnectTeamRepoReq
 
 	sealedToken := ""
 	if request.Body.AccessToken != nil && strings.TrimSpace(*request.Body.AccessToken) != "" {
+		trimmedToken := strings.TrimSpace(*request.Body.AccessToken)
+		if len(trimmedToken) > 512 {
+			return ConnectTeamRepo400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "accessToken exceeds maximum length",
+			}, nil
+		}
 		if s.sealer == nil {
 			return ConnectTeamRepo503JSONResponse{
 				Code:    SOURCEUNAVAILABLE,
 				Message: "master encryption key not configured",
 			}, nil
 		}
-		encrypted, sealErr := s.sealer.Seal(strings.TrimSpace(*request.Body.AccessToken))
+		encrypted, sealErr := s.sealer.Seal(trimmedToken)
 		if sealErr != nil {
 			return ConnectTeamRepo503JSONResponse{
 				Code:    SOURCEUNAVAILABLE,
@@ -120,14 +152,6 @@ func (s *Server) ConnectTeamRepo(ctx context.Context, request ConnectTeamRepoReq
 			}, nil
 		}
 		sealedToken = encrypted
-	}
-
-	team, err := s.repo.GetTeamForUser(ctx, teamID, user.ID)
-	if err != nil {
-		return ConnectTeamRepo503JSONResponse{
-			Code:    SOURCEUNAVAILABLE,
-			Message: "database unavailable",
-		}, nil
 	}
 
 	created, err := s.repo.CreateGitRepository(ctx, store.CreateRepoParams{
@@ -318,6 +342,13 @@ func (s *Server) CreateTeamTask(ctx context.Context, request CreateTeamTaskReque
 			Message: "task title is required",
 		}, nil
 	}
+	taskTitle := strings.TrimSpace(request.Body.Title)
+	if len(taskTitle) > 200 {
+		return CreateTeamTask400JSONResponse{
+			Code:    INVALIDARGUMENT,
+			Message: "task title must not exceed 200 characters",
+		}, nil
+	}
 
 	kind := string(Task)
 	if request.Body.Kind != nil {
@@ -379,12 +410,18 @@ func (s *Server) CreateTeamTask(ctx context.Context, request CreateTeamTaskReque
 	description := ""
 	if request.Body.Description != nil {
 		description = strings.TrimSpace(*request.Body.Description)
+		if len(description) > 8000 {
+			return CreateTeamTask400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "task description must not exceed 8000 characters",
+			}, nil
+		}
 	}
 
 	created, err := s.repo.CreateTaskCard(ctx, store.CreateTaskParams{
 		TeamID:            teamID,
 		RepoID:            repoID,
-		Title:             strings.TrimSpace(request.Body.Title),
+		Title:             taskTitle,
 		Description:       description,
 		Kind:              kind,
 		Status:            string(Todo),
@@ -451,12 +488,25 @@ func (s *Server) UpdateTeamTask(ctx context.Context, request UpdateTeamTaskReque
 				Message: "title cannot be empty",
 			}, nil
 		}
+		if len(trimmed) > 200 {
+			return UpdateTeamTask400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "title must not exceed 200 characters",
+			}, nil
+		}
 		title = trimmed
 	}
 
 	description := existing.Description
 	if request.Body.Description != nil {
-		description = strings.TrimSpace(*request.Body.Description)
+		trimmedDesc := strings.TrimSpace(*request.Body.Description)
+		if len(trimmedDesc) > 8000 {
+			return UpdateTeamTask400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "description must not exceed 8000 characters",
+			}, nil
+		}
+		description = trimmedDesc
 	}
 
 	kind := existing.Kind
@@ -530,6 +580,12 @@ func (s *Server) UpdateTeamTask(ctx context.Context, request UpdateTeamTaskReque
 	prURL := existing.PRURL
 	if request.Body.PrUrl != nil {
 		candidate := strings.TrimSpace(*request.Body.PrUrl)
+		if len(candidate) > 512 {
+			return UpdateTeamTask400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "prUrl must not exceed 512 characters",
+			}, nil
+		}
 		if candidate != "" {
 			parsedPR, parseErr := url.Parse(candidate)
 			if parseErr != nil || parsedPR.Host == "" || (!strings.EqualFold(parsedPR.Scheme, "http") && !strings.EqualFold(parsedPR.Scheme, "https")) {

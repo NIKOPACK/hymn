@@ -63,6 +63,7 @@ func run(logger *slog.Logger) error {
 		MasterKey:                 cfg.MasterKey,
 		CoderAccessURL:            cfg.CoderAccessURL,
 		CoderSessionToken:         cfg.CoderSessionToken,
+		ForgejoBaseURL:            cfg.ForgejoBaseURL,
 		WorkspaceMaxTotalMemoryMB: cfg.WorkspaceMaxTotalMemoryMB,
 		SessionTTL:                cfg.SessionTTL,
 		TrustedOrigins:            cfg.TrustedOrigins,
@@ -109,7 +110,7 @@ func runWorkspaceIdleSweeper(ctx context.Context, srv *api.Server, logger *slog.
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			slept, err := srv.SleepManager().SleepIdleWorkspaces(ctx, now.UTC())
+			slept, err := srv.SweepIdleWorkspaces(ctx, now.UTC())
 			if err != nil {
 				logger.Warn("idle workspace sweep failed", "error", err)
 				continue

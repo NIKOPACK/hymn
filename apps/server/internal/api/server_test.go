@@ -612,7 +612,7 @@ func (f *fakeRepo) ApplyRepoSync(_ context.Context, params store.ApplyRepoSyncPa
 			existing.Kind = ev.Kind
 		}
 		if ev.Status != "" {
-			existing.Status = ev.Status
+			existing.Status = store.MergeSyncedTaskStatus(existing.Status, ev.Status)
 		}
 		if ev.PRURL != "" {
 			existing.PRURL = ev.PRURL

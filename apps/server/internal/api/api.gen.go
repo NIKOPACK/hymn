@@ -4093,6 +4093,20 @@ func (response UpdateWorkspaceLimits404JSONResponse) VisitUpdateWorkspaceLimitsR
 	return err
 }
 
+type UpdateWorkspaceLimits409JSONResponse Error
+
+func (response UpdateWorkspaceLimits409JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateWorkspaceLimits503JSONResponse Error
 
 func (response UpdateWorkspaceLimits503JSONResponse) VisitUpdateWorkspaceLimitsResponse(w http.ResponseWriter) error {

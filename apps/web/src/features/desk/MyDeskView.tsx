@@ -60,10 +60,12 @@ export function MyDeskView({
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newBranch, setNewBranch] = useState("feat/desk-work");
-  const [limitsOpen, setLimitsOpen] = useState(false);
-  const [cpuInput, setCpuInput] = useState("2000");
-  const [ramInput, setRamInput] = useState("2048");
-  const [idleInput, setIdleInput] = useState("30");
+  const [limitsDraft, setLimitsDraft] = useState<{
+    workspaceId: string;
+    cpu: string;
+    ram: string;
+    idle: string;
+  } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sleptNotice, setSleptNotice] = useState<string | null>(null);
 
@@ -93,7 +95,9 @@ export function MyDeskView({
         params: { path: { teamId: team.id } },
       });
       if (!res.response.ok || res.data === undefined) {
-        return [];
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load active tasks"),
+        );
       }
       return res.data.items;
     },
@@ -238,10 +242,15 @@ export function MyDeskView({
   });
 
   const updateLimitsMutation = useMutation({
-    mutationFn: async (workspaceId: string) => {
-      const cpuMillicores = Number.parseInt(cpuInput, 10);
-      const memoryMb = Number.parseInt(ramInput, 10);
-      const idleTimeoutMinutes = Number.parseInt(idleInput, 10);
+    mutationFn: async (draft: {
+      workspaceId: string;
+      cpu: string;
+      ram: string;
+      idle: string;
+    }) => {
+      const cpuMillicores = Number.parseInt(draft.cpu, 10);
+      const memoryMb = Number.parseInt(draft.ram, 10);
+      const idleTimeoutMinutes = Number.parseInt(draft.idle, 10);
       if (
         Number.isNaN(cpuMillicores) ||
         Number.isNaN(memoryMb) ||
@@ -252,7 +261,7 @@ export function MyDeskView({
       const res = await apiClient.PATCH(
         "/api/v1/teams/{teamId}/workspaces/{workspaceId}/limits",
         {
-          params: { path: { teamId: team.id, workspaceId } },
+          params: { path: { teamId: team.id, workspaceId: draft.workspaceId } },
           body: { cpuMillicores, memoryMb, idleTimeoutMinutes },
         },
       );
@@ -269,7 +278,7 @@ export function MyDeskView({
         (prev) =>
           prev?.map((ws) => (ws.id === updated.id ? updated : ws)) ?? [updated],
       );
-      setLimitsOpen(false);
+      setLimitsDraft(null);
       setActionError(null);
     },
     onError: (err) => {
@@ -291,11 +300,15 @@ export function MyDeskView({
 
   const handleLimitsSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (activeWorkspace === undefined) {
+    if (
+      activeWorkspace === undefined ||
+      limitsDraft === null ||
+      limitsDraft.workspaceId !== activeWorkspace.id
+    ) {
       return;
     }
     setActionError(null);
-    updateLimitsMutation.mutate(activeWorkspace.id);
+    updateLimitsMutation.mutate(limitsDraft);
   };
 
   const activeTasks: ReadonlyArray<TaskCard> = (tasksQuery.data ?? [])
@@ -354,73 +367,84 @@ export function MyDeskView({
           </button>
         </div>
 
-        {activeWorkspace !== undefined && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {activeWorkspace.status !== "running" && (
-              <button
-                type="button"
-                disabled={lifecycleMutation.isPending}
-                onClick={() => {
-                  lifecycleMutation.mutate({
-                    workspaceId: activeWorkspace.id,
-                    action: "start",
-                  });
-                }}
-                className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
-              >
-                <PlayIcon className="h-3 w-3" />
-                <span>Start / Wake</span>
-              </button>
-            )}
-            {sleepLimitsEnabled && activeWorkspace.status === "running" && (
-              <button
-                type="button"
-                disabled={lifecycleMutation.isPending}
-                onClick={() => {
-                  lifecycleMutation.mutate({
-                    workspaceId: activeWorkspace.id,
-                    action: "sleep",
-                  });
-                }}
-                className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900 disabled:opacity-50"
-              >
-                <MoonIcon className="h-3 w-3" />
-                <span>Sleep</span>
-              </button>
-            )}
-            {activeWorkspace.status !== "stopped" && (
-              <button
-                type="button"
-                disabled={lifecycleMutation.isPending}
-                onClick={() => {
-                  lifecycleMutation.mutate({
-                    workspaceId: activeWorkspace.id,
-                    action: "stop",
-                  });
-                }}
-                className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900 disabled:opacity-50"
-              >
-                <SquareIcon className="h-3 w-3" />
-                <span>Stop</span>
-              </button>
-            )}
-            {sleepLimitsEnabled && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCpuInput(String(activeWorkspace.cpuMillicores));
-                  setRamInput(String(activeWorkspace.memoryMb));
-                  setIdleInput(String(activeWorkspace.idleTimeoutMinutes));
-                  setLimitsOpen((prev) => !prev);
-                }}
-                className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
-              >
-                <SlidersIcon className="h-3 w-3" />
-                <span>Limits</span>
-              </button>
-            )}
-          </div>
-        )}
+        {activeWorkspace !== undefined &&
+          (activeWorkspaceOwnerMatches ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeWorkspace.status !== "running" && (
+                <button
+                  type="button"
+                  disabled={lifecycleMutation.isPending}
+                  onClick={() => {
+                    lifecycleMutation.mutate({
+                      workspaceId: activeWorkspace.id,
+                      action: "start",
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                >
+                  <PlayIcon className="h-3 w-3" />
+                  <span>Start / Wake</span>
+                </button>
+              )}
+              {sleepLimitsEnabled && activeWorkspace.status === "running" && (
+                <button
+                  type="button"
+                  disabled={lifecycleMutation.isPending}
+                  onClick={() => {
+                    lifecycleMutation.mutate({
+                      workspaceId: activeWorkspace.id,
+                      action: "sleep",
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900 disabled:opacity-50"
+                >
+                  <MoonIcon className="h-3 w-3" />
+                  <span>Sleep</span>
+                </button>
+              )}
+              {activeWorkspace.status !== "stopped" && (
+                <button
+                  type="button"
+                  disabled={lifecycleMutation.isPending}
+                  onClick={() => {
+                    lifecycleMutation.mutate({
+                      workspaceId: activeWorkspace.id,
+                      action: "stop",
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900 disabled:opacity-50"
+                >
+                  <SquareIcon className="h-3 w-3" />
+                  <span>Stop</span>
+                </button>
+              )}
+              {sleepLimitsEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLimitsDraft((prev) =>
+                      prev !== null && prev.workspaceId === activeWorkspace.id
+                        ? null
+                        : {
+                            workspaceId: activeWorkspace.id,
+                            cpu: String(activeWorkspace.cpuMillicores),
+                            ram: String(activeWorkspace.memoryMb),
+                            idle: String(activeWorkspace.idleTimeoutMinutes),
+                          },
+                    );
+                  }}
+                  className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
+                >
+                  <SlidersIcon className="h-3 w-3" />
+                  <span>Limits</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <span className="border border-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-500">
+              Read-only · teammate workspace
+            </span>
+          ))}
       </div>
 
       {createOpen && (
@@ -465,68 +489,80 @@ export function MyDeskView({
         </form>
       )}
 
-      {limitsOpen && activeWorkspace !== undefined && (
-        <form
-          onSubmit={handleLimitsSubmit}
-          className="flex flex-wrap items-end gap-3 border border-zinc-800 bg-zinc-950 p-3.5 text-xs"
-        >
-          <div>
-            <label htmlFor="ws-cpu" className="block text-zinc-400">
-              CPU (millicores)
-            </label>
-            <input
-              id="ws-cpu"
-              type="number"
-              min={500}
-              max={8000}
-              value={cpuInput}
-              onChange={(e) => {
-                setCpuInput(e.target.value);
-              }}
-              className="mt-1 w-28 border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-zinc-100 tabular-nums"
-            />
-          </div>
-          <div>
-            <label htmlFor="ws-ram" className="block text-zinc-400">
-              RAM (MB)
-            </label>
-            <input
-              id="ws-ram"
-              type="number"
-              min={512}
-              max={8192}
-              value={ramInput}
-              onChange={(e) => {
-                setRamInput(e.target.value);
-              }}
-              className="mt-1 w-28 border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-zinc-100 tabular-nums"
-            />
-          </div>
-          <div>
-            <label htmlFor="ws-idle" className="block text-zinc-400">
-              Idle sleep (min)
-            </label>
-            <input
-              id="ws-idle"
-              type="number"
-              min={5}
-              max={240}
-              value={idleInput}
-              onChange={(e) => {
-                setIdleInput(e.target.value);
-              }}
-              className="mt-1 w-28 border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-zinc-100 tabular-nums"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={updateLimitsMutation.isPending}
-            className="border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+      {limitsDraft !== null &&
+        activeWorkspace !== undefined &&
+        activeWorkspaceOwnerMatches &&
+        limitsDraft.workspaceId === activeWorkspace.id && (
+          <form
+            onSubmit={handleLimitsSubmit}
+            className="flex flex-wrap items-end gap-3 border border-zinc-800 bg-zinc-950 p-3.5 text-xs"
           >
-            Save limits
-          </button>
-        </form>
-      )}
+            <div>
+              <label htmlFor="ws-cpu" className="block text-zinc-400">
+                CPU (millicores)
+              </label>
+              <input
+                id="ws-cpu"
+                type="number"
+                min={500}
+                max={8000}
+                value={limitsDraft.cpu}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLimitsDraft((prev) =>
+                    prev === null ? null : { ...prev, cpu: val },
+                  );
+                }}
+                className="mt-1 w-28 border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-zinc-100 tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="ws-ram" className="block text-zinc-400">
+                RAM (MB)
+              </label>
+              <input
+                id="ws-ram"
+                type="number"
+                min={512}
+                max={8192}
+                value={limitsDraft.ram}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLimitsDraft((prev) =>
+                    prev === null ? null : { ...prev, ram: val },
+                  );
+                }}
+                className="mt-1 w-28 border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-zinc-100 tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="ws-idle" className="block text-zinc-400">
+                Idle sleep (min)
+              </label>
+              <input
+                id="ws-idle"
+                type="number"
+                min={5}
+                max={240}
+                value={limitsDraft.idle}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLimitsDraft((prev) =>
+                    prev === null ? null : { ...prev, idle: val },
+                  );
+                }}
+                className="mt-1 w-28 border border-zinc-800 bg-zinc-900/50 px-2 py-1 font-mono text-zinc-100 tabular-nums"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={updateLimitsMutation.isPending}
+              className="border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+            >
+              Save limits
+            </button>
+          </form>
+        )}
 
       {sleptNotice !== null && (
         <p className="border border-amber-900/60 bg-amber-950/20 px-3 py-1.5 text-xs text-amber-300">
@@ -733,6 +769,15 @@ export function MyDeskView({
             </div>
           </aside>
         </div>
+      )}
+
+      {taskBoardEnabled && tasksQuery.isError && (
+        <p
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 px-3 py-1.5 text-xs text-red-300"
+        >
+          {extractApiErrorMessage(tasksQuery.error, "Failed to load active tasks")}
+        </p>
       )}
 
       {taskBoardEnabled && activeTasks.length > 0 && (

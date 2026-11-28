@@ -289,6 +289,76 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 		t.Fatalf("idempotent ApplyRepoSync() = %+v, err = %v", reSyncRes, err)
 	}
 
+	// Move synced card gh-101 to in_progress; subsequent open upstream sync preserves in_progress, then closed advances to done.
+	tasksList, err := repo.ListTeamTasks(ctx, team.ID)
+	if err != nil || len(tasksList) == 0 {
+		t.Fatalf("ListTeamTasks() = %+v, err = %v", tasksList, err)
+	}
+	syncedCard := tasksList[0]
+	movedCard, err := repo.UpdateTaskCard(ctx, store.UpdateTaskParams{
+		TeamID:   team.ID,
+		TaskID:   syncedCard.ID,
+		Title:    syncedCard.Title,
+		Kind:     syncedCard.Kind,
+		Status:   "in_progress",
+		Priority: syncedCard.Priority,
+	})
+	if err != nil || movedCard.Status != "in_progress" {
+		t.Fatalf("UpdateTaskCard(in_progress) = %+v, err = %v", movedCard, err)
+	}
+	if _, err := repo.ApplyRepoSync(ctx, store.ApplyRepoSyncParams{
+		TeamID:       team.ID,
+		RepoID:       repoRec.ID,
+		MemberID:     team.CurrentMemberID,
+		NewCursor:    "2026-11-28T12:05:00Z",
+		NewCommitSHA: "abc1234",
+		Events: []store.SyncEventInput{
+			{
+				ExternalEventID: "github:gh-101:2026-11-28T12:05:00Z",
+				EventType:       "issue_sync",
+				ExternalIssueID: "gh-101",
+				Title:           "Sync issue 101 edited",
+				Kind:            "bug",
+				Status:          "todo",
+				PRStatus:        "none",
+				CursorValue:     "2026-11-28T12:05:00Z",
+				CommitSHA:       "abc1234",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("ApplyRepoSync(open edit) error = %v", err)
+	}
+	afterOpenEdit, err := repo.GetTaskCard(ctx, team.ID, syncedCard.ID)
+	if err != nil || afterOpenEdit.Status != "in_progress" || afterOpenEdit.Title != "Sync issue 101 edited" {
+		t.Fatalf("expected in_progress preserved and title updated, got %+v, err = %v", afterOpenEdit, err)
+	}
+	if _, err := repo.ApplyRepoSync(ctx, store.ApplyRepoSyncParams{
+		TeamID:       team.ID,
+		RepoID:       repoRec.ID,
+		MemberID:     team.CurrentMemberID,
+		NewCursor:    "2026-11-28T12:10:00Z",
+		NewCommitSHA: "abc1234",
+		Events: []store.SyncEventInput{
+			{
+				ExternalEventID: "github:gh-101:2026-11-28T12:10:00Z",
+				EventType:       "issue_sync",
+				ExternalIssueID: "gh-101",
+				Title:           "Sync issue 101 edited",
+				Kind:            "bug",
+				Status:          "done",
+				PRStatus:        "none",
+				CursorValue:     "2026-11-28T12:10:00Z",
+				CommitSHA:       "abc1234",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("ApplyRepoSync(closed) error = %v", err)
+	}
+	afterClosed, err := repo.GetTaskCard(ctx, team.ID, syncedCard.ID)
+	if err != nil || afterClosed.Status != "done" {
+		t.Fatalf("expected closed upstream event to set done, got %+v, err = %v", afterClosed, err)
+	}
+
 	taskRec, err := repo.CreateTaskCard(ctx, store.CreateTaskParams{
 		TeamID:            team.ID,
 		RepoID:            repoRec.ID,

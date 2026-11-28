@@ -148,10 +148,20 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 		return CreateWorkspace403JSONResponse(aclErr), nil
 	}
 
-	if request.Body == nil || strings.TrimSpace(request.Body.Name) == "" {
+	wsName := ""
+	if request.Body != nil {
+		wsName = strings.TrimSpace(request.Body.Name)
+	}
+	if wsName == "" {
 		return CreateWorkspace400JSONResponse{
 			Code:    INVALIDARGUMENT,
 			Message: "workspace name is required",
+		}, nil
+	}
+	if len(wsName) > 100 {
+		return CreateWorkspace400JSONResponse{
+			Code:    INVALIDARGUMENT,
+			Message: "workspace name must not exceed 100 characters",
 		}, nil
 	}
 
@@ -204,7 +214,7 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 		teamID,
 		member.ID,
 		repoID,
-		strings.TrimSpace(request.Body.Name),
+		wsName,
 		branchName,
 		cpuMillicores,
 		memoryMB,
@@ -307,9 +317,11 @@ func (s *Server) SleepWorkspace(ctx context.Context, request SleepWorkspaceReque
 		}, nil
 	}
 
-	if err := s.workspaceAdapter.Sleep(ctx, ws.ExternalWorkspaceID); err != nil {
-		slog.WarnContext(ctx, "workspace sleep failed", "workspace_id", ws.ID, "error", err)
-		return SleepWorkspace503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "workspace backend unavailable"}, nil
+	if strings.TrimSpace(ws.ExternalWorkspaceID) != "" {
+		if err := s.workspaceAdapter.Sleep(ctx, ws.ExternalWorkspaceID); err != nil {
+			slog.WarnContext(ctx, "workspace sleep failed", "workspace_id", ws.ID, "error", err)
+			return SleepWorkspace503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "workspace backend unavailable"}, nil
+		}
 	}
 
 	updated, err := s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
@@ -364,9 +376,11 @@ func (s *Server) StopWorkspace(ctx context.Context, request StopWorkspaceRequest
 		}, nil
 	}
 
-	if err := s.workspaceAdapter.Stop(ctx, ws.ExternalWorkspaceID); err != nil {
-		slog.WarnContext(ctx, "workspace stop failed", "workspace_id", ws.ID, "error", err)
-		return StopWorkspace503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "workspace backend unavailable"}, nil
+	if strings.TrimSpace(ws.ExternalWorkspaceID) != "" {
+		if err := s.workspaceAdapter.Stop(ctx, ws.ExternalWorkspaceID); err != nil {
+			slog.WarnContext(ctx, "workspace stop failed", "workspace_id", ws.ID, "error", err)
+			return StopWorkspace503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "workspace backend unavailable"}, nil
+		}
 	}
 
 	updated, err := s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
@@ -411,6 +425,9 @@ func (s *Server) UpdateWorkspaceLimits(ctx context.Context, request UpdateWorksp
 		return UpdateWorkspaceLimits400JSONResponse{Code: INVALIDARGUMENT, Message: "request body is required"}, nil
 	}
 
+	s.workspaceMu.Lock()
+	defer s.workspaceMu.Unlock()
+
 	ws, err := s.repo.GetPersonalWorkspace(ctx, teamID, request.WorkspaceId.String())
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -439,6 +456,28 @@ func (s *Server) UpdateWorkspaceLimits(ctx context.Context, request UpdateWorksp
 	}
 	if limitErr := validateWorkspaceLimits(cpu, mem, idle); limitErr != "" {
 		return UpdateWorkspaceLimits400JSONResponse{Code: INVALIDARGUMENT, Message: limitErr}, nil
+	}
+
+	isRunning := ws.Status == string(WorkspaceStatusRunning)
+	if isRunning && mem > ws.MemoryMB {
+		if _, budgetErr := s.sleepManager.EnsureMemoryBudget(ctx, mem-ws.MemoryMB, ws.ID); budgetErr != nil {
+			if errors.Is(budgetErr, workspace.ErrMemoryBudgetExceeded) {
+				return UpdateWorkspaceLimits409JSONResponse{Code: CONFLICT, Message: budgetErr.Error()}, nil
+			}
+			return UpdateWorkspaceLimits503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "workspace backend unavailable"}, nil
+		}
+	}
+
+	if strings.TrimSpace(ws.ExternalWorkspaceID) != "" {
+		if syncErr := s.workspaceAdapter.UpdateLimits(ctx, ws.ExternalWorkspaceID, workspace.LimitsUpdate{
+			CPUMillicores:      cpu,
+			MemoryMB:           mem,
+			IdleTimeoutMinutes: idle,
+			Running:            isRunning,
+		}); syncErr != nil {
+			slog.WarnContext(ctx, "workspace limits sync to coder failed", "workspace_id", ws.ID, "error", syncErr)
+			return UpdateWorkspaceLimits503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "workspace backend unavailable"}, nil
+		}
 	}
 
 	updated, err := s.repo.UpdateWorkspaceLimits(ctx, store.UpdateWorkspaceLimitsParams{
@@ -514,12 +553,6 @@ func (s *Server) provisionAndStartWorkspace(
 		return store.WorkspaceRecord{}, nil, SOURCEUNAVAILABLE, "failed to resolve team model auth policy", http.StatusServiceUnavailable
 	}
 
-	sleptIDs, err := s.sleepManager.EnsureMemoryBudget(ctx, memoryMB, "")
-	if err != nil {
-		code, msg, httpStatus := mapWorkspaceLaunchError(err)
-		return store.WorkspaceRecord{}, nil, code, msg, httpStatus
-	}
-
 	created, err := s.repo.CreatePersonalWorkspace(ctx, store.CreateWorkspaceParams{
 		TeamID:                     teamID,
 		MemberID:                   memberID,
@@ -558,6 +591,24 @@ func (s *Server) provisionAndStartWorkspace(
 		if repoRec, repoErr := s.repo.GetGitRepository(ctx, teamID, repoID); repoErr == nil {
 			repoURL = repoRec.RemoteURL
 		}
+	}
+
+	s.workspaceMu.Lock()
+	defer s.workspaceMu.Unlock()
+
+	evicted, err := s.sleepManager.EnsureMemoryBudget(ctx, memoryMB, created.ID)
+	if err != nil {
+		_, _ = s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
+			TeamID:                teamID,
+			WorkspaceID:           created.ID,
+			Status:                string(WorkspaceStatusError),
+			HarnessURL:            created.HarnessURL,
+			ExternalWorkspaceID:   created.ExternalWorkspaceID,
+			CredentialMountPolicy: created.CredentialMountPolicy,
+			DirectLoginAllowed:    created.DirectLoginAllowed,
+		})
+		errCode, errMsg, httpStatus := mapWorkspaceLaunchError(err)
+		return store.WorkspaceRecord{}, nil, errCode, errMsg, httpStatus
 	}
 
 	inst, err := s.workspaceAdapter.Provision(ctx, workspace.ProvisionRequest{
@@ -599,14 +650,16 @@ func (s *Server) provisionAndStartWorkspace(
 		return store.WorkspaceRecord{}, nil, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
 	}
 
-	return updated, sleptIDs, "", "", http.StatusCreated
+	return updated, filterTeamEvictedIDs(evicted, teamID), "", "", http.StatusCreated
 }
 
 func (s *Server) startExistingWorkspace(ctx context.Context, ws store.WorkspaceRecord) ([]string, store.WorkspaceRecord, ErrorCode, string, int) {
-	sleptIDs, err := s.sleepManager.EnsureMemoryBudget(ctx, ws.MemoryMB, ws.ID)
-	if err != nil {
-		code, msg, httpStatus := mapWorkspaceLaunchError(err)
-		return nil, store.WorkspaceRecord{}, code, msg, httpStatus
+	if ws.Status == string(WorkspaceStatusRunning) {
+		touched, touchErr := s.repo.TouchWorkspaceHeartbeat(ctx, ws.TeamID, ws.ID)
+		if touchErr != nil {
+			return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+		}
+		return []string{}, touched, "", "", http.StatusOK
 	}
 
 	spec, code, msg, specStatus := s.buildHarnessLaunchSpec(ctx, ws.TeamID, ws.MemberID, ws.ID, ws.BranchName)
@@ -614,47 +667,74 @@ func (s *Server) startExistingWorkspace(ctx context.Context, ws store.WorkspaceR
 		return nil, store.WorkspaceRecord{}, code, msg, specStatus
 	}
 
-	extID := ws.ExternalWorkspaceID
+	s.workspaceMu.Lock()
+	defer s.workspaceMu.Unlock()
+
+	freshWS, err := s.repo.GetPersonalWorkspace(ctx, ws.TeamID, ws.ID)
+	if err != nil {
+		return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+	}
+	if freshWS.Status == string(WorkspaceStatusRunning) {
+		touched, touchErr := s.repo.TouchWorkspaceHeartbeat(ctx, freshWS.TeamID, freshWS.ID)
+		if touchErr != nil {
+			return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+		}
+		return []string{}, touched, "", "", http.StatusOK
+	}
+
+	evicted, err := s.sleepManager.EnsureMemoryBudget(ctx, freshWS.MemoryMB, freshWS.ID)
+	if err != nil {
+		errCode, errMsg, httpStatus := mapWorkspaceLaunchError(err)
+		return nil, store.WorkspaceRecord{}, errCode, errMsg, httpStatus
+	}
+
+	extID := freshWS.ExternalWorkspaceID
 	var inst workspace.InstanceStatus
 	if extID == "" {
 		repoURL := ""
-		if ws.RepoID != "" {
-			if repoRec, repoErr := s.repo.GetGitRepository(ctx, ws.TeamID, ws.RepoID); repoErr == nil {
+		if freshWS.RepoID != "" {
+			if repoRec, repoErr := s.repo.GetGitRepository(ctx, freshWS.TeamID, freshWS.RepoID); repoErr == nil {
 				repoURL = repoRec.RemoteURL
 			}
 		}
 		inst, err = s.workspaceAdapter.Provision(ctx, workspace.ProvisionRequest{
-			TeamID:             ws.TeamID,
-			MemberID:           ws.MemberID,
-			WorkspaceID:        ws.ID,
-			Name:               ws.Name,
+			TeamID:             freshWS.TeamID,
+			MemberID:           freshWS.MemberID,
+			WorkspaceID:        freshWS.ID,
+			Name:               freshWS.Name,
 			RepoRemoteURL:      repoURL,
-			BranchName:         ws.BranchName,
-			CPUMillicores:      ws.CPUMillicores,
-			MemoryMB:           ws.MemoryMB,
-			IdleTimeoutMinutes: ws.IdleTimeoutMinutes,
+			BranchName:         freshWS.BranchName,
+			CPUMillicores:      freshWS.CPUMillicores,
+			MemoryMB:           freshWS.MemoryMB,
+			IdleTimeoutMinutes: freshWS.IdleTimeoutMinutes,
 			HarnessSpec:        spec,
 		})
 	} else {
-		inst, err = s.workspaceAdapter.Start(ctx, extID, spec)
+		inst, err = s.workspaceAdapter.Start(ctx, workspace.StartRequest{
+			ExternalWorkspaceID: extID,
+			CPUMillicores:       freshWS.CPUMillicores,
+			MemoryMB:            freshWS.MemoryMB,
+			IdleTimeoutMinutes:  freshWS.IdleTimeoutMinutes,
+			HarnessSpec:         spec,
+		})
 	}
 	if err != nil {
 		_, _ = s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
-			TeamID:                ws.TeamID,
-			WorkspaceID:           ws.ID,
+			TeamID:                freshWS.TeamID,
+			WorkspaceID:           freshWS.ID,
 			Status:                string(WorkspaceStatusError),
-			HarnessURL:            ws.HarnessURL,
-			ExternalWorkspaceID:   ws.ExternalWorkspaceID,
-			CredentialMountPolicy: ws.CredentialMountPolicy,
-			DirectLoginAllowed:    ws.DirectLoginAllowed,
+			HarnessURL:            freshWS.HarnessURL,
+			ExternalWorkspaceID:   freshWS.ExternalWorkspaceID,
+			CredentialMountPolicy: freshWS.CredentialMountPolicy,
+			DirectLoginAllowed:    freshWS.DirectLoginAllowed,
 		})
-		slog.WarnContext(ctx, "workspace start failed", "workspace_id", ws.ID, "error", err)
+		slog.WarnContext(ctx, "workspace start failed", "workspace_id", freshWS.ID, "error", err)
 		return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "workspace backend unavailable", http.StatusServiceUnavailable
 	}
 
 	updated, err := s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
-		TeamID:                ws.TeamID,
-		WorkspaceID:           ws.ID,
+		TeamID:                freshWS.TeamID,
+		WorkspaceID:           freshWS.ID,
 		Status:                string(WorkspaceStatusRunning),
 		HarnessURL:            inst.HarnessURL,
 		ExternalWorkspaceID:   inst.ExternalWorkspaceID,
@@ -665,7 +745,17 @@ func (s *Server) startExistingWorkspace(ctx context.Context, ws store.WorkspaceR
 		return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
 	}
 
-	return sleptIDs, updated, "", "", http.StatusOK
+	return filterTeamEvictedIDs(evicted, freshWS.TeamID), updated, "", "", http.StatusOK
+}
+
+func filterTeamEvictedIDs(evicted []workspace.EvictedWorkspace, teamID string) []string {
+	ids := make([]string, 0, len(evicted))
+	for _, ev := range evicted {
+		if ev.TeamID == teamID {
+			ids = append(ids, ev.ID)
+		}
+	}
+	return ids
 }
 
 func validateWorkspaceLimits(cpuMillicores, memoryMB, idleTimeoutMinutes int32) string {

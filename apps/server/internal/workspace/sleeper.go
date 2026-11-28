@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -48,12 +49,23 @@ func NewSleepManager(store SleepStore, adapter Adapter, maxTotalMemoryMB int32) 
 	}
 }
 
+// EvictedWorkspace identifies a workspace slept by LRU budget enforcement along with its owning team.
+type EvictedWorkspace struct {
+	ID     string
+	TeamID string
+}
+
 // EnsureMemoryBudget sleeps least-recently-used running workspaces until additionalMemoryMB fits within budget.
-func (m *SleepManager) EnsureMemoryBudget(ctx context.Context, additionalMemoryMB int32, excludeWorkspaceID string) ([]string, error) {
+// It pre-plans evictions before sleeping any workspace so insufficient reclaimable memory leaves running workspaces untouched.
+func (m *SleepManager) EnsureMemoryBudget(ctx context.Context, additionalMemoryMB int32, excludeWorkspaceID string) ([]EvictedWorkspace, error) {
 	if m.store == nil || m.adapter == nil {
 		return nil, ErrWorkspaceBackendUnavailable
 	}
-	if int64(additionalMemoryMB) > int64(m.maxTotalMemoryMB) {
+	if additionalMemoryMB <= 0 {
+		return []EvictedWorkspace{}, nil
+	}
+	budget := int64(m.maxTotalMemoryMB)
+	if int64(additionalMemoryMB) > budget {
 		return nil, fmt.Errorf("%w: requested %d MB exceeds host limit %d MB", ErrMemoryBudgetExceeded, additionalMemoryMB, m.maxTotalMemoryMB)
 	}
 
@@ -61,10 +73,8 @@ func (m *SleepManager) EnsureMemoryBudget(ctx context.Context, additionalMemoryM
 	if err != nil {
 		return nil, err
 	}
-
-	budget := int64(m.maxTotalMemoryMB)
 	if usedMB+int64(additionalMemoryMB) <= budget {
-		return []string{}, nil
+		return []EvictedWorkspace{}, nil
 	}
 
 	lruList, err := m.store.ListRunningWorkspacesLRU(ctx)
@@ -72,34 +82,45 @@ func (m *SleepManager) EnsureMemoryBudget(ctx context.Context, additionalMemoryM
 		return nil, err
 	}
 
-	sleptIDs := make([]string, 0)
+	simulatedUsed := usedMB
+	planned := make([]RunningWorkspace, 0)
 	for _, candidate := range lruList {
-		if usedMB+int64(additionalMemoryMB) <= budget {
+		if simulatedUsed+int64(additionalMemoryMB) <= budget {
 			break
 		}
 		if candidate.ID == excludeWorkspaceID {
 			continue
 		}
-		if err := m.adapter.Sleep(ctx, candidate.ExternalWorkspaceID); err != nil {
-			return sleptIDs, err
+		planned = append(planned, candidate)
+		simulatedUsed -= int64(candidate.MemoryMB)
+		if simulatedUsed < 0 {
+			simulatedUsed = 0
+		}
+	}
+
+	if simulatedUsed+int64(additionalMemoryMB) > budget {
+		return nil, fmt.Errorf("%w: insufficient reclaimable memory", ErrMemoryBudgetExceeded)
+	}
+
+	slept := make([]EvictedWorkspace, 0, len(planned))
+	for _, candidate := range planned {
+		if strings.TrimSpace(candidate.ExternalWorkspaceID) != "" {
+			if err := m.adapter.Sleep(ctx, candidate.ExternalWorkspaceID); err != nil {
+				return slept, err
+			}
 		}
 		if err := m.store.MarkWorkspaceSleeping(ctx, candidate.TeamID, candidate.ID); err != nil {
-			return sleptIDs, err
+			return slept, err
 		}
-		usedMB -= int64(candidate.MemoryMB)
-		if usedMB < 0 {
-			usedMB = 0
-		}
-		sleptIDs = append(sleptIDs, candidate.ID)
+		slept = append(slept, EvictedWorkspace{
+			ID:     candidate.ID,
+			TeamID: candidate.TeamID,
+		})
 	}
-
-	if usedMB+int64(additionalMemoryMB) > budget {
-		return sleptIDs, fmt.Errorf("%w: insufficient reclaimable memory", ErrMemoryBudgetExceeded)
-	}
-	return sleptIDs, nil
+	return slept, nil
 }
 
-// SleepIdleWorkspaces puts all running workspaces past their idle timeout to sleep.
+// SleepIdleWorkspaces puts all running workspaces past their idle timeout to sleep, continuing past single-workspace errors.
 func (m *SleepManager) SleepIdleWorkspaces(ctx context.Context, now time.Time) ([]string, error) {
 	if m.store == nil || m.adapter == nil {
 		return nil, ErrWorkspaceBackendUnavailable
@@ -111,14 +132,19 @@ func (m *SleepManager) SleepIdleWorkspaces(ctx context.Context, now time.Time) (
 	}
 
 	sleptIDs := make([]string, 0, len(idle))
+	var errs []error
 	for _, ws := range idle {
-		if err := m.adapter.Sleep(ctx, ws.ExternalWorkspaceID); err != nil {
-			return sleptIDs, err
+		if strings.TrimSpace(ws.ExternalWorkspaceID) != "" {
+			if sleepErr := m.adapter.Sleep(ctx, ws.ExternalWorkspaceID); sleepErr != nil {
+				errs = append(errs, fmt.Errorf("sleep workspace %s: %w", ws.ID, sleepErr))
+				continue
+			}
 		}
-		if err := m.store.MarkWorkspaceSleeping(ctx, ws.TeamID, ws.ID); err != nil {
-			return sleptIDs, err
+		if markErr := m.store.MarkWorkspaceSleeping(ctx, ws.TeamID, ws.ID); markErr != nil {
+			errs = append(errs, fmt.Errorf("mark sleeping %s: %w", ws.ID, markErr))
+			continue
 		}
 		sleptIDs = append(sleptIDs, ws.ID)
 	}
-	return sleptIDs, nil
+	return sleptIDs, errors.Join(errs...)
 }

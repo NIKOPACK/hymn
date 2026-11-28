@@ -3,9 +3,11 @@ package modelauth
 
 import (
 	"fmt"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // CredentialMountPolicy describes how workspace containers obtain AI model credentials.
@@ -86,25 +88,74 @@ func ValidateGatewayURL(raw string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid gateway URL: %w", err)
 	}
+	if err := validateSafeHTTPURL(parsed, true); err != nil {
+		return "", fmt.Errorf("invalid gateway URL: %w", err)
+	}
+	return strings.TrimRight(parsed.String(), "/"), nil
+}
+
+// WrapHTTPClient returns a shallow-copied HTTP client enforcing safe redirect checks.
+func WrapHTTPClient(client *http.Client, defaultTimeout time.Duration, sameOriginOnly bool) *http.Client {
+	if client == nil {
+		return &http.Client{
+			Timeout:       defaultTimeout,
+			CheckRedirect: CheckSafeRedirect(sameOriginOnly),
+		}
+	}
+	copied := *client
+	if copied.CheckRedirect == nil {
+		copied.CheckRedirect = CheckSafeRedirect(sameOriginOnly)
+	}
+	return &copied
+}
+
+// CheckSafeRedirect blocks SSRF metadata redirects, deep chains, and optionally cross-origin redirects.
+func CheckSafeRedirect(sameOriginOnly bool) func(req *http.Request, via []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return fmt.Errorf("stopped after %d redirects", len(via))
+		}
+		if req.URL == nil {
+			return fmt.Errorf("redirect missing target URL")
+		}
+		if err := validateSafeHTTPURL(req.URL, false); err != nil {
+			return fmt.Errorf("unsafe redirect target: %w", err)
+		}
+		if len(via) > 0 && via[0].URL != nil {
+			origin := via[0].URL
+			sameOrigin := strings.EqualFold(req.URL.Scheme, origin.Scheme) && strings.EqualFold(req.URL.Host, origin.Host)
+			if sameOriginOnly && !sameOrigin {
+				return fmt.Errorf("cross-origin redirect to %q is forbidden", req.URL.Host)
+			}
+			if !sameOrigin {
+				req.Header.Del("Authorization")
+				req.Header.Del("Coder-Session-Token")
+			}
+		}
+		return nil
+	}
+}
+
+func validateSafeHTTPURL(parsed *url.URL, forbidQueryFragment bool) error {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("invalid gateway URL: scheme must be http or https")
+		return fmt.Errorf("scheme must be http or https")
 	}
 	if parsed.Host == "" {
-		return "", fmt.Errorf("invalid gateway URL: host is required")
+		return fmt.Errorf("host is required")
 	}
 	if parsed.User != nil {
-		return "", fmt.Errorf("invalid gateway URL: embedded credentials are forbidden")
+		return fmt.Errorf("embedded credentials are forbidden")
 	}
-	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" {
-		return "", fmt.Errorf("invalid gateway URL: query parameters and fragments are forbidden")
+	if forbidQueryFragment && (parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "") {
+		return fmt.Errorf("query parameters and fragments are forbidden")
 	}
 
 	hostname := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
 	if hostname == "" {
-		return "", fmt.Errorf("invalid gateway URL: host is required")
+		return fmt.Errorf("host is required")
 	}
 	if isForbiddenMetadataHost(hostname) {
-		return "", fmt.Errorf("invalid gateway URL: cloud metadata host is forbidden")
+		return fmt.Errorf("cloud metadata host is forbidden")
 	}
 	if ip, ipErr := netip.ParseAddr(hostname); ipErr == nil {
 		unmapped := ip.Unmap()
@@ -113,11 +164,10 @@ func ValidateGatewayURL(raw string) (string, error) {
 			unmapped.IsUnspecified() ||
 			unmapped == alibabaMetadataIP ||
 			unmapped == awsIPv6MetadataIP {
-			return "", fmt.Errorf("invalid gateway URL: link-local, unspecified, or metadata IP is forbidden")
+			return fmt.Errorf("link-local, unspecified, or metadata IP is forbidden")
 		}
 	}
-
-	return strings.TrimRight(parsed.String(), "/"), nil
+	return nil
 }
 
 func isForbiddenMetadataHost(hostname string) bool {

@@ -247,4 +247,30 @@ func TestLiteLLMAdapterCheckHealthAndIssueKey(t *testing.T) {
 			t.Fatalf("expected ErrGatewayUnavailable when master key missing, got %v", err)
 		}
 	})
+
+	t.Run("redirect to metadata host or cross-origin fails closed", func(t *testing.T) {
+		t.Parallel()
+		for _, target := range []string{"http://169.254.169.254/latest/meta-data", "https://evil.example.com/key"} {
+			client := &http.Client{
+				Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Host == "litellm:4000" {
+						hdr := make(http.Header)
+						hdr.Set("Location", target)
+						return &http.Response{
+							StatusCode: http.StatusFound,
+							Body:       io.NopCloser(strings.NewReader("")),
+							Header:     hdr,
+							Request:    req,
+						}, nil
+					}
+					t.Fatalf("client followed forbidden redirect to %s", req.URL.String())
+					return nil, nil
+				}),
+			}
+			adapter := modelauth.NewLiteLLMAdapter(client, "sk-master-secret")
+			if err := adapter.CheckHealth(context.Background(), "http://litellm:4000"); !errors.Is(err, modelauth.ErrGatewayUnavailable) {
+				t.Fatalf("CheckHealth(redirect %s) err = %v, want ErrGatewayUnavailable", target, err)
+			}
+		}
+	})
 }

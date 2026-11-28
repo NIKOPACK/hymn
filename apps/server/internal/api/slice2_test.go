@@ -16,6 +16,7 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
 	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
 	"github.com/hymn-dev/hymn/apps/server/internal/harness"
+	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
 	"github.com/hymn-dev/hymn/apps/server/internal/workspace"
 )
@@ -47,8 +48,10 @@ type fakeWorkspaceAdapter struct {
 	startErr        error
 	sleepErr        error
 	stopErr         error
+	updateLimitsErr error
 	sleptExternal   []string
 	stoppedExternal []string
+	limitUpdates    []workspace.LimitsUpdate
 	lastHarnessSpec harness.LaunchEnvSpec
 	counter         int
 }
@@ -67,14 +70,14 @@ func (f *fakeWorkspaceAdapter) Provision(_ context.Context, req workspace.Provis
 	}, nil
 }
 
-func (f *fakeWorkspaceAdapter) Start(_ context.Context, externalWorkspaceID string, spec harness.LaunchEnvSpec) (workspace.InstanceStatus, error) {
-	f.lastHarnessSpec = spec
+func (f *fakeWorkspaceAdapter) Start(_ context.Context, req workspace.StartRequest) (workspace.InstanceStatus, error) {
+	f.lastHarnessSpec = req.HarnessSpec
 	if f.startErr != nil {
 		return workspace.InstanceStatus{}, f.startErr
 	}
 	return workspace.InstanceStatus{
-		ExternalWorkspaceID: externalWorkspaceID,
-		HarnessURL:          "https://coder.hymn.test/@user/" + externalWorkspaceID,
+		ExternalWorkspaceID: req.ExternalWorkspaceID,
+		HarnessURL:          "https://coder.hymn.test/@user/" + req.ExternalWorkspaceID,
 		Status:              "running",
 	}, nil
 }
@@ -95,6 +98,14 @@ func (f *fakeWorkspaceAdapter) Stop(_ context.Context, externalWorkspaceID strin
 	return nil
 }
 
+func (f *fakeWorkspaceAdapter) UpdateLimits(_ context.Context, _ string, limits workspace.LimitsUpdate) error {
+	if f.updateLimitsErr != nil {
+		return f.updateLimitsErr
+	}
+	f.limitUpdates = append(f.limitUpdates, limits)
+	return nil
+}
+
 func testSealer(t *testing.T) crypto.Sealer {
 	t.Helper()
 	key := base64.StdEncoding.EncodeToString([]byte("01234567890123456789012345678901"))
@@ -111,7 +122,7 @@ func newSlice2Server(
 	sealer crypto.Sealer,
 	gitAd *fakeGitAdapter,
 	wsAd *fakeWorkspaceAdapter,
-	gwAd *fakeGateway,
+	gwAd modelauth.GatewayAdapter,
 	maxMemMB int32,
 ) (*api.Server, http.Handler) {
 	t.Helper()
@@ -502,6 +513,230 @@ func TestSlice2LaunchTaskDeskWorkspacesLRUAndCapabilities(t *testing.T) {
 	if startRes.Code != http.StatusOK {
 		t.Fatalf("start workspace = %d: %s", startRes.Code, startRes.Body.String())
 	}
+}
+
+func TestSlice2HardeningIsolationLimitsAndSync(t *testing.T) {
+	repo := newFakeRepo()
+	gitAd := &fakeGitAdapter{
+		syncResult: gitadapter.SyncResult{
+			NewBookmark: gitadapter.SyncBookmark{
+				LastSyncedEventCursor: "2026-11-28T12:00:00Z",
+				LastCommitSHA:         "sha-init",
+			},
+			Events: []gitadapter.SyncEvent{
+				{
+					ExternalEventID: "gh:10:open1",
+					EventType:       "issue_sync",
+					ExternalIssueID: "gh-10",
+					Title:           "Original Issue",
+					Kind:            "task",
+					Status:          "todo",
+					PRStatus:        "none",
+					CursorValue:     "2026-11-28T12:00:00Z",
+					CommitSHA:       "sha-init",
+				},
+			},
+		},
+	}
+	wsAd := &fakeWorkspaceAdapter{}
+	gwAd := &fakeGateway{}
+	srv := api.NewServer(api.ServerOptions{
+		Version:                   "0.1.0-test",
+		Repo:                      repo,
+		ACLEngine:                 acl.NewEgalitarianEngine(repo),
+		GatewayAdapter:            gwAd,
+		Sealer:                    testSealer(t),
+		GitAdapter:                gitAd,
+		HarnessAdapter:            harness.NewT3CodeAdapter(gwAd, "http://litellm:4000"),
+		WorkspaceAdapter:          wsAd,
+		RegistrationMode:          config.RegistrationOpen,
+		LiteLLMBaseURL:            "http://litellm:4000",
+		ForgejoBaseURL:            "http://forgejo:3000",
+		WorkspaceMaxTotalMemoryMB: 4096,
+	})
+	h := api.NewHTTPHandler(srv)
+
+	cookieA, teamA := registerAndCreateTeam(t, h, "teama@hymn.dev", "User A", "Alpha", "byos")
+	cookieB, teamB := registerAndCreateTeam(t, h, "teamb@hymn.dev", "User B", "Beta", "litellm_gateway")
+
+	// Team A creates a 3072 MB running workspace.
+	wsARes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/workspaces", map[string]any{
+		"name":       "alpha-desk",
+		"branchName": "feat/alpha",
+		"memoryMb":   3072,
+	}, cookieA)
+	if wsARes.Code != http.StatusCreated {
+		t.Fatalf("create alpha-desk = %d: %s", wsARes.Code, wsARes.Body.String())
+	}
+	var wsA api.WorkspaceActionResponse
+	_ = json.NewDecoder(wsARes.Body).Decode(&wsA)
+
+	// Calling StartWorkspace on already-running workspace short-circuits and never double-counts RAM.
+	reStart := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/workspaces/"+wsA.Workspace.Id.String()+"/start", nil, cookieA)
+	if reStart.Code != http.StatusOK {
+		t.Fatalf("restart running = %d: %s", reStart.Code, reStart.Body.String())
+	}
+	var reStartBody api.WorkspaceActionResponse
+	_ = json.NewDecoder(reStart.Body).Decode(&reStartBody)
+	if len(reStartBody.SleptWorkspaceIds) != 0 || len(wsAd.sleptExternal) != 0 {
+		t.Fatalf("starting running workspace should not evict anything: %+v", reStartBody.SleptWorkspaceIds)
+	}
+
+	// LiteLLM failure during Team B create fails closed 503 WITHOUT sleeping Team A's workspace.
+	_, srvNoGW := newSlice2Server(t, repo, testSealer(t), gitAd, wsAd, &failingKeyGateway{}, 4096)
+	failBRes := doJSONRequest(t, srvNoGW, http.MethodPost, "/api/v1/teams/"+teamB.Id.String()+"/workspaces", map[string]any{
+		"name":       "beta-fail",
+		"branchName": "feat/beta-fail",
+		"memoryMb":   2048,
+	}, cookieB)
+	if failBRes.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when gateway key fails, got %d", failBRes.Code)
+	}
+	if len(wsAd.sleptExternal) != 0 {
+		t.Fatalf("Team A workspace was prematurely slept before harness spec check: %v", wsAd.sleptExternal)
+	}
+
+	// Find that failed error workspace and confirm StopWorkspace succeeds cleanly with empty external ID.
+	wsListB := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamB.Id.String()+"/workspaces", nil, cookieB)
+	var listB api.PersonalWorkspaceListResponse
+	_ = json.NewDecoder(wsListB.Body).Decode(&listB)
+	var errWsID string
+	for _, w := range listB.Items {
+		if w.Status == api.WorkspaceStatusError {
+			errWsID = w.Id.String()
+		}
+	}
+	if errWsID == "" {
+		t.Fatalf("expected error workspace persisted in Team B")
+	}
+	stopErrWs := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamB.Id.String()+"/workspaces/"+errWsID+"/stop", nil, cookieB)
+	if stopErrWs.Code != http.StatusOK {
+		t.Fatalf("stop error workspace = %d: %s", stopErrWs.Code, stopErrWs.Body.String())
+	}
+
+	// Team B launches valid 2048 MB workspace: sleeps Team A's 3072 MB workspace globally,
+	// but Team B's response SleptWorkspaceIds must NOT leak Team A's workspace UUID.
+	wsBRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamB.Id.String()+"/workspaces", map[string]any{
+		"name":       "beta-desk",
+		"branchName": "feat/beta",
+		"memoryMb":   2048,
+	}, cookieB)
+	if wsBRes.Code != http.StatusCreated {
+		t.Fatalf("create beta-desk = %d: %s", wsBRes.Code, wsBRes.Body.String())
+	}
+	var wsB api.WorkspaceActionResponse
+	_ = json.NewDecoder(wsBRes.Body).Decode(&wsB)
+	if len(wsAd.sleptExternal) != 1 {
+		t.Fatalf("expected Team A external workspace slept, got %v", wsAd.sleptExternal)
+	}
+	if len(wsB.SleptWorkspaceIds) != 0 {
+		t.Fatalf("cross-team workspace UUID leaked in SleptWorkspaceIds: %+v", wsB.SleptWorkspaceIds)
+	}
+
+	// Increasing running Team B workspace memory to 8192 MB (>4096 MB host budget) returns 409 CONFLICT.
+	overBudget := doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+teamB.Id.String()+"/workspaces/"+wsB.Workspace.Id.String()+"/limits", map[string]any{
+		"memoryMb": 8192,
+	}, cookieB)
+	if overBudget.Code != http.StatusConflict {
+		t.Fatalf("running workspace UpdateLimits > host budget = %d, want 409", overBudget.Code)
+	}
+
+	// Valid running UpdateLimits syncs to CoderAdapter, and Coder failure fails closed with 503.
+	okLimits := doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+teamB.Id.String()+"/workspaces/"+wsB.Workspace.Id.String()+"/limits", map[string]any{
+		"cpuMillicores":      3000,
+		"memoryMb":           3072,
+		"idleTimeoutMinutes": 20,
+	}, cookieB)
+	if okLimits.Code != http.StatusOK || len(wsAd.limitUpdates) != 1 || !wsAd.limitUpdates[0].Running {
+		t.Fatalf("UpdateLimits = %d, coder updates = %+v", okLimits.Code, wsAd.limitUpdates)
+	}
+	wsAd.updateLimitsErr = errors.New("coder busy")
+	failLimits := doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+teamB.Id.String()+"/workspaces/"+wsB.Workspace.Id.String()+"/limits", map[string]any{
+		"memoryMb": 1024,
+	}, cookieB)
+	if failLimits.Code != http.StatusServiceUnavailable {
+		t.Fatalf("Coder UpdateLimits error = %d, want 503", failLimits.Code)
+	}
+	wsAd.updateLimitsErr = nil
+
+	// Forgejo remoteUrl derivation & field length validation.
+	fjTeamRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams", map[string]any{
+		"name":               "Forgejo Team",
+		"gitProvider":        "forgejo",
+		"modelAuthMode":      "byos",
+		"byosAccountSharing": "strict_personal",
+	}, cookieA)
+	var fjTeam api.Team
+	_ = json.NewDecoder(fjTeamRes.Body).Decode(&fjTeam)
+	fjConnect := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+fjTeam.Id.String()+"/repos", map[string]any{
+		"name":      "org/app",
+		"owner":     "org",
+		"repoName":  "app",
+		"remoteUrl": "",
+	}, cookieA)
+	if fjConnect.Code != http.StatusCreated {
+		t.Fatalf("forgejo derived remoteUrl = %d: %s", fjConnect.Code, fjConnect.Body.String())
+	}
+	var fjRepo api.GitRepository
+	_ = json.NewDecoder(fjConnect.Body).Decode(&fjRepo)
+	if fjRepo.RemoteUrl != "http://forgejo:3000/org/app" {
+		t.Fatalf("derived remoteUrl = %q, want http://forgejo:3000/org/app", fjRepo.RemoteUrl)
+	}
+
+	tooLongTask := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/tasks", map[string]any{
+		"title": strings.Repeat("x", 201),
+	}, cookieA)
+	if tooLongTask.Code != http.StatusBadRequest {
+		t.Fatalf("oversized task title = %d, want 400", tooLongTask.Code)
+	}
+
+	// Repo sync preserves local in_progress on open updates and honors done on closed upstream events.
+	repoRes := doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos", map[string]any{
+		"name":      "acme/sync",
+		"owner":     "acme",
+		"repoName":  "sync",
+		"remoteUrl": "https://github.com/acme/sync",
+	}, cookieA)
+	var syncRepo api.GitRepository
+	_ = json.NewDecoder(repoRes.Body).Decode(&syncRepo)
+
+	_ = doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos/"+syncRepo.Id.String()+"/sync", nil, cookieA)
+	tasksRes := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/tasks", nil, cookieA)
+	var tasksList api.TaskCardListResponse
+	_ = json.NewDecoder(tasksRes.Body).Decode(&tasksList)
+	taskID := tasksList.Items[0].Id.String()
+
+	_ = doJSONRequest(t, h, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/tasks/"+taskID, map[string]any{"status": "in_progress"}, cookieA)
+	gitAd.syncResult.Events[0].ExternalEventID = "gh:10:open2"
+	gitAd.syncResult.Events[0].Title = "Updated title"
+	_ = doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos/"+syncRepo.Id.String()+"/sync", nil, cookieA)
+
+	afterOpen := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/tasks", nil, cookieA)
+	var listAfterOpen api.TaskCardListResponse
+	_ = json.NewDecoder(afterOpen.Body).Decode(&listAfterOpen)
+	if listAfterOpen.Items[0].Status != api.InProgress || listAfterOpen.Items[0].Title != "Updated title" {
+		t.Fatalf("expected in_progress preserved after open edit, got %+v", listAfterOpen.Items[0])
+	}
+
+	gitAd.syncResult.Events[0].ExternalEventID = "gh:10:closed"
+	gitAd.syncResult.Events[0].Status = "done"
+	_ = doJSONRequest(t, h, http.MethodPost, "/api/v1/teams/"+teamA.Id.String()+"/repos/"+syncRepo.Id.String()+"/sync", nil, cookieA)
+	afterClose := doJSONRequest(t, h, http.MethodGet, "/api/v1/teams/"+teamA.Id.String()+"/tasks", nil, cookieA)
+	var listAfterClose api.TaskCardListResponse
+	_ = json.NewDecoder(afterClose.Body).Decode(&listAfterClose)
+	if listAfterClose.Items[0].Status != api.Done {
+		t.Fatalf("expected done after upstream close, got %+v", listAfterClose.Items[0])
+	}
+}
+
+type failingKeyGateway struct{}
+
+func (f *failingKeyGateway) CheckHealth(_ context.Context, _ string) error {
+	return errors.New("down")
+}
+
+func (f *failingKeyGateway) IssueVirtualKey(_ context.Context, _ string, _ modelauth.VirtualKeyRequest) (modelauth.VirtualKeyGrant, error) {
+	return modelauth.VirtualKeyGrant{}, errors.New("litellm key error")
 }
 
 func extractCookieFromTeamSwitch(t *testing.T, h http.Handler, email, password string) *http.Cookie {

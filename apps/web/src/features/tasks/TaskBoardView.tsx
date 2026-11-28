@@ -44,6 +44,7 @@ interface CreateTaskModalProps {
   open: boolean;
   teamId: string;
   repos: ReadonlyArray<GitRepository>;
+  reposError?: string | null;
   onClose: () => void;
   onCreated?: (task: TaskCard) => void;
 }
@@ -52,6 +53,7 @@ export function CreateTaskModal({
   open,
   teamId,
   repos,
+  reposError = null,
   onClose,
   onCreated,
 }: CreateTaskModalProps) {
@@ -233,6 +235,12 @@ export function CreateTaskModal({
               className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-zinc-500"
             />
           </div>
+
+          {reposError !== null && (
+            <p role="alert" className="text-red-400">
+              {reposError}
+            </p>
+          )}
 
           {error !== null && (
             <p role="alert" className="text-red-400">

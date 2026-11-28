@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,12 +42,30 @@ type InstanceStatus struct {
 	HarnessURL          string
 }
 
+// StartRequest describes inputs required to wake/start a Coder workspace with fresh harness config.
+type StartRequest struct {
+	ExternalWorkspaceID string
+	CPUMillicores       int32
+	MemoryMB            int32
+	IdleTimeoutMinutes  int32
+	HarnessSpec         harness.LaunchEnvSpec
+}
+
+// LimitsUpdate captures CPU, RAM, and idle-timeout quota updates for Coder.
+type LimitsUpdate struct {
+	CPUMillicores      int32
+	MemoryMB           int32
+	IdleTimeoutMinutes int32
+	Running            bool
+}
+
 // Adapter abstracts container workspace orchestration (Coder Docker/K8s).
 type Adapter interface {
 	Provision(ctx context.Context, req ProvisionRequest) (InstanceStatus, error)
-	Start(ctx context.Context, externalWorkspaceID string, harnessSpec harness.LaunchEnvSpec) (InstanceStatus, error)
+	Start(ctx context.Context, req StartRequest) (InstanceStatus, error)
 	Sleep(ctx context.Context, externalWorkspaceID string) error
 	Stop(ctx context.Context, externalWorkspaceID string) error
+	UpdateLimits(ctx context.Context, externalWorkspaceID string, limits LimitsUpdate) error
 }
 
 // CoderAdapter implements Adapter against Coder v2 REST API without mounting docker.sock in workspaces.
@@ -61,13 +81,10 @@ func NewCoderAdapter(baseURL, sessionToken string, client *http.Client) *CoderAd
 	if err != nil {
 		cleanURL = ""
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
-	}
 	return &CoderAdapter{
 		baseURL:      cleanURL,
 		sessionToken: strings.TrimSpace(sessionToken),
-		client:       client,
+		client:       modelauth.WrapHTTPClient(client, 5*time.Second, true),
 	}
 }
 
@@ -77,20 +94,20 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 		return InstanceStatus{}, err
 	}
 
+	richParams := buildHarnessRichParams(req.HarnessSpec, map[string]string{
+		"repo_url":             req.RepoRemoteURL,
+		"branch":               req.BranchName,
+		"cpu_millicores":       strconv.FormatInt(int64(req.CPUMillicores), 10),
+		"memory_mb":            strconv.FormatInt(int64(req.MemoryMB), 10),
+		"idle_timeout_minutes": strconv.FormatInt(int64(req.IdleTimeoutMinutes), 10),
+	})
+
 	payload := map[string]any{
-		"name":              sanitizeCoderName(req.Name, req.WorkspaceID),
-		"template_id":       "hymn-my-desk",
-		"ttl_ms":            int64(req.IdleTimeoutMinutes) * 60 * 1000,
-		"automatic_updates": "never",
-		"rich_parameter_values": []map[string]string{
-			{"name": "repo_url", "value": req.RepoRemoteURL},
-			{"name": "branch", "value": req.BranchName},
-			{"name": "cpu_millicores", "value": fmt.Sprintf("%d", req.CPUMillicores)},
-			{"name": "memory_mb", "value": fmt.Sprintf("%d", req.MemoryMB)},
-			{"name": "harness_type", "value": req.HarnessSpec.HarnessType},
-			{"name": "credential_mount_policy", "value": string(req.HarnessSpec.CredentialMountPolicy)},
-			{"name": "credential_volume", "value": req.HarnessSpec.VolumeName},
-		},
+		"name":                  sanitizeCoderName(req.Name, req.WorkspaceID),
+		"template_id":           "hymn-my-desk",
+		"ttl_ms":                int64(req.IdleTimeoutMinutes) * 60 * 1000,
+		"automatic_updates":     "never",
+		"rich_parameter_values": richParams,
 	}
 
 	var resp struct {
@@ -111,21 +128,38 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 	}, nil
 }
 
-// Start wakes or starts an existing Coder workspace.
-func (a *CoderAdapter) Start(ctx context.Context, externalWorkspaceID string, _ harness.LaunchEnvSpec) (InstanceStatus, error) {
+// Start wakes or starts an existing Coder workspace with refreshed harness policy and virtual key.
+func (a *CoderAdapter) Start(ctx context.Context, req StartRequest) (InstanceStatus, error) {
 	if err := a.ensureConfigured(); err != nil {
 		return InstanceStatus{}, err
 	}
-	if strings.TrimSpace(externalWorkspaceID) == "" {
+	extID := strings.TrimSpace(req.ExternalWorkspaceID)
+	if extID == "" {
 		return InstanceStatus{}, fmt.Errorf("%w: missing external workspace id", ErrWorkspaceBackendUnavailable)
 	}
-	if err := a.triggerBuild(ctx, externalWorkspaceID, "start"); err != nil {
+	baseParams := map[string]string{}
+	if req.CPUMillicores > 0 {
+		baseParams["cpu_millicores"] = strconv.FormatInt(int64(req.CPUMillicores), 10)
+	}
+	if req.MemoryMB > 0 {
+		baseParams["memory_mb"] = strconv.FormatInt(int64(req.MemoryMB), 10)
+	}
+	if req.IdleTimeoutMinutes > 0 {
+		baseParams["idle_timeout_minutes"] = strconv.FormatInt(int64(req.IdleTimeoutMinutes), 10)
+	}
+	richParams := buildHarnessRichParams(req.HarnessSpec, baseParams)
+	if err := a.triggerBuild(ctx, extID, "start", richParams); err != nil {
 		return InstanceStatus{}, err
 	}
+	if req.IdleTimeoutMinutes > 0 {
+		if err := a.updateTTL(ctx, extID, req.IdleTimeoutMinutes); err != nil {
+			return InstanceStatus{}, err
+		}
+	}
 	return InstanceStatus{
-		ExternalWorkspaceID: externalWorkspaceID,
+		ExternalWorkspaceID: extID,
 		Status:              "running",
-		HarnessURL:          fmt.Sprintf("%s/@me/%s/apps/t3-code", a.baseURL, externalWorkspaceID),
+		HarnessURL:          fmt.Sprintf("%s/@me/%s/apps/t3-code", a.baseURL, extID),
 	}, nil
 }
 
@@ -137,7 +171,7 @@ func (a *CoderAdapter) Sleep(ctx context.Context, externalWorkspaceID string) er
 	if strings.TrimSpace(externalWorkspaceID) == "" {
 		return fmt.Errorf("%w: missing external workspace id", ErrWorkspaceBackendUnavailable)
 	}
-	return a.triggerBuild(ctx, externalWorkspaceID, "stop")
+	return a.triggerBuild(ctx, externalWorkspaceID, "stop", nil)
 }
 
 // Stop halts a Coder workspace.
@@ -145,10 +179,85 @@ func (a *CoderAdapter) Stop(ctx context.Context, externalWorkspaceID string) err
 	return a.Sleep(ctx, externalWorkspaceID)
 }
 
-func (a *CoderAdapter) triggerBuild(ctx context.Context, externalWorkspaceID, transition string) error {
+// UpdateLimits synchronizes idle TTL and (when running) CPU/memory limits to Coder.
+func (a *CoderAdapter) UpdateLimits(ctx context.Context, externalWorkspaceID string, limits LimitsUpdate) error {
+	if err := a.ensureConfigured(); err != nil {
+		return err
+	}
+	extID := strings.TrimSpace(externalWorkspaceID)
+	if extID == "" {
+		return fmt.Errorf("%w: missing external workspace id", ErrWorkspaceBackendUnavailable)
+	}
+	if err := a.updateTTL(ctx, extID, limits.IdleTimeoutMinutes); err != nil {
+		return err
+	}
+	if limits.Running {
+		richParams := mapToSortedRichParams(map[string]string{
+			"cpu_millicores":       strconv.FormatInt(int64(limits.CPUMillicores), 10),
+			"memory_mb":            strconv.FormatInt(int64(limits.MemoryMB), 10),
+			"idle_timeout_minutes": strconv.FormatInt(int64(limits.IdleTimeoutMinutes), 10),
+		})
+		if err := a.triggerBuild(ctx, extID, "start", richParams); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *CoderAdapter) updateTTL(ctx context.Context, externalWorkspaceID string, idleTimeoutMinutes int32) error {
+	endpoint := fmt.Sprintf("%s/api/v2/workspaces/%s/ttl", a.baseURL, externalWorkspaceID)
+	payload := map[string]int64{"ttl_ms": int64(idleTimeoutMinutes) * 60 * 1000}
+	return a.doJSON(ctx, http.MethodPut, endpoint, payload, nil)
+}
+
+func (a *CoderAdapter) triggerBuild(ctx context.Context, externalWorkspaceID, transition string, richParams []map[string]string) error {
 	endpoint := fmt.Sprintf("%s/api/v2/workspaces/%s/builds", a.baseURL, externalWorkspaceID)
-	payload := map[string]string{"transition": transition}
+	payload := map[string]any{"transition": transition}
+	if len(richParams) > 0 {
+		payload["rich_parameter_values"] = richParams
+	}
 	return a.doJSON(ctx, http.MethodPost, endpoint, payload, nil)
+}
+
+func buildHarnessRichParams(spec harness.LaunchEnvSpec, base map[string]string) []map[string]string {
+	merged := make(map[string]string, len(base)+len(spec.Env)+len(spec.SecretEnv)+6)
+	for k, v := range base {
+		merged[strings.ToLower(k)] = v
+	}
+	if spec.HarnessType != "" {
+		merged["harness_type"] = spec.HarnessType
+	}
+	if spec.CredentialMountPolicy != "" {
+		merged["credential_mount_policy"] = string(spec.CredentialMountPolicy)
+	}
+	if spec.VolumeName != "" {
+		merged["credential_volume"] = spec.VolumeName
+	}
+	if spec.LockFile != "" {
+		merged["credential_lock_file"] = spec.LockFile
+	}
+	merged["t3_allow_direct_login"] = strconv.FormatBool(spec.DirectLoginAllowed)
+
+	for k, v := range spec.Env {
+		merged[strings.ToLower(k)] = v
+	}
+	for k, v := range spec.SecretEnv {
+		merged[strings.ToLower(k)] = v
+	}
+	return mapToSortedRichParams(merged)
+}
+
+func mapToSortedRichParams(values map[string]string) []map[string]string {
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make([]map[string]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, map[string]string{"name": k, "value": values[k]})
+	}
+	return out
 }
 
 func (a *CoderAdapter) ensureConfigured() error {

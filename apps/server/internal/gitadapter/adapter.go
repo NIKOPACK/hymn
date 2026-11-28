@@ -87,12 +87,9 @@ type HTTPAdapter struct {
 	client *http.Client
 }
 
-// NewHTTPAdapter constructs an HTTPAdapter with a bounded timeout.
+// NewHTTPAdapter constructs an HTTPAdapter with a bounded timeout and safe redirect checks.
 func NewHTTPAdapter(client *http.Client) *HTTPAdapter {
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
-	}
-	return &HTTPAdapter{client: client}
+	return &HTTPAdapter{client: modelauth.WrapHTTPClient(client, 5*time.Second, false)}
 }
 
 // SyncSince fetches issues/PRs and latest default branch commit since bookmark.
@@ -194,9 +191,7 @@ func (a *HTTPAdapter) syncGitHub(ctx context.Context, repo Repository, token str
 	cursor := bookmark.LastSyncedEventCursor
 	events := make([]SyncEvent, 0, len(issues))
 	for _, iss := range issues {
-		if iss.UpdatedAt > cursor {
-			cursor = iss.UpdatedAt
-		}
+		cursor = advanceSyncCursor(cursor, iss.UpdatedAt)
 		prStatus := "none"
 		prURL := ""
 		eventType := "issue_sync"
@@ -321,9 +316,7 @@ func (a *HTTPAdapter) syncGitLab(ctx context.Context, repo Repository, token str
 	cursor := bookmark.LastSyncedEventCursor
 	events := make([]SyncEvent, 0, len(issues))
 	for _, iss := range issues {
-		if iss.UpdatedAt > cursor {
-			cursor = iss.UpdatedAt
-		}
+		cursor = advanceSyncCursor(cursor, iss.UpdatedAt)
 		kind := "task"
 		for _, lbl := range iss.Labels {
 			kind = inferKind(lbl, kind)
@@ -398,7 +391,7 @@ func (a *HTTPAdapter) syncForgejo(ctx context.Context, repo Repository, token st
 	}
 	ownerPath := url.PathEscape(repo.Owner)
 	repoPath := url.PathEscape(repo.RepoName)
-	issueURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/issues?state=all&limit=30", origin, ownerPath, repoPath)
+	issueURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/issues?state=all&sort=leastupdate&limit=30", origin, ownerPath, repoPath)
 	if bookmark.LastSyncedEventCursor != "" {
 		issueURL += "&since=" + url.QueryEscape(bookmark.LastSyncedEventCursor)
 	}
@@ -440,9 +433,7 @@ func (a *HTTPAdapter) syncForgejo(ctx context.Context, repo Repository, token st
 	cursor := bookmark.LastSyncedEventCursor
 	events := make([]SyncEvent, 0, len(issues))
 	for _, iss := range issues {
-		if iss.UpdatedAt > cursor {
-			cursor = iss.UpdatedAt
-		}
+		cursor = advanceSyncCursor(cursor, iss.UpdatedAt)
 		prStatus := "none"
 		prURL := ""
 		eventType := "issue_sync"
@@ -606,6 +597,39 @@ func githubAPIBase(remoteURL string) (string, error) {
 		return "https://api.github.com", nil
 	}
 	return origin + "/api/v3", nil
+}
+
+func advanceSyncCursor(current, candidate string) string {
+	candTrim := strings.TrimSpace(candidate)
+	if candTrim == "" {
+		return current
+	}
+	candTime, candErr := parseSyncTimestamp(candTrim)
+	curTrim := strings.TrimSpace(current)
+	if curTrim == "" {
+		if candErr == nil {
+			return candTime.UTC().Format(time.RFC3339Nano)
+		}
+		return candTrim
+	}
+	curTime, curErr := parseSyncTimestamp(curTrim)
+	if candErr == nil && curErr == nil {
+		if candTime.After(curTime) {
+			return candTime.UTC().Format(time.RFC3339Nano)
+		}
+		return current
+	}
+	if candTrim > curTrim {
+		return candTrim
+	}
+	return current
+}
+
+func parseSyncTimestamp(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t, nil
+	}
+	return time.Parse(time.RFC3339, raw)
 }
 
 func originFromRemote(remoteURL string) (string, error) {

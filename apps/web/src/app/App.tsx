@@ -165,7 +165,9 @@ function AuthenticatedShell({
         params: { path: { teamId: activeTeam.id } },
       });
       if (!res.response.ok || res.data === undefined) {
-        return [];
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load repositories"),
+        );
       }
       return res.data.items;
     },
@@ -223,6 +225,9 @@ function AuthenticatedShell({
     }
   }, [onLoggedOut]);
 
+  const modalOpen =
+    settingsOpen || commandOpen || teamModal !== null || createTaskOpen;
+
   const shortcutOptions = useMemo(
     () => ({
       enabled: activeTeam !== undefined,
@@ -239,7 +244,7 @@ function AuthenticatedShell({
           setActiveView("arena");
         }
       },
-      ...(taskBoardEnabled
+      ...(taskBoardEnabled && !modalOpen
         ? {
             onCreateTask: () => {
               setCreateTaskOpen(true);
@@ -269,6 +274,7 @@ function AuthenticatedShell({
       commandOpen,
       createTaskOpen,
       deskEnabled,
+      modalOpen,
       settingsOpen,
       taskBoardEnabled,
       teamModal,
@@ -572,6 +578,7 @@ function AuthenticatedShell({
 
             {effectiveView === "desk" ? (
               <MyDeskView
+                key={activeTeam.id}
                 team={activeTeam}
                 selectedWorkspaceId={selectedWorkspaceId}
                 onSelectWorkspace={setSelectedWorkspaceId}
@@ -583,6 +590,7 @@ function AuthenticatedShell({
             ) : effectiveView === "arena" ? (
               effectiveArenaTab === "tasks" ? (
                 <TaskBoardView
+                  key={activeTeam.id}
                   team={activeTeam}
                   onOpenCreateTask={() => {
                     setCreateTaskOpen(true);
@@ -650,9 +658,18 @@ function AuthenticatedShell({
 
       {taskBoardEnabled && (
         <CreateTaskModal
+          key={activeTeam.id}
           open={createTaskOpen}
           teamId={activeTeam.id}
           repos={quickReposQuery.data ?? []}
+          reposError={
+            quickReposQuery.isError
+              ? extractApiErrorMessage(
+                  quickReposQuery.error,
+                  "Failed to load repositories",
+                )
+              : null
+          }
           onClose={() => {
             setCreateTaskOpen(false);
           }}

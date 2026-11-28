@@ -41,13 +41,10 @@ type LiteLLMAdapter struct {
 	masterKey string
 }
 
-// NewLiteLLMAdapter constructs a LiteLLMAdapter with a bounded HTTP client timeout.
+// NewLiteLLMAdapter constructs a LiteLLMAdapter with a bounded HTTP client timeout and SSRF redirect guard.
 func NewLiteLLMAdapter(client *http.Client, masterKey string) *LiteLLMAdapter {
-	if client == nil {
-		client = &http.Client{Timeout: 3 * time.Second}
-	}
 	return &LiteLLMAdapter{
-		client:    client,
+		client:    WrapHTTPClient(client, 3*time.Second, true),
 		masterKey: strings.TrimSpace(masterKey),
 	}
 }
