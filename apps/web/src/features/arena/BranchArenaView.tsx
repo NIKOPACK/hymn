@@ -109,112 +109,115 @@ function PreviewCardStage({
 
   if (webArt !== undefined) {
     return (
-      <div className="space-y-2">
-        <div
-          onClick={handleClick}
-          role={interactive ? "button" : undefined}
-          tabIndex={interactive ? 0 : undefined}
-          aria-label={
-            interactive
-              ? `Click preview stage for ${candidate.label} to place review pin`
-              : undefined
+      <div
+        onClick={handleClick}
+        role={interactive ? "button" : undefined}
+        tabIndex={interactive ? 0 : undefined}
+        aria-label={
+          interactive
+            ? `Click preview stage for ${candidate.label} to place review pin`
+            : undefined
+        }
+        onKeyDown={(e) => {
+          if (interactive && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            onStageClick?.(50, 50);
           }
-          onKeyDown={(e) => {
-            if (interactive && (e.key === "Enter" || e.key === " ")) {
-              e.preventDefault();
-              onStageClick?.(50, 50);
-            }
-          }}
-          className={`relative h-44 w-full overflow-hidden border border-zinc-800 bg-zinc-950 ${
-            interactive ? "cursor-crosshair hover:border-zinc-600" : ""
-          }`}
-        >
-          {webArt.screenshotUrl !== "" ? (
-            <img
-              src={webArt.screenshotUrl}
-              alt={`${candidate.label} web preview`}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full flex-col justify-between p-3 text-xs">
-              <div className="flex items-center justify-between text-zinc-400">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
-                  <GlobeIcon className="h-3.5 w-3.5" />
-                  {candidate.canonicalPreviewHost}
-                </span>
-                <span className={ARTIFACT_STATUS_STYLE[webArt.status]}>
-                  {webArt.status}
-                </span>
-              </div>
-              <div className="border border-dashed border-zinc-800 bg-zinc-900/30 p-3 font-mono text-[11px] text-zinc-400">
-                {webArt.status === "destroyed"
-                  ? "Preview container destroyed after sibling adoption."
-                  : webArt.previewUrl !== ""
-                    ? webArt.previewUrl
-                    : "Web preview container registered"}
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                <span>slug: {candidate.previewRouteSlug}</span>
-                {interactive && <span>Click stage to drop review pin</span>}
+        }}
+        className={`relative min-h-[220px] w-full overflow-hidden border-t border-zinc-800/70 bg-zinc-950 ${
+          interactive ? "cursor-crosshair" : ""
+        }`}
+      >
+        {webArt.screenshotUrl !== "" ? (
+          <img
+            src={webArt.screenshotUrl}
+            alt={`${candidate.label} web preview`}
+            className="h-56 w-full object-cover"
+          />
+        ) : (
+          <div className="flex min-h-[220px] flex-col justify-between py-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 text-zinc-400">
+              <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-mono text-[11px] text-zinc-300">
+                <GlobeIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{candidate.canonicalPreviewHost}</span>
+              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                {webArt.status !== "ready" && (
+                  <span className={ARTIFACT_STATUS_STYLE[webArt.status]}>
+                    {webArt.status}
+                  </span>
+                )}
+                {webArt.previewUrl !== "" && webArt.status !== "destroyed" && (
+                  <a
+                    href={webArt.previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-zinc-300 hover:text-zinc-100"
+                  >
+                    Open
+                    <ExternalLinkIcon className="h-3 w-3" />
+                  </a>
+                )}
               </div>
             </div>
-          )}
 
-          {pins.map((pin, idx) => (
-            <span
-              key={pin.id}
-              style={{
-                left: `${String(pin.xPct)}%`,
-                top: `${String(pin.yPct)}%`,
-              }}
-              title={`${pin.authorDisplayName}: ${pin.body}`}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center border font-mono text-[10px] font-medium ${
-                pin.resolved
-                  ? "border-zinc-600 bg-zinc-900/90 text-zinc-400"
-                  : "border-emerald-400 bg-emerald-950/90 text-emerald-200"
-              }`}
-            >
-              {String(idx + 1)}
-            </span>
-          ))}
-        </div>
+            {webArt.status === "destroyed" && (
+              <p className="font-mono text-[11px] text-zinc-500">
+                Preview container destroyed after sibling adoption.
+              </p>
+            )}
 
-        {webArt.previewUrl !== "" && webArt.status !== "destroyed" && (
-          <div className="flex items-center justify-between text-[11px] text-zinc-400">
-            <span className="truncate font-mono">{webArt.previewUrl}</span>
-            <a
-              href={webArt.previewUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="ml-2 inline-flex shrink-0 items-center gap-1 text-zinc-300 hover:text-zinc-100"
-            >
-              Open
-              <ExternalLinkIcon className="h-3 w-3" />
-            </a>
+            <div className="flex items-center justify-between text-[11px] text-zinc-500">
+              <span className="font-mono">slug: {candidate.previewRouteSlug}</span>
+              {interactive && <span>Click stage to drop review pin</span>}
+            </div>
           </div>
         )}
+
+        {pins.map((pin, idx) => (
+          <span
+            key={pin.id}
+            style={{
+              left: `${String(pin.xPct)}%`,
+              top: `${String(pin.yPct)}%`,
+            }}
+            title={`${pin.authorDisplayName}: ${pin.body}`}
+            className={`absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center border font-mono text-[10px] font-medium ${
+              pin.resolved
+                ? "border-zinc-600 bg-zinc-900/90 text-zinc-400"
+                : "border-emerald-400 bg-emerald-950/90 text-emerald-200"
+            }`}
+          >
+            {String(idx + 1)}
+          </span>
+        ))}
       </div>
     );
   }
 
   if (apiArt !== undefined) {
     return (
-      <div className="space-y-2 border border-zinc-800 bg-zinc-950 p-3 text-xs">
+      <div className="min-h-[220px] space-y-2 border-t border-zinc-800/70 pt-2.5 text-xs">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-200">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
             <CodeIcon className="h-3.5 w-3.5 text-zinc-400" />
             API Preview Artifact
           </span>
-          <span className={`font-mono text-[11px] ${ARTIFACT_STATUS_STYLE[apiArt.status]}`}>
-            {apiArt.status}
-          </span>
+          {apiArt.status !== "ready" && (
+            <span className={`font-mono text-[11px] ${ARTIFACT_STATUS_STYLE[apiArt.status]}`}>
+              {apiArt.status}
+            </span>
+          )}
         </div>
         <div className="grid gap-2 md:grid-cols-2">
           <div>
             <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
               Perf Metrics
             </p>
-            <pre className="max-h-24 overflow-auto border border-zinc-800/80 bg-zinc-900/30 p-2 font-mono text-[11px] text-zinc-300">
+            <pre className="max-h-24 overflow-auto bg-zinc-900/40 p-2 font-mono text-[11px] text-zinc-300">
               {formatJsonPreview(apiArt.perfMetricsJson)}
             </pre>
           </div>
@@ -222,7 +225,7 @@ function PreviewCardStage({
             <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
               Sample Response
             </p>
-            <pre className="max-h-24 overflow-auto border border-zinc-800/80 bg-zinc-900/30 p-2 font-mono text-[11px] text-zinc-300">
+            <pre className="max-h-24 overflow-auto bg-zinc-900/40 p-2 font-mono text-[11px] text-zinc-300">
               {formatJsonPreview(apiArt.sampleResponseJson)}
             </pre>
           </div>
@@ -232,7 +235,7 @@ function PreviewCardStage({
             <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
               OpenAPI Diff
             </p>
-            <pre className="max-h-24 overflow-auto border border-zinc-800/80 bg-zinc-900/30 p-2 font-mono text-[11px] text-zinc-300">
+            <pre className="max-h-24 overflow-auto bg-zinc-900/40 p-2 font-mono text-[11px] text-zinc-300">
               {formatJsonPreview(apiArt.openapiDiffJson)}
             </pre>
           </div>
@@ -1273,33 +1276,45 @@ export function BranchArenaView({
 
               {compareMode === "slider" ? (
                 <div className="space-y-2.5">
-                  <label className="flex items-center gap-3 text-zinc-400">
-                    <span>Reveal balance ({String(sliderPct)}%)</span>
-                    <input
-                      type="range"
-                      aria-label="Compare slider balance"
-                      min={0}
-                      max={100}
-                      value={sliderPct}
-                      onChange={(e) => {
-                        setSliderPct(Number(e.target.value));
-                      }}
-                      className="w-48"
-                    />
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-3 text-zinc-400">
+                      <span className="tabular-nums">
+                        Reveal balance ({String(sliderPct)}%)
+                      </span>
+                      <input
+                        type="range"
+                        aria-label="Compare slider balance"
+                        min={0}
+                        max={100}
+                        value={sliderPct}
+                        onChange={(e) => {
+                          setSliderPct(Number(e.target.value));
+                        }}
+                        className="w-48 accent-zinc-200"
+                      />
+                    </label>
+                    {comparedCandidates[0] !== undefined &&
+                      comparedCandidates[1] !== undefined &&
+                      latestArtifact(comparedCandidates[0])?.artifactType !==
+                        latestArtifact(comparedCandidates[1])?.artifactType && (
+                        <span className="font-mono text-[11px] text-zinc-400">
+                          Mixed Web / API — Split recommended
+                        </span>
+                      )}
+                  </div>
 
                   {comparedCandidates[0] !== undefined &&
                     comparedCandidates[1] !== undefined && (
                       <div
                         aria-label="Clip-path visual comparison stage"
-                        className="relative overflow-hidden border border-zinc-800 bg-zinc-950 p-3"
+                        className="relative overflow-hidden border-t border-zinc-800/80 bg-zinc-950 pt-3"
                       >
-                        <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                        <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-zinc-400">
                           <span>Left: {comparedCandidates[0].label}</span>
                           <span>Right: {comparedCandidates[1].label}</span>
                         </div>
 
-                        <div className="relative">
+                        <div className="relative min-h-[220px]">
                           <div className="w-full">
                             <PreviewCardStage
                               candidate={comparedCandidates[1]}
@@ -1357,12 +1372,9 @@ export function BranchArenaView({
                     )}
                 </div>
               ) : (
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className="grid gap-4 border-t border-zinc-800/80 pt-3 md:grid-cols-2">
                   {comparedCandidates.map((cand) => (
-                    <div
-                      key={cand.id}
-                      className="space-y-2 border border-zinc-800 p-3"
-                    >
+                    <div key={cand.id} className="space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-zinc-100">
                           {cand.label}
@@ -1463,16 +1475,24 @@ export function BranchArenaView({
                     </div>
                   </div>
 
-                  <PreviewCardStage
-                    candidate={cand}
-                    pins={candPins}
-                    interactive={comparePinsEnabled && !isEliminated}
-                    onStageClick={(xPct, yPct) => {
-                      setPinCandidateId(cand.id);
-                      setPinXPct(xPct);
-                      setPinYPct(yPct);
-                    }}
-                  />
+                  {comparePinsEnabled &&
+                  comparedCandidates.length === 2 &&
+                  isSelectedForCompare ? (
+                    <div className="border-t border-zinc-800/70 pt-2.5 text-[11px] text-zinc-500">
+                      Preview active in Comparator above
+                    </div>
+                  ) : (
+                    <PreviewCardStage
+                      candidate={cand}
+                      pins={candPins}
+                      interactive={comparePinsEnabled && !isEliminated}
+                      onStageClick={(xPct, yPct) => {
+                        setPinCandidateId(cand.id);
+                        setPinXPct(xPct);
+                        setPinYPct(yPct);
+                      }}
+                    />
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
                     <div className="flex flex-wrap items-center gap-2">

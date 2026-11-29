@@ -331,7 +331,7 @@ export function MyDeskView({
                 onChange={(e) => {
                   onSelectWorkspace(e.target.value);
                 }}
-                className="border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                className="max-w-[220px] truncate border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
               >
                 {workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
@@ -340,10 +340,12 @@ export function MyDeskView({
                 ))}
               </select>
 
-              <span className="inline-flex items-center gap-1 border border-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
-                <GitBranchIcon className="h-3 w-3" />
-                <span>{activeWorkspace.branchName}</span>
-              </span>
+              {activeWorkspace.name !== activeWorkspace.branchName && (
+                <span className="inline-flex items-center gap-1 border border-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                  <GitBranchIcon className="h-3 w-3" />
+                  <span>{activeWorkspace.branchName}</span>
+                </span>
+              )}
 
               <span
                 title={`directLogin=${String(activeWorkspace.directLoginAllowed)}, upstreamSecrets=${String(activeWorkspace.upstreamSecretsInWorkspace)}`}
@@ -623,15 +625,15 @@ export function MyDeskView({
                     onClick={() => {
                       onSelectWorkspace(ws.id);
                     }}
-                    className={`flex w-full items-center justify-between border px-2.5 py-1.5 text-left ${
+                    className={`flex w-full items-center justify-between gap-2 border px-2.5 py-1.5 text-left ${
                       ws.id === activeWorkspace.id
                         ? "border-zinc-700 bg-zinc-900 text-zinc-100"
                         : "border-transparent text-zinc-400 hover:bg-zinc-900/50"
                     }`}
                   >
-                    <span className="truncate font-mono">{ws.name}</span>
+                    <span className="min-w-0 truncate font-mono">{ws.name}</span>
                     <span
-                      className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[ws.status]}`}
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[ws.status]}`}
                     />
                   </button>
                 </li>
@@ -708,16 +710,23 @@ export function MyDeskView({
                 </div>
               ) : (
                 <div className="space-y-2 py-4 text-zinc-400">
-                  <p>
-                    Workspace is currently{" "}
-                    <span className="font-mono text-zinc-200">
-                      {activeWorkspace.status}
-                    </span>
-                    .
+                  <p className="text-zinc-200">
+                    {activeWorkspace.status === "error"
+                      ? "Workspace encountered a provisioning error."
+                      : activeWorkspace.status === "sleeping"
+                        ? "Workspace is sleeping."
+                        : activeWorkspace.status === "creating"
+                          ? "Workspace is provisioning..."
+                          : "Workspace is stopped."}
                   </p>
                   <p className="text-zinc-500">
-                    Sleeping containers consume 0 MB host RAM while keeping the
-                    mounted credential volume intact.
+                    {activeWorkspace.status === "error"
+                      ? "Verify Coder backend availability and retry Start / Wake."
+                      : activeWorkspace.status === "sleeping"
+                        ? "Sleeping containers consume 0 MB host RAM while keeping the mounted credential volume intact."
+                        : activeWorkspace.status === "creating"
+                          ? "Container startup and volume attachment are in progress."
+                          : "Start / Wake to resume the T3 Code session and mounted volume."}
                   </p>
                 </div>
               )}

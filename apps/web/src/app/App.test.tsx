@@ -740,6 +740,15 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
     expect(screen.queryByRole("dialog", { name: "Create task" })).toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
 
+    // Pressing Ctrl+K while CreateTaskModal is open closes CreateTaskModal so dialogs never stack.
+    fireEvent.keyDown(window, { key: "c" });
+    expect(screen.getByRole("dialog", { name: "Create task" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Create task" })).toBeNull();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+
     // Open Limits form on own-desk, then switch to teammate-desk -> closes stale limits draft & hides controls.
     fireEvent.click(screen.getByRole("button", { name: "Limits" }));
     expect(screen.getByRole("button", { name: "Save limits" })).toBeTruthy();

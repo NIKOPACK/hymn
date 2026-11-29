@@ -503,7 +503,7 @@ export function SettingsDrawer({
               onClick={() => {
                 onTabChange(id);
               }}
-              className={`flex items-center justify-center gap-1.5 border-b-2 py-2.5 font-medium transition-colors ${
+              className={`flex items-center justify-center gap-1.5 border-b-2 py-2.5 font-medium ${
                 effectiveTab === id
                   ? "border-zinc-100 text-zinc-100"
                   : "border-transparent text-zinc-400 hover:text-zinc-200"

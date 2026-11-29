@@ -228,15 +228,51 @@ function AuthenticatedShell({
     }
   }, [onLoggedOut]);
 
+  const closeAllModals = useCallback(() => {
+    setCommandOpen(false);
+    setCreateTaskOpen(false);
+    setTeamModal(null);
+    setSettingsOpen(false);
+  }, []);
+
+  const toggleCommandPalette = useCallback(() => {
+    if (commandOpen) {
+      setCommandOpen(false);
+      return;
+    }
+    closeAllModals();
+    setCommandOpen(true);
+  }, [closeAllModals, commandOpen]);
+
+  const openCreateTask = useCallback(() => {
+    closeAllModals();
+    setCreateTaskOpen(true);
+  }, [closeAllModals]);
+
+  const openSettings = useCallback(
+    (tab: SettingsTab) => {
+      closeAllModals();
+      setSettingsTab(tab);
+      setSettingsOpen(true);
+    },
+    [closeAllModals],
+  );
+
+  const openTeamModal = useCallback(
+    (mode: Exclude<TeamModalMode, null>) => {
+      closeAllModals();
+      setTeamModal(mode);
+    },
+    [closeAllModals],
+  );
+
   const modalOpen =
     settingsOpen || commandOpen || teamModal !== null || createTaskOpen;
 
   const shortcutOptions = useMemo(
     () => ({
       enabled: activeTeam !== undefined,
-      onToggleCommandPalette: () => {
-        setCommandOpen((prev) => !prev);
-      },
+      onToggleCommandPalette: toggleCommandPalette,
       onNavigateDesk: () => {
         if (deskEnabled) {
           setActiveView("desk");
@@ -249,9 +285,7 @@ function AuthenticatedShell({
       },
       ...(taskBoardEnabled && !modalOpen
         ? {
-            onCreateTask: () => {
-              setCreateTaskOpen(true);
-            },
+            onCreateTask: openCreateTask,
           }
         : {}),
       onEscape: () => {
@@ -278,9 +312,11 @@ function AuthenticatedShell({
       createTaskOpen,
       deskEnabled,
       modalOpen,
+      openCreateTask,
       settingsOpen,
       taskBoardEnabled,
       teamModal,
+      toggleCommandPalette,
       view2Enabled,
     ],
   );
@@ -295,7 +331,7 @@ function AuthenticatedShell({
         label: "Create task",
         hint: "C",
         onSelect: () => {
-          setCreateTaskOpen(true);
+          openCreateTask();
         },
       });
     }
@@ -336,8 +372,7 @@ function AuthenticatedShell({
       label: "Open Capability Blocks",
       hint: "Settings",
       onSelect: () => {
-        setSettingsTab("capabilities");
-        setSettingsOpen(true);
+        openSettings("capabilities");
       },
     });
 
@@ -347,8 +382,7 @@ function AuthenticatedShell({
         label: "Open Model Gateway Policy",
         hint: "F2.5",
         onSelect: () => {
-          setSettingsTab("model_auth");
-          setSettingsOpen(true);
+          openSettings("model_auth");
         },
       });
     }
@@ -359,22 +393,21 @@ function AuthenticatedShell({
         label: "Open Team & Invites",
         hint: "F1.1",
         onSelect: () => {
-          setSettingsTab("members");
-          setSettingsOpen(true);
+          openSettings("members");
         },
       },
       {
         id: "create-team",
         label: "Create team space",
         onSelect: () => {
-          setTeamModal("create");
+          openTeamModal("create");
         },
       },
       {
         id: "join-team",
         label: "Join team with invite code",
         onSelect: () => {
-          setTeamModal("join");
+          openTeamModal("join");
         },
       },
     );
@@ -396,6 +429,9 @@ function AuthenticatedShell({
     deskEnabled,
     handleSelectTeam,
     modelAuthEnabled,
+    openCreateTask,
+    openSettings,
+    openTeamModal,
     session.teams,
     taskBoardEnabled,
     view2Enabled,
@@ -464,8 +500,7 @@ function AuthenticatedShell({
           aria-label="Capability Blocks Settings"
           title="Capability Blocks & Settings"
           onClick={() => {
-            setSettingsTab("capabilities");
-            setSettingsOpen(true);
+            openSettings("capabilities");
           }}
           className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
         >
@@ -481,10 +516,10 @@ function AuthenticatedShell({
               activeTeam={activeTeam}
               onSelectTeam={handleSelectTeam}
               onOpenCreateTeam={() => {
-                setTeamModal("create");
+                openTeamModal("create");
               }}
               onOpenJoinTeam={() => {
-                setTeamModal("join");
+                openTeamModal("join");
               }}
             />
             <span className="hidden font-mono text-xs text-zinc-500 sm:inline">
@@ -496,9 +531,7 @@ function AuthenticatedShell({
             <button
               type="button"
               aria-label="Command palette"
-              onClick={() => {
-                setCommandOpen(true);
-              }}
+              onClick={toggleCommandPalette}
               className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-900/40 px-2 py-1 font-mono text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
             >
               <CommandIcon className="h-3.5 w-3.5" />
@@ -607,9 +640,7 @@ function AuthenticatedShell({
                 <TaskBoardView
                   key={activeTeam.id}
                   team={activeTeam}
-                  onOpenCreateTask={() => {
-                    setCreateTaskOpen(true);
-                  }}
+                  onOpenCreateTask={openCreateTask}
                   onOpenDeskForWorkspace={(workspaceId) => {
                     setSelectedWorkspaceId(workspaceId);
                     setActiveView("desk");
