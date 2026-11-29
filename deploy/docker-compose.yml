@@ -81,8 +81,10 @@ services:
 
   coder:
     profiles: ["workspaces"]
-    image: ghcr.io/coder/coder:v2
+    image: ghcr.io/coder/coder:latest
     restart: unless-stopped
+    group_add:
+      - "${DOCKER_GROUP_ID:-991}"
     depends_on:
       postgres:
         condition: service_healthy
