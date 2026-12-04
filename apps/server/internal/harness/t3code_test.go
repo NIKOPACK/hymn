@@ -165,4 +165,32 @@ func TestT3CodeAdapterBuildLaunchSpec(t *testing.T) {
 			t.Fatalf("calledURLs = %+v, want [https://litellm-eu.internal:4000]", gw.calledURLs)
 		}
 	})
+
+	t.Run("local_llm air-gapped fallback activates when gateway is unreachable without leaking API keys", func(t *testing.T) {
+		t.Parallel()
+		adapter := harness.NewT3CodeAdapter(&fakeGateway{err: modelauth.ErrGatewayUnavailable}, "http://litellm:4000")
+		spec, err := adapter.BuildLaunchSpec(context.Background(), harness.LaunchSpecRequest{
+			TeamID:                    "team-1",
+			MemberID:                  "member-1",
+			WorkspaceID:               "ws-7",
+			BranchName:                "feat/task-7",
+			ModelAuthMode:             "litellm_gateway",
+			ByosAccountSharing:        "strict_personal",
+			LocalLLMEnabled:           true,
+			LocalLLMProviderType:      "ollama",
+			LocalLLMBaseURL:           "http://host.docker.internal:11434",
+			LocalLLMDefaultModel:      "qwen2.5-coder:14b",
+			LocalLLMAirGappedFallback: true,
+		})
+		if err != nil {
+			t.Fatalf("BuildLaunchSpec(air-gapped fallback) error = %v", err)
+		}
+		if spec.Env["HYMN_AIR_GAPPED_FALLBACK_ACTIVE"] != "true" ||
+			spec.Env["OPENAI_BASE_URL"] != "http://host.docker.internal:11434" ||
+			spec.Env["OLLAMA_HOST"] != "http://host.docker.internal:11434" ||
+			spec.Env["HYMN_LOCAL_LLM_MODEL"] != "qwen2.5-coder:14b" ||
+			len(spec.SecretEnv) != 0 {
+			t.Fatalf("unexpected fallback spec: %+v", spec)
+		}
+	})
 }

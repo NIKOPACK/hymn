@@ -819,7 +819,8 @@ func (s *Server) buildHarnessLaunchSpec(ctx context.Context, teamID, memberID, w
 	if err != nil {
 		return harness.LaunchEnvSpec{}, SOURCEUNAVAILABLE, "failed to load team model auth configuration", http.StatusServiceUnavailable
 	}
-	spec, err := s.harnessAdapter.BuildLaunchSpec(ctx, harness.LaunchSpecRequest{
+
+	req := harness.LaunchSpecRequest{
 		TeamID:             teamID,
 		MemberID:           memberID,
 		WorkspaceID:        workspaceID,
@@ -830,7 +831,32 @@ func (s *Server) buildHarnessLaunchSpec(ctx context.Context, teamID, memberID, w
 		DefaultModel:       modelAuthCfg.DefaultModel,
 		RPMLimit:           modelAuthCfg.RPMLimit,
 		MonthlyBudgetCents: modelAuthCfg.MonthlyBudgetCents,
-	})
+	}
+
+	if localEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "local_llm"); capErr == nil && localEnabled {
+		if providers, listErr := s.repo.ListLocalLLMProviders(ctx, teamID); listErr == nil {
+			var chosen *store.LocalLLMProviderRecord
+			for i := range providers {
+				if !providers[i].Enabled {
+					continue
+				}
+				if chosen == nil || (providers[i].AirGappedFallback && !chosen.AirGappedFallback) {
+					chosen = &providers[i]
+				}
+			}
+			if chosen != nil {
+				req.LocalLLMEnabled = true
+				req.LocalLLMProviderType = chosen.ProviderType
+				req.LocalLLMBaseURL = chosen.BaseURL
+				req.LocalLLMAirGappedFallback = chosen.AirGappedFallback
+				if len(chosen.ModelIDs) > 0 {
+					req.LocalLLMDefaultModel = chosen.ModelIDs[0]
+				}
+			}
+		}
+	}
+
+	spec, err := s.harnessAdapter.BuildLaunchSpec(ctx, req)
 	if err != nil {
 		return harness.LaunchEnvSpec{}, SOURCEUNAVAILABLE, "failed to resolve AI model credentials for workspace", http.StatusServiceUnavailable
 	}

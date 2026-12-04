@@ -11,16 +11,21 @@ import (
 
 // LaunchSpecRequest captures team model-auth and workspace inputs for T3 Code launch.
 type LaunchSpecRequest struct {
-	TeamID             string
-	MemberID           string
-	WorkspaceID        string
-	BranchName         string
-	ModelAuthMode      string
-	ByosAccountSharing string
-	GatewayBaseURL     string
-	DefaultModel       string
-	RPMLimit           int32
-	MonthlyBudgetCents int32
+	TeamID                    string
+	MemberID                  string
+	WorkspaceID               string
+	BranchName                string
+	ModelAuthMode             string
+	ByosAccountSharing        string
+	GatewayBaseURL            string
+	DefaultModel              string
+	RPMLimit                  int32
+	MonthlyBudgetCents        int32
+	LocalLLMEnabled           bool
+	LocalLLMProviderType      string
+	LocalLLMBaseURL           string
+	LocalLLMDefaultModel      string
+	LocalLLMAirGappedFallback bool
 }
 
 // LaunchEnvSpec describes volume mounts and environment variables injected into a workspace container.
@@ -99,6 +104,7 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 	case modelauth.PolicyPerMemberVolume:
 		spec.VolumeName = "hymn_byos_member_" + req.MemberID
 		env["HYMN_CREDENTIAL_VOLUME"] = spec.VolumeName
+		applyLocalLLMEnv(env, req, false)
 		return spec, nil
 
 	case modelauth.PolicyTeamSharedLockedVol:
@@ -106,6 +112,7 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 		spec.LockFile = "/var/run/hymn/byos-oauth.lock"
 		env["HYMN_CREDENTIAL_VOLUME"] = spec.VolumeName
 		env["HYMN_CREDENTIAL_LOCK_FILE"] = spec.LockFile
+		applyLocalLLMEnv(env, req, false)
 		return spec, nil
 
 	case modelauth.PolicyGatewayVirtualKeyOnly:
@@ -114,7 +121,14 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 		if gatewayURL == "" {
 			gatewayURL = a.fallbackLiteLLM
 		}
+
+		canFallbackLocal := req.LocalLLMEnabled && req.LocalLLMAirGappedFallback && strings.TrimSpace(req.LocalLLMBaseURL) != ""
+
 		if gatewayURL == "" {
+			if canFallbackLocal {
+				applyLocalLLMEnv(env, req, true)
+				return spec, nil
+			}
 			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway URL not configured", modelauth.ErrGatewayUnavailable)
 		}
 		cleanURL, ok := modelauth.IsAllowedGatewayURL(gatewayURL, a.allowedLiteLLMs)
@@ -122,6 +136,10 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway URL is not permitted by deployment allowlist", modelauth.ErrGatewayUnavailable)
 		}
 		if a.gateway == nil {
+			if canFallbackLocal {
+				applyLocalLLMEnv(env, req, true)
+				return spec, nil
+			}
 			return LaunchEnvSpec{}, fmt.Errorf("%w: gateway adapter unavailable", modelauth.ErrGatewayUnavailable)
 		}
 		grant, grantErr := a.gateway.IssueVirtualKey(ctx, cleanURL, modelauth.VirtualKeyRequest{
@@ -132,6 +150,10 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 			MonthlyBudgetCents: req.MonthlyBudgetCents,
 		})
 		if grantErr != nil {
+			if canFallbackLocal {
+				applyLocalLLMEnv(env, req, true)
+				return spec, nil
+			}
 			return LaunchEnvSpec{}, grantErr
 		}
 
@@ -143,9 +165,40 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 		secretEnv["ANTHROPIC_API_KEY"] = grant.VirtualKey
 		secretEnv["OPENAI_API_KEY"] = grant.VirtualKey
 		secretEnv["LITELLM_VIRTUAL_KEY"] = grant.VirtualKey
+		applyLocalLLMEnv(env, req, false)
 		return spec, nil
 
 	default:
 		return LaunchEnvSpec{}, fmt.Errorf("unsupported credential mount policy %q", policy.CredentialMountPolicy)
+	}
+}
+
+func applyLocalLLMEnv(env map[string]string, req LaunchSpecRequest, fallbackActive bool) {
+	if !req.LocalLLMEnabled {
+		return
+	}
+	baseURL := strings.TrimSpace(req.LocalLLMBaseURL)
+	if baseURL == "" {
+		return
+	}
+	env["HYMN_LOCAL_LLM_ENABLED"] = "true"
+	env["HYMN_LOCAL_LLM_PROVIDER"] = strings.TrimSpace(req.LocalLLMProviderType)
+	env["HYMN_LOCAL_LLM_BASE_URL"] = baseURL
+	if strings.TrimSpace(req.LocalLLMDefaultModel) != "" {
+		env["HYMN_LOCAL_LLM_MODEL"] = strings.TrimSpace(req.LocalLLMDefaultModel)
+	}
+	if req.LocalLLMAirGappedFallback {
+		env["HYMN_LOCAL_LLM_AIR_GAPPED_FALLBACK"] = "true"
+	}
+	if req.LocalLLMProviderType == "ollama" {
+		env["OLLAMA_HOST"] = baseURL
+	}
+	if fallbackActive {
+		env["HYMN_AIR_GAPPED_FALLBACK_ACTIVE"] = "true"
+		env["OPENAI_BASE_URL"] = baseURL
+		env["ANTHROPIC_BASE_URL"] = baseURL
+		if strings.TrimSpace(req.LocalLLMDefaultModel) != "" {
+			env["HYMN_DEFAULT_MODEL"] = strings.TrimSpace(req.LocalLLMDefaultModel)
+		}
 	}
 }

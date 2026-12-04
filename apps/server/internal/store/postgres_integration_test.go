@@ -763,4 +763,100 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 		t.Fatalf("SetTeamCapability(tree_acl=false) = %+v, err = %v", egalTeam, err)
 	}
 	engine.InvalidateTeam(team.ID)
+
+	// Slice 5 PG roundtrips: managed_resources, proxy_audit_logs, model_usage_ledger, local_llm_providers.
+	res, err := repo.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+		TeamID:            team.ID,
+		ParentNodePath:    "/team/resources/staging",
+		Name:              "Staging Postgres",
+		Kind:              "sql",
+		TargetHost:        "pg-staging.internal",
+		TargetPort:        5432,
+		TargetUser:        "hymn_ro",
+		TargetDatabase:    "app",
+		EncryptedSecret:   "v1:pg-sealed-secret",
+		PolicyJSON:        `{"maxRows":200,"maskedColumns":["phone"]}`,
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateManagedResource() error = %v", err)
+	}
+	if res.PermissionNodePath != "/team/resources/staging/staging-postgres" {
+		t.Fatalf("PermissionNodePath = %q, want /team/resources/staging/staging-postgres", res.PermissionNodePath)
+	}
+
+	listedRes, err := repo.ListManagedResources(ctx, team.ID)
+	if err != nil || len(listedRes) != 1 || listedRes[0].ID != res.ID {
+		t.Fatalf("ListManagedResources() = %+v, err = %v", listedRes, err)
+	}
+
+	auditEntry, err := repo.InsertProxyAuditLog(ctx, store.CreateProxyAuditLogParams{
+		TeamID:           team.ID,
+		ResourceID:       res.ID,
+		MemberID:         team.CurrentMemberID,
+		Kind:             "sql",
+		Action:           "SELECT",
+		RequestSummary:   "SELECT * FROM users",
+		Decision:         "allowed",
+		RewrittenSummary: "SELECT * FROM users LIMIT 200",
+		DurationMS:       12,
+	})
+	if err != nil {
+		t.Fatalf("InsertProxyAuditLog() error = %v", err)
+	}
+	auditLogs, err := repo.ListProxyAuditLogs(ctx, store.ListProxyAuditLogsParams{
+		TeamID:     team.ID,
+		Kind:       "sql",
+		ResourceID: res.ID,
+		Limit:      10,
+	})
+	if err != nil || len(auditLogs) != 1 || auditLogs[0].ID != auditEntry.ID {
+		t.Fatalf("ListProxyAuditLogs() = %+v, err = %v", auditLogs, err)
+	}
+
+	if _, err := repo.InsertModelUsage(ctx, store.CreateModelUsageParams{
+		TeamID:       team.ID,
+		MemberID:     team.CurrentMemberID,
+		ModelName:    "claude-sonnet-4",
+		ProviderKind: "litellm_gateway",
+		InputTokens:  1200,
+		OutputTokens: 300,
+		CostCents:    45,
+	}); err != nil {
+		t.Fatalf("InsertModelUsage() error = %v", err)
+	}
+	now := time.Now().UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	budgetSum, err := repo.GetModelBudgetSummary(ctx, team.ID, monthStart, now.Add(-1*time.Minute))
+	if err != nil || budgetSum.UsedCents != 45 || budgetSum.CurrentRPM != 1 {
+		t.Fatalf("GetModelBudgetSummary() = %+v, err = %v", budgetSum, err)
+	}
+
+	llmProv, err := repo.CreateLocalLLMProvider(ctx, store.CreateLocalLLMProviderParams{
+		TeamID:            team.ID,
+		Name:              "Local Ollama",
+		ProviderType:      "ollama",
+		BaseURL:           "http://127.0.0.1:11434",
+		ModelIDs:          []string{"qwen2.5-coder:14b"},
+		AirGappedFallback: true,
+		Enabled:           true,
+	})
+	if err != nil {
+		t.Fatalf("CreateLocalLLMProvider() error = %v", err)
+	}
+	llmProv, err = repo.UpdateLocalLLMProviderHealth(ctx, store.UpdateLocalLLMProviderHealthParams{
+		TeamID:           team.ID,
+		ProviderID:       llmProv.ID,
+		LastHealthStatus: "ok",
+		ModelIDs:         []string{"qwen2.5-coder:14b", "llama3.2:latest"},
+	})
+	if err != nil || llmProv.LastHealthStatus != "ok" || len(llmProv.ModelIDs) != 2 {
+		t.Fatalf("UpdateLocalLLMProviderHealth() = %+v, err = %v", llmProv, err)
+	}
+	if err := repo.DeleteLocalLLMProvider(ctx, team.ID, llmProv.ID); err != nil {
+		t.Fatalf("DeleteLocalLLMProvider() error = %v", err)
+	}
+	if err := repo.DeleteManagedResource(ctx, team.ID, res.ID); err != nil {
+		t.Fatalf("DeleteManagedResource() error = %v", err)
+	}
 }

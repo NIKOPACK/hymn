@@ -2601,6 +2601,845 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/resources:
+    get:
+      operationId: listManagedResources
+      summary: List zero-secret managed resources in a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Managed resources
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedResourceListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createManagedResource
+      summary: Register a zero-secret managed resource and linked ACL permission node
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateManagedResourceRequest"
+      responses:
+        "201":
+          description: Managed resource registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedResource"
+        "400":
+          description: Invalid resource request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflicting resource name or permission node path
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/resources/{resourceId}:
+    patch:
+      operationId: updateManagedResource
+      summary: Update a managed resource configuration or rotate its sealed secret
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateManagedResourceRequest"
+      responses:
+        "200":
+          description: Managed resource updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ManagedResource"
+        "400":
+          description: Invalid update request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflicting resource name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteManagedResource
+      summary: Delete a managed resource and its linked custom permission node
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Managed resource deleted
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/resources/{resourceId}/ssh/exec:
+    post:
+      operationId: execSSHProxy
+      summary: Execute a policy-checked command via Zero-Key SSH Proxy
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SSHProxyExecRequest"
+      responses:
+        "200":
+          description: Command executed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SSHProxyExecResponse"
+        "400":
+          description: Invalid command or resource kind mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: ACL denied, approval required, policy blocked, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Target SSH host or sealer unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/resources/{resourceId}/sql/query:
+    post:
+      operationId: querySQLProxy
+      summary: Execute an AST-validated, LIMIT-rewritten, column-masked SQL query via Zero-Password SQL Proxy
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SQLProxyQueryRequest"
+      responses:
+        "200":
+          description: SQL query executed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SQLProxyQueryResponse"
+        "400":
+          description: Invalid SQL syntax or resource kind mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: ACL denied, approval required, policy blocked, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Target database or sealer unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/resources/{resourceId}/container/action:
+    post:
+      operationId: execContainerProxy
+      summary: Execute an allowlisted container action via Controlled Container Proxy
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContainerProxyActionRequest"
+      responses:
+        "200":
+          description: Container action executed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContainerProxyActionResponse"
+        "400":
+          description: Invalid container action or resource kind mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: ACL denied, approval required, policy blocked, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Container runtime unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/resources/{resourceId}/http/proxy:
+    post:
+      operationId: execHTTPProxy
+      summary: Execute an SSRF-guarded HTTP API call with sealed upstream authentication
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: resourceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HTTPProxyRequest"
+      responses:
+        "200":
+          description: Upstream HTTP response returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPProxyResponse"
+        "400":
+          description: Invalid HTTP proxy request or resource kind mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: ACL denied, approval required, policy blocked, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Upstream HTTP API or sealer unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/proxy-audit:
+    get:
+      operationId: listProxyAuditLogs
+      summary: List proxy execution and policy audit logs for a team
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProxyAuditKind"
+        - name: resourceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          description: Proxy audit log entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyAuditLogListResponse"
+        "400":
+          description: Invalid query filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/model-auth/budget:
+    get:
+      operationId: getTeamModelBudget
+      summary: Get monthly AI spend, RPM usage, and budget threshold status
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team model budget status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelBudgetResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/model-auth/usage:
+    post:
+      operationId: recordTeamModelUsage
+      summary: Record model usage in the ledger while enforcing monthly budget and RPM quotas fail-closed
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordModelUsageRequest"
+      responses:
+        "201":
+          description: Model usage recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelUsageRecordResponse"
+        "400":
+          description: Invalid model usage payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, capability disabled, or budget exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Monthly budget or RPM limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/local-llm:
+    get:
+      operationId: listLocalLLMProviders
+      summary: List configured local and LAN LLM endpoints for a team
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Local LLM providers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalLLMProviderListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createLocalLLMProvider
+      summary: Register a local/LAN LLM endpoint (Ollama, vLLM, or OpenAI-compatible)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLocalLLMProviderRequest"
+      responses:
+        "201":
+          description: Local LLM provider created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalLLMProvider"
+        "400":
+          description: Invalid provider payload or SSRF-blocked endpoint URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflicting local LLM provider name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/local-llm/{providerId}:
+    patch:
+      operationId: updateLocalLLMProvider
+      summary: Update a local/LAN LLM endpoint configuration
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateLocalLLMProviderRequest"
+      responses:
+        "200":
+          description: Local LLM provider updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalLLMProvider"
+        "400":
+          description: Invalid provider payload or SSRF-blocked endpoint URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflicting local LLM provider name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteLocalLLMProvider
+      summary: Delete a local/LAN LLM endpoint
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Provider deleted
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/local-llm/{providerId}/check:
+    post:
+      operationId: checkLocalLLMProvider
+      summary: Probe a local/LAN LLM endpoint for connectivity and model discovery
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Local LLM endpoint reachable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalLLMHealthResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Local LLM endpoint unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -4342,6 +5181,690 @@ components:
           format: uuid
         permission:
           $ref: "#/components/schemas/AclPermission"
+    ManagedResourceKind:
+      type: string
+      enum:
+        - ssh
+        - sql
+        - container
+        - http_api
+    ManagedResourcePolicy:
+      type: object
+      additionalProperties: false
+      properties:
+        maxRows:
+          type: integer
+          format: int32
+        readOnly:
+          type: boolean
+        maskedColumns:
+          type: array
+          items:
+            type: string
+        allowedContainers:
+          type: array
+          items:
+            type: string
+        authHeaderName:
+          type: string
+        authScheme:
+          type: string
+        allowedCommands:
+          type: array
+          items:
+            type: string
+    ManagedResource:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - permissionNodePath
+        - name
+        - kind
+        - targetHost
+        - targetPort
+        - targetUser
+        - targetDatabase
+        - baseUrl
+        - hasSecret
+        - hostKeyFingerprint
+        - policy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        permissionNodeId:
+          type: string
+          format: uuid
+        permissionNodePath:
+          type: string
+        name:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ManagedResourceKind"
+        targetHost:
+          type: string
+        targetPort:
+          type: integer
+          format: int32
+        targetUser:
+          type: string
+        targetDatabase:
+          type: string
+        baseUrl:
+          type: string
+        hasSecret:
+          type: boolean
+        hostKeyFingerprint:
+          type: string
+        policy:
+          $ref: "#/components/schemas/ManagedResourcePolicy"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ManagedResourceListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManagedResource"
+    CreateManagedResourceRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - kind
+      properties:
+        name:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ManagedResourceKind"
+        parentPath:
+          type: string
+        targetHost:
+          type: string
+        targetPort:
+          type: integer
+          format: int32
+        targetUser:
+          type: string
+        targetDatabase:
+          type: string
+        baseUrl:
+          type: string
+        secret:
+          type: string
+        hostKeyFingerprint:
+          type: string
+        policy:
+          $ref: "#/components/schemas/ManagedResourcePolicy"
+    UpdateManagedResourceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        targetHost:
+          type: string
+        targetPort:
+          type: integer
+          format: int32
+        targetUser:
+          type: string
+        targetDatabase:
+          type: string
+        baseUrl:
+          type: string
+        secret:
+          type: string
+        hostKeyFingerprint:
+          type: string
+        policy:
+          $ref: "#/components/schemas/ManagedResourcePolicy"
+    ProxyActionClass:
+      type: string
+      enum:
+        - read
+        - write
+    SSHProxyExecRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - command
+      properties:
+        command:
+          type: string
+    SSHProxyExecResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - resourceId
+        - command
+        - actionClass
+        - exitCode
+        - stdout
+        - stderr
+        - durationMs
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+        command:
+          type: string
+        actionClass:
+          $ref: "#/components/schemas/ProxyActionClass"
+        exitCode:
+          type: integer
+          format: int32
+        stdout:
+          type: string
+        stderr:
+          type: string
+        durationMs:
+          type: integer
+          format: int64
+    SQLProxyQueryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - sql
+      properties:
+        sql:
+          type: string
+    SQLProxyQueryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - resourceId
+        - statementKind
+        - isReadOnly
+        - originalSql
+        - rewrittenSql
+        - columns
+        - maskedColumns
+        - rows
+        - rowCount
+        - durationMs
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+        statementKind:
+          type: string
+        isReadOnly:
+          type: boolean
+        originalSql:
+          type: string
+        rewrittenSql:
+          type: string
+        columns:
+          type: array
+          items:
+            type: string
+        maskedColumns:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              {}
+        rowCount:
+          type: integer
+          format: int32
+        durationMs:
+          type: integer
+          format: int64
+    ContainerProxyAction:
+      type: string
+      enum:
+        - logs
+        - inspect_health
+        - restart
+        - rolling_update
+    ContainerProxyActionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - containerName
+        - action
+      properties:
+        containerName:
+          type: string
+        action:
+          $ref: "#/components/schemas/ContainerProxyAction"
+        imageTag:
+          type: string
+        tailLines:
+          type: integer
+          format: int32
+    ContainerProxyActionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - resourceId
+        - containerName
+        - action
+        - status
+        - output
+        - durationMs
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+        containerName:
+          type: string
+        action:
+          $ref: "#/components/schemas/ContainerProxyAction"
+        status:
+          type: string
+        output:
+          type: string
+        durationMs:
+          type: integer
+          format: int64
+    HTTPProxyMethod:
+      type: string
+      enum:
+        - GET
+        - HEAD
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+    HTTPProxyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - method
+        - path
+      properties:
+        method:
+          $ref: "#/components/schemas/HTTPProxyMethod"
+        path:
+          type: string
+        body:
+          type: string
+        contentType:
+          type: string
+    HTTPProxyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - resourceId
+        - method
+        - path
+        - statusCode
+        - headers
+        - body
+        - durationMs
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+        method:
+          type: string
+        path:
+          type: string
+        statusCode:
+          type: integer
+          format: int32
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        body:
+          type: string
+        durationMs:
+          type: integer
+          format: int64
+    ProxyAuditKind:
+      type: string
+      enum:
+        - ssh
+        - sql
+        - container
+        - http_api
+        - model_budget
+    ProxyAuditDecision:
+      type: string
+      enum:
+        - allowed
+        - acl_denied
+        - approval_required
+        - policy_blocked
+        - source_unavailable
+        - budget_exceeded
+    ProxyAuditLog:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - kind
+        - action
+        - requestSummary
+        - decision
+        - rewrittenSummary
+        - errorMessage
+        - durationMs
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        resourceId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/ProxyAuditKind"
+        action:
+          type: string
+        requestSummary:
+          type: string
+        decision:
+          $ref: "#/components/schemas/ProxyAuditDecision"
+        rewrittenSummary:
+          type: string
+        errorMessage:
+          type: string
+        durationMs:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+    ProxyAuditLogListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProxyAuditLog"
+    ModelBudgetStatus:
+      type: string
+      enum:
+        - ok
+        - warning
+        - exceeded
+    ModelBudgetResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - teamId
+        - usedCents
+        - limitCents
+        - percentUsed
+        - currentRpm
+        - rpmLimit
+        - status
+        - monthStart
+      properties:
+        teamId:
+          type: string
+          format: uuid
+        usedCents:
+          type: integer
+          format: int64
+        limitCents:
+          type: integer
+          format: int32
+        percentUsed:
+          type: number
+          format: double
+        currentRpm:
+          type: integer
+          format: int64
+        rpmLimit:
+          type: integer
+          format: int32
+        status:
+          $ref: "#/components/schemas/ModelBudgetStatus"
+        monthStart:
+          type: string
+          format: date-time
+    ModelUsageProviderKind:
+      type: string
+      enum:
+        - byos
+        - litellm_gateway
+        - local_llm
+    RecordModelUsageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - modelName
+        - providerKind
+        - inputTokens
+        - outputTokens
+        - costCents
+      properties:
+        modelName:
+          type: string
+        providerKind:
+          $ref: "#/components/schemas/ModelUsageProviderKind"
+        inputTokens:
+          type: integer
+          format: int32
+        outputTokens:
+          type: integer
+          format: int32
+        costCents:
+          type: integer
+          format: int32
+    ModelUsageEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - modelName
+        - providerKind
+        - inputTokens
+        - outputTokens
+        - costCents
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        modelName:
+          type: string
+        providerKind:
+          $ref: "#/components/schemas/ModelUsageProviderKind"
+        inputTokens:
+          type: integer
+          format: int32
+        outputTokens:
+          type: integer
+          format: int32
+        costCents:
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+          format: date-time
+    ModelUsageRecordResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - record
+        - budget
+      properties:
+        record:
+          $ref: "#/components/schemas/ModelUsageEntry"
+        budget:
+          $ref: "#/components/schemas/ModelBudgetResponse"
+    LocalLLMProviderType:
+      type: string
+      enum:
+        - ollama
+        - vllm
+        - openai_compatible
+    LocalLLMHealthStatus:
+      type: string
+      enum:
+        - unknown
+        - ok
+        - unavailable
+    LocalLLMProvider:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - name
+        - providerType
+        - baseUrl
+        - modelIds
+        - hasApiKey
+        - airGappedFallback
+        - enabled
+        - lastHealthStatus
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        providerType:
+          $ref: "#/components/schemas/LocalLLMProviderType"
+        baseUrl:
+          type: string
+        modelIds:
+          type: array
+          items:
+            type: string
+        hasApiKey:
+          type: boolean
+        airGappedFallback:
+          type: boolean
+        enabled:
+          type: boolean
+        lastHealthStatus:
+          $ref: "#/components/schemas/LocalLLMHealthStatus"
+        lastCheckedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LocalLLMProviderListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LocalLLMProvider"
+    CreateLocalLLMProviderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - providerType
+        - baseUrl
+      properties:
+        name:
+          type: string
+        providerType:
+          $ref: "#/components/schemas/LocalLLMProviderType"
+        baseUrl:
+          type: string
+        modelIds:
+          type: array
+          items:
+            type: string
+        apiKey:
+          type: string
+        airGappedFallback:
+          type: boolean
+        enabled:
+          type: boolean
+    UpdateLocalLLMProviderRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        providerType:
+          $ref: "#/components/schemas/LocalLLMProviderType"
+        baseUrl:
+          type: string
+        modelIds:
+          type: array
+          items:
+            type: string
+        apiKey:
+          type: string
+        airGappedFallback:
+          type: boolean
+        enabled:
+          type: boolean
+    LocalLLMHealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - providerId
+        - status
+        - message
+        - discoveredModels
+        - checkedAt
+      properties:
+        providerId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/LocalLLMHealthStatus"
+        message:
+          type: string
+        discoveredModels:
+          type: array
+          items:
+            type: string
+        checkedAt:
+          type: string
+          format: date-time
     Error:
       type: object
       additionalProperties: false
@@ -4355,6 +5878,8 @@ components:
             - ACL_DENIED
             - APPROVAL_REQUIRED
             - CAPABILITY_DISABLED
+            - POLICY_BLOCKED
+            - BUDGET_EXCEEDED
             - SOURCE_UNAVAILABLE
             - NOT_FOUND
             - INVALID_ARGUMENT

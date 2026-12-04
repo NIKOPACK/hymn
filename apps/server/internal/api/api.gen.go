@@ -110,25 +110,25 @@ func (e AclNodeKind) Valid() bool {
 
 // Defines values for AclPermission.
 const (
-	Approve AclPermission = "approve"
-	Deny    AclPermission = "deny"
-	Manage  AclPermission = "manage"
-	Read    AclPermission = "read"
-	Use     AclPermission = "use"
+	AclPermissionApprove AclPermission = "approve"
+	AclPermissionDeny    AclPermission = "deny"
+	AclPermissionManage  AclPermission = "manage"
+	AclPermissionRead    AclPermission = "read"
+	AclPermissionUse     AclPermission = "use"
 )
 
 // Valid indicates whether the value is a known member of the AclPermission enum.
 func (e AclPermission) Valid() bool {
 	switch e {
-	case Approve:
+	case AclPermissionApprove:
 		return true
-	case Deny:
+	case AclPermissionDeny:
 		return true
-	case Manage:
+	case AclPermissionManage:
 		return true
-	case Read:
+	case AclPermissionRead:
 		return true
-	case Use:
+	case AclPermissionUse:
 		return true
 	default:
 		return false
@@ -378,6 +378,30 @@ func (e CapabilityKey) Valid() bool {
 	}
 }
 
+// Defines values for ContainerProxyAction.
+const (
+	InspectHealth ContainerProxyAction = "inspect_health"
+	Logs          ContainerProxyAction = "logs"
+	Restart       ContainerProxyAction = "restart"
+	RollingUpdate ContainerProxyAction = "rolling_update"
+)
+
+// Valid indicates whether the value is a known member of the ContainerProxyAction enum.
+func (e ContainerProxyAction) Valid() bool {
+	switch e {
+	case InspectHealth:
+		return true
+	case Logs:
+		return true
+	case Restart:
+		return true
+	case RollingUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CredentialMountPolicy.
 const (
 	GatewayVirtualKeyOnly  CredentialMountPolicy = "gateway_virtual_key_only"
@@ -403,11 +427,13 @@ func (e CredentialMountPolicy) Valid() bool {
 const (
 	ACLDENIED          ErrorCode = "ACL_DENIED"
 	APPROVALREQUIRED   ErrorCode = "APPROVAL_REQUIRED"
+	BUDGETEXCEEDED     ErrorCode = "BUDGET_EXCEEDED"
 	CAPABILITYDISABLED ErrorCode = "CAPABILITY_DISABLED"
 	CONFLICT           ErrorCode = "CONFLICT"
 	INVALIDARGUMENT    ErrorCode = "INVALID_ARGUMENT"
 	LASTOWNERPROTECTED ErrorCode = "LAST_OWNER_PROTECTED"
 	NOTFOUND           ErrorCode = "NOT_FOUND"
+	POLICYBLOCKED      ErrorCode = "POLICY_BLOCKED"
 	SOURCEUNAVAILABLE  ErrorCode = "SOURCE_UNAVAILABLE"
 	UNAUTHENTICATED    ErrorCode = "UNAUTHENTICATED"
 )
@@ -419,6 +445,8 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case APPROVALREQUIRED:
 		return true
+	case BUDGETEXCEEDED:
+		return true
 	case CAPABILITYDISABLED:
 		return true
 	case CONFLICT:
@@ -428,6 +456,8 @@ func (e ErrorCode) Valid() bool {
 	case LASTOWNERPROTECTED:
 		return true
 	case NOTFOUND:
+		return true
+	case POLICYBLOCKED:
 		return true
 	case SOURCEUNAVAILABLE:
 		return true
@@ -453,6 +483,36 @@ func (e GitProvider) Valid() bool {
 	case Github:
 		return true
 	case Gitlab:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HTTPProxyMethod.
+const (
+	DELETE HTTPProxyMethod = "DELETE"
+	GET    HTTPProxyMethod = "GET"
+	HEAD   HTTPProxyMethod = "HEAD"
+	PATCH  HTTPProxyMethod = "PATCH"
+	POST   HTTPProxyMethod = "POST"
+	PUT    HTTPProxyMethod = "PUT"
+)
+
+// Valid indicates whether the value is a known member of the HTTPProxyMethod enum.
+func (e HTTPProxyMethod) Valid() bool {
+	switch e {
+	case DELETE:
+		return true
+	case GET:
+		return true
+	case HEAD:
+		return true
+	case PATCH:
+		return true
+	case POST:
+		return true
+	case PUT:
 		return true
 	default:
 		return false
@@ -510,18 +570,105 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for LocalLLMHealthStatus.
+const (
+	LocalLLMHealthStatusOk          LocalLLMHealthStatus = "ok"
+	LocalLLMHealthStatusUnavailable LocalLLMHealthStatus = "unavailable"
+	LocalLLMHealthStatusUnknown     LocalLLMHealthStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the LocalLLMHealthStatus enum.
+func (e LocalLLMHealthStatus) Valid() bool {
+	switch e {
+	case LocalLLMHealthStatusOk:
+		return true
+	case LocalLLMHealthStatusUnavailable:
+		return true
+	case LocalLLMHealthStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LocalLLMProviderType.
+const (
+	Ollama           LocalLLMProviderType = "ollama"
+	OpenaiCompatible LocalLLMProviderType = "openai_compatible"
+	Vllm             LocalLLMProviderType = "vllm"
+)
+
+// Valid indicates whether the value is a known member of the LocalLLMProviderType enum.
+func (e LocalLLMProviderType) Valid() bool {
+	switch e {
+	case Ollama:
+		return true
+	case OpenaiCompatible:
+		return true
+	case Vllm:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ManagedResourceKind.
+const (
+	ManagedResourceKindContainer ManagedResourceKind = "container"
+	ManagedResourceKindHttpApi   ManagedResourceKind = "http_api"
+	ManagedResourceKindSql       ManagedResourceKind = "sql"
+	ManagedResourceKindSsh       ManagedResourceKind = "ssh"
+)
+
+// Valid indicates whether the value is a known member of the ManagedResourceKind enum.
+func (e ManagedResourceKind) Valid() bool {
+	switch e {
+	case ManagedResourceKindContainer:
+		return true
+	case ManagedResourceKindHttpApi:
+		return true
+	case ManagedResourceKindSql:
+		return true
+	case ManagedResourceKindSsh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ModelAuthMode.
 const (
-	Byos           ModelAuthMode = "byos"
-	LitellmGateway ModelAuthMode = "litellm_gateway"
+	ModelAuthModeByos           ModelAuthMode = "byos"
+	ModelAuthModeLitellmGateway ModelAuthMode = "litellm_gateway"
 )
 
 // Valid indicates whether the value is a known member of the ModelAuthMode enum.
 func (e ModelAuthMode) Valid() bool {
 	switch e {
-	case Byos:
+	case ModelAuthModeByos:
 		return true
-	case LitellmGateway:
+	case ModelAuthModeLitellmGateway:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelBudgetStatus.
+const (
+	ModelBudgetStatusExceeded ModelBudgetStatus = "exceeded"
+	ModelBudgetStatusOk       ModelBudgetStatus = "ok"
+	ModelBudgetStatusWarning  ModelBudgetStatus = "warning"
+)
+
+// Valid indicates whether the value is a known member of the ModelBudgetStatus enum.
+func (e ModelBudgetStatus) Valid() bool {
+	switch e {
+	case ModelBudgetStatusExceeded:
+		return true
+	case ModelBudgetStatusOk:
+		return true
+	case ModelBudgetStatusWarning:
 		return true
 	default:
 		return false
@@ -540,6 +687,27 @@ func (e ModelGatewayCheckStatus) Valid() bool {
 	case ModelGatewayCheckStatusNotApplicable:
 		return true
 	case ModelGatewayCheckStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelUsageProviderKind.
+const (
+	ModelUsageProviderKindByos           ModelUsageProviderKind = "byos"
+	ModelUsageProviderKindLitellmGateway ModelUsageProviderKind = "litellm_gateway"
+	ModelUsageProviderKindLocalLlm       ModelUsageProviderKind = "local_llm"
+)
+
+// Valid indicates whether the value is a known member of the ModelUsageProviderKind enum.
+func (e ModelUsageProviderKind) Valid() bool {
+	switch e {
+	case ModelUsageProviderKindByos:
+		return true
+	case ModelUsageProviderKindLitellmGateway:
+		return true
+	case ModelUsageProviderKindLocalLlm:
 		return true
 	default:
 		return false
@@ -582,6 +750,81 @@ func (e PreviewArtifactType) Valid() bool {
 	case Api:
 		return true
 	case Web:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProxyActionClass.
+const (
+	ProxyActionClassRead  ProxyActionClass = "read"
+	ProxyActionClassWrite ProxyActionClass = "write"
+)
+
+// Valid indicates whether the value is a known member of the ProxyActionClass enum.
+func (e ProxyActionClass) Valid() bool {
+	switch e {
+	case ProxyActionClassRead:
+		return true
+	case ProxyActionClassWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProxyAuditDecision.
+const (
+	AclDenied         ProxyAuditDecision = "acl_denied"
+	Allowed           ProxyAuditDecision = "allowed"
+	ApprovalRequired  ProxyAuditDecision = "approval_required"
+	BudgetExceeded    ProxyAuditDecision = "budget_exceeded"
+	PolicyBlocked     ProxyAuditDecision = "policy_blocked"
+	SourceUnavailable ProxyAuditDecision = "source_unavailable"
+)
+
+// Valid indicates whether the value is a known member of the ProxyAuditDecision enum.
+func (e ProxyAuditDecision) Valid() bool {
+	switch e {
+	case AclDenied:
+		return true
+	case Allowed:
+		return true
+	case ApprovalRequired:
+		return true
+	case BudgetExceeded:
+		return true
+	case PolicyBlocked:
+		return true
+	case SourceUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProxyAuditKind.
+const (
+	ProxyAuditKindContainer   ProxyAuditKind = "container"
+	ProxyAuditKindHttpApi     ProxyAuditKind = "http_api"
+	ProxyAuditKindModelBudget ProxyAuditKind = "model_budget"
+	ProxyAuditKindSql         ProxyAuditKind = "sql"
+	ProxyAuditKindSsh         ProxyAuditKind = "ssh"
+)
+
+// Valid indicates whether the value is a known member of the ProxyAuditKind enum.
+func (e ProxyAuditKind) Valid() bool {
+	switch e {
+	case ProxyAuditKindContainer:
+		return true
+	case ProxyAuditKindHttpApi:
+		return true
+	case ProxyAuditKindModelBudget:
+		return true
+	case ProxyAuditKindSql:
+		return true
+	case ProxyAuditKindSsh:
 		return true
 	default:
 		return false
@@ -971,6 +1214,27 @@ type ConnectGitRepoRequest struct {
 	RepoName      string  `json:"repoName"`
 }
 
+// ContainerProxyAction defines model for ContainerProxyAction.
+type ContainerProxyAction string
+
+// ContainerProxyActionRequest defines model for ContainerProxyActionRequest.
+type ContainerProxyActionRequest struct {
+	Action        ContainerProxyAction `json:"action"`
+	ContainerName string               `json:"containerName"`
+	ImageTag      *string              `json:"imageTag,omitempty"`
+	TailLines     *int32               `json:"tailLines,omitempty"`
+}
+
+// ContainerProxyActionResponse defines model for ContainerProxyActionResponse.
+type ContainerProxyActionResponse struct {
+	Action        ContainerProxyAction `json:"action"`
+	ContainerName string               `json:"containerName"`
+	DurationMs    int64                `json:"durationMs"`
+	Output        string               `json:"output"`
+	ResourceId    openapi_types.UUID   `json:"resourceId"`
+	Status        string               `json:"status"`
+}
+
 // CreateArenaPinCommentRequest defines model for CreateArenaPinCommentRequest.
 type CreateArenaPinCommentRequest struct {
 	AnchorPath *string             `json:"anchorPath,omitempty"`
@@ -987,6 +1251,32 @@ type CreateArenaTopicRequest struct {
 	RepoId      *openapi_types.UUID `json:"repoId,omitempty"`
 	TaskId      *openapi_types.UUID `json:"taskId,omitempty"`
 	Title       string              `json:"title"`
+}
+
+// CreateLocalLLMProviderRequest defines model for CreateLocalLLMProviderRequest.
+type CreateLocalLLMProviderRequest struct {
+	AirGappedFallback *bool                `json:"airGappedFallback,omitempty"`
+	ApiKey            *string              `json:"apiKey,omitempty"`
+	BaseUrl           string               `json:"baseUrl"`
+	Enabled           *bool                `json:"enabled,omitempty"`
+	ModelIds          *[]string            `json:"modelIds,omitempty"`
+	Name              string               `json:"name"`
+	ProviderType      LocalLLMProviderType `json:"providerType"`
+}
+
+// CreateManagedResourceRequest defines model for CreateManagedResourceRequest.
+type CreateManagedResourceRequest struct {
+	BaseUrl            *string                `json:"baseUrl,omitempty"`
+	HostKeyFingerprint *string                `json:"hostKeyFingerprint,omitempty"`
+	Kind               ManagedResourceKind    `json:"kind"`
+	Name               string                 `json:"name"`
+	ParentPath         *string                `json:"parentPath,omitempty"`
+	Policy             *ManagedResourcePolicy `json:"policy,omitempty"`
+	Secret             *string                `json:"secret,omitempty"`
+	TargetDatabase     *string                `json:"targetDatabase,omitempty"`
+	TargetHost         *string                `json:"targetHost,omitempty"`
+	TargetPort         *int32                 `json:"targetPort,omitempty"`
+	TargetUser         *string                `json:"targetUser,omitempty"`
 }
 
 // CreatePermissionNodeRequest defines model for CreatePermissionNodeRequest.
@@ -1093,6 +1383,28 @@ type GitRepositoryListResponse struct {
 	Items []GitRepository `json:"items"`
 }
 
+// HTTPProxyMethod defines model for HTTPProxyMethod.
+type HTTPProxyMethod string
+
+// HTTPProxyRequest defines model for HTTPProxyRequest.
+type HTTPProxyRequest struct {
+	Body        *string         `json:"body,omitempty"`
+	ContentType *string         `json:"contentType,omitempty"`
+	Method      HTTPProxyMethod `json:"method"`
+	Path        string          `json:"path"`
+}
+
+// HTTPProxyResponse defines model for HTTPProxyResponse.
+type HTTPProxyResponse struct {
+	Body       string             `json:"body"`
+	DurationMs int64              `json:"durationMs"`
+	Headers    map[string]string  `json:"headers"`
+	Method     string             `json:"method"`
+	Path       string             `json:"path"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+	StatusCode int32              `json:"statusCode"`
+}
+
 // HarnessType defines model for HarnessType.
 type HarnessType string
 
@@ -1136,14 +1448,105 @@ type LaunchTaskDeskResponse struct {
 	Workspace         PersonalWorkspace    `json:"workspace"`
 }
 
+// LocalLLMHealthResponse defines model for LocalLLMHealthResponse.
+type LocalLLMHealthResponse struct {
+	CheckedAt        time.Time            `json:"checkedAt"`
+	DiscoveredModels []string             `json:"discoveredModels"`
+	Message          string               `json:"message"`
+	ProviderId       openapi_types.UUID   `json:"providerId"`
+	Status           LocalLLMHealthStatus `json:"status"`
+}
+
+// LocalLLMHealthStatus defines model for LocalLLMHealthStatus.
+type LocalLLMHealthStatus string
+
+// LocalLLMProvider defines model for LocalLLMProvider.
+type LocalLLMProvider struct {
+	AirGappedFallback bool                 `json:"airGappedFallback"`
+	BaseUrl           string               `json:"baseUrl"`
+	CreatedAt         time.Time            `json:"createdAt"`
+	Enabled           bool                 `json:"enabled"`
+	HasApiKey         bool                 `json:"hasApiKey"`
+	Id                openapi_types.UUID   `json:"id"`
+	LastCheckedAt     *time.Time           `json:"lastCheckedAt,omitempty"`
+	LastHealthStatus  LocalLLMHealthStatus `json:"lastHealthStatus"`
+	ModelIds          []string             `json:"modelIds"`
+	Name              string               `json:"name"`
+	ProviderType      LocalLLMProviderType `json:"providerType"`
+	TeamId            openapi_types.UUID   `json:"teamId"`
+	UpdatedAt         time.Time            `json:"updatedAt"`
+}
+
+// LocalLLMProviderListResponse defines model for LocalLLMProviderListResponse.
+type LocalLLMProviderListResponse struct {
+	Items []LocalLLMProvider `json:"items"`
+}
+
+// LocalLLMProviderType defines model for LocalLLMProviderType.
+type LocalLLMProviderType string
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
+// ManagedResource defines model for ManagedResource.
+type ManagedResource struct {
+	BaseUrl            string                `json:"baseUrl"`
+	CreatedAt          time.Time             `json:"createdAt"`
+	HasSecret          bool                  `json:"hasSecret"`
+	HostKeyFingerprint string                `json:"hostKeyFingerprint"`
+	Id                 openapi_types.UUID    `json:"id"`
+	Kind               ManagedResourceKind   `json:"kind"`
+	Name               string                `json:"name"`
+	PermissionNodeId   *openapi_types.UUID   `json:"permissionNodeId,omitempty"`
+	PermissionNodePath string                `json:"permissionNodePath"`
+	Policy             ManagedResourcePolicy `json:"policy"`
+	TargetDatabase     string                `json:"targetDatabase"`
+	TargetHost         string                `json:"targetHost"`
+	TargetPort         int32                 `json:"targetPort"`
+	TargetUser         string                `json:"targetUser"`
+	TeamId             openapi_types.UUID    `json:"teamId"`
+	UpdatedAt          time.Time             `json:"updatedAt"`
+}
+
+// ManagedResourceKind defines model for ManagedResourceKind.
+type ManagedResourceKind string
+
+// ManagedResourceListResponse defines model for ManagedResourceListResponse.
+type ManagedResourceListResponse struct {
+	Items []ManagedResource `json:"items"`
+}
+
+// ManagedResourcePolicy defines model for ManagedResourcePolicy.
+type ManagedResourcePolicy struct {
+	AllowedCommands   *[]string `json:"allowedCommands,omitempty"`
+	AllowedContainers *[]string `json:"allowedContainers,omitempty"`
+	AuthHeaderName    *string   `json:"authHeaderName,omitempty"`
+	AuthScheme        *string   `json:"authScheme,omitempty"`
+	MaskedColumns     *[]string `json:"maskedColumns,omitempty"`
+	MaxRows           *int32    `json:"maxRows,omitempty"`
+	ReadOnly          *bool     `json:"readOnly,omitempty"`
+}
+
 // ModelAuthMode defines model for ModelAuthMode.
 type ModelAuthMode string
+
+// ModelBudgetResponse defines model for ModelBudgetResponse.
+type ModelBudgetResponse struct {
+	CurrentRpm  int64              `json:"currentRpm"`
+	LimitCents  int32              `json:"limitCents"`
+	MonthStart  time.Time          `json:"monthStart"`
+	PercentUsed float64            `json:"percentUsed"`
+	RpmLimit    int32              `json:"rpmLimit"`
+	Status      ModelBudgetStatus  `json:"status"`
+	TeamId      openapi_types.UUID `json:"teamId"`
+	UsedCents   int64              `json:"usedCents"`
+}
+
+// ModelBudgetStatus defines model for ModelBudgetStatus.
+type ModelBudgetStatus string
 
 // ModelGatewayCheckResponse defines model for ModelGatewayCheckResponse.
 type ModelGatewayCheckResponse struct {
@@ -1153,6 +1556,28 @@ type ModelGatewayCheckResponse struct {
 
 // ModelGatewayCheckStatus defines model for ModelGatewayCheckStatus.
 type ModelGatewayCheckStatus string
+
+// ModelUsageEntry defines model for ModelUsageEntry.
+type ModelUsageEntry struct {
+	CostCents    int32                  `json:"costCents"`
+	CreatedAt    time.Time              `json:"createdAt"`
+	Id           openapi_types.UUID     `json:"id"`
+	InputTokens  int32                  `json:"inputTokens"`
+	MemberId     *openapi_types.UUID    `json:"memberId,omitempty"`
+	ModelName    string                 `json:"modelName"`
+	OutputTokens int32                  `json:"outputTokens"`
+	ProviderKind ModelUsageProviderKind `json:"providerKind"`
+	TeamId       openapi_types.UUID     `json:"teamId"`
+}
+
+// ModelUsageProviderKind defines model for ModelUsageProviderKind.
+type ModelUsageProviderKind string
+
+// ModelUsageRecordResponse defines model for ModelUsageRecordResponse.
+type ModelUsageRecordResponse struct {
+	Budget ModelBudgetResponse `json:"budget"`
+	Record ModelUsageEntry     `json:"record"`
+}
 
 // PermissionNode defines model for PermissionNode.
 type PermissionNode struct {
@@ -1227,6 +1652,45 @@ type PreviewRouteResolution struct {
 	TopicId       openapi_types.UUID    `json:"topicId"`
 }
 
+// ProxyActionClass defines model for ProxyActionClass.
+type ProxyActionClass string
+
+// ProxyAuditDecision defines model for ProxyAuditDecision.
+type ProxyAuditDecision string
+
+// ProxyAuditKind defines model for ProxyAuditKind.
+type ProxyAuditKind string
+
+// ProxyAuditLog defines model for ProxyAuditLog.
+type ProxyAuditLog struct {
+	Action           string              `json:"action"`
+	CreatedAt        time.Time           `json:"createdAt"`
+	Decision         ProxyAuditDecision  `json:"decision"`
+	DurationMs       int64               `json:"durationMs"`
+	ErrorMessage     string              `json:"errorMessage"`
+	Id               openapi_types.UUID  `json:"id"`
+	Kind             ProxyAuditKind      `json:"kind"`
+	MemberId         *openapi_types.UUID `json:"memberId,omitempty"`
+	RequestSummary   string              `json:"requestSummary"`
+	ResourceId       *openapi_types.UUID `json:"resourceId,omitempty"`
+	RewrittenSummary string              `json:"rewrittenSummary"`
+	TeamId           openapi_types.UUID  `json:"teamId"`
+}
+
+// ProxyAuditLogListResponse defines model for ProxyAuditLogListResponse.
+type ProxyAuditLogListResponse struct {
+	Items []ProxyAuditLog `json:"items"`
+}
+
+// RecordModelUsageRequest defines model for RecordModelUsageRequest.
+type RecordModelUsageRequest struct {
+	CostCents    int32                  `json:"costCents"`
+	InputTokens  int32                  `json:"inputTokens"`
+	ModelName    string                 `json:"modelName"`
+	OutputTokens int32                  `json:"outputTokens"`
+	ProviderKind ModelUsageProviderKind `json:"providerKind"`
+}
+
 // RegisterRequest defines model for RegisterRequest.
 type RegisterRequest struct {
 	DisplayName string  `json:"displayName"`
@@ -1248,6 +1712,41 @@ type ReportPreviewArtifactRequest struct {
 	SampleResponseJson *string               `json:"sampleResponseJson,omitempty"`
 	ScreenshotUrl      *string               `json:"screenshotUrl,omitempty"`
 	Status             PreviewArtifactStatus `json:"status"`
+}
+
+// SQLProxyQueryRequest defines model for SQLProxyQueryRequest.
+type SQLProxyQueryRequest struct {
+	Sql string `json:"sql"`
+}
+
+// SQLProxyQueryResponse defines model for SQLProxyQueryResponse.
+type SQLProxyQueryResponse struct {
+	Columns       []string           `json:"columns"`
+	DurationMs    int64              `json:"durationMs"`
+	IsReadOnly    bool               `json:"isReadOnly"`
+	MaskedColumns []string           `json:"maskedColumns"`
+	OriginalSql   string             `json:"originalSql"`
+	ResourceId    openapi_types.UUID `json:"resourceId"`
+	RewrittenSql  string             `json:"rewrittenSql"`
+	RowCount      int32              `json:"rowCount"`
+	Rows          [][]any            `json:"rows"`
+	StatementKind string             `json:"statementKind"`
+}
+
+// SSHProxyExecRequest defines model for SSHProxyExecRequest.
+type SSHProxyExecRequest struct {
+	Command string `json:"command"`
+}
+
+// SSHProxyExecResponse defines model for SSHProxyExecResponse.
+type SSHProxyExecResponse struct {
+	ActionClass ProxyActionClass   `json:"actionClass"`
+	Command     string             `json:"command"`
+	DurationMs  int64              `json:"durationMs"`
+	ExitCode    int32              `json:"exitCode"`
+	ResourceId  openapi_types.UUID `json:"resourceId"`
+	Stderr      string             `json:"stderr"`
+	Stdout      string             `json:"stdout"`
 }
 
 // SetTeamCapabilityRequest defines model for SetTeamCapabilityRequest.
@@ -1405,6 +1904,30 @@ type UpdateArenaPinCommentRequest struct {
 	Resolved *bool   `json:"resolved,omitempty"`
 }
 
+// UpdateLocalLLMProviderRequest defines model for UpdateLocalLLMProviderRequest.
+type UpdateLocalLLMProviderRequest struct {
+	AirGappedFallback *bool                 `json:"airGappedFallback,omitempty"`
+	ApiKey            *string               `json:"apiKey,omitempty"`
+	BaseUrl           *string               `json:"baseUrl,omitempty"`
+	Enabled           *bool                 `json:"enabled,omitempty"`
+	ModelIds          *[]string             `json:"modelIds,omitempty"`
+	Name              *string               `json:"name,omitempty"`
+	ProviderType      *LocalLLMProviderType `json:"providerType,omitempty"`
+}
+
+// UpdateManagedResourceRequest defines model for UpdateManagedResourceRequest.
+type UpdateManagedResourceRequest struct {
+	BaseUrl            *string                `json:"baseUrl,omitempty"`
+	HostKeyFingerprint *string                `json:"hostKeyFingerprint,omitempty"`
+	Name               *string                `json:"name,omitempty"`
+	Policy             *ManagedResourcePolicy `json:"policy,omitempty"`
+	Secret             *string                `json:"secret,omitempty"`
+	TargetDatabase     *string                `json:"targetDatabase,omitempty"`
+	TargetHost         *string                `json:"targetHost,omitempty"`
+	TargetPort         *int32                 `json:"targetPort,omitempty"`
+	TargetUser         *string                `json:"targetUser,omitempty"`
+}
+
 // UpdateTaskRequest defines model for UpdateTaskRequest.
 type UpdateTaskRequest struct {
 	AssigneeMemberId *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
@@ -1495,6 +2018,13 @@ type DeleteACLEntryParams struct {
 	MemberId    *openapi_types.UUID `form:"memberId,omitempty" json:"memberId,omitempty"`
 }
 
+// ListProxyAuditLogsParams defines parameters for ListProxyAuditLogs.
+type ListProxyAuditLogsParams struct {
+	Kind       *ProxyAuditKind     `form:"kind,omitempty" json:"kind,omitempty"`
+	ResourceId *openapi_types.UUID `form:"resourceId,omitempty" json:"resourceId,omitempty"`
+	Limit      *int32              `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -1555,14 +2085,41 @@ type SetTeamCapabilityJSONRequestBody = SetTeamCapabilityRequest
 // CreateTeamInviteJSONRequestBody defines body for CreateTeamInvite for application/json ContentType.
 type CreateTeamInviteJSONRequestBody = CreateTeamInviteRequest
 
+// CreateLocalLLMProviderJSONRequestBody defines body for CreateLocalLLMProvider for application/json ContentType.
+type CreateLocalLLMProviderJSONRequestBody = CreateLocalLLMProviderRequest
+
+// UpdateLocalLLMProviderJSONRequestBody defines body for UpdateLocalLLMProvider for application/json ContentType.
+type UpdateLocalLLMProviderJSONRequestBody = UpdateLocalLLMProviderRequest
+
 // UpdateTeamMemberOwnerJSONRequestBody defines body for UpdateTeamMemberOwner for application/json ContentType.
 type UpdateTeamMemberOwnerJSONRequestBody = UpdateTeamMemberOwnerRequest
 
 // UpdateTeamModelAuthJSONRequestBody defines body for UpdateTeamModelAuth for application/json ContentType.
 type UpdateTeamModelAuthJSONRequestBody = UpdateTeamModelAuthRequest
 
+// RecordTeamModelUsageJSONRequestBody defines body for RecordTeamModelUsage for application/json ContentType.
+type RecordTeamModelUsageJSONRequestBody = RecordModelUsageRequest
+
 // ConnectTeamRepoJSONRequestBody defines body for ConnectTeamRepo for application/json ContentType.
 type ConnectTeamRepoJSONRequestBody = ConnectGitRepoRequest
+
+// CreateManagedResourceJSONRequestBody defines body for CreateManagedResource for application/json ContentType.
+type CreateManagedResourceJSONRequestBody = CreateManagedResourceRequest
+
+// UpdateManagedResourceJSONRequestBody defines body for UpdateManagedResource for application/json ContentType.
+type UpdateManagedResourceJSONRequestBody = UpdateManagedResourceRequest
+
+// ExecContainerProxyJSONRequestBody defines body for ExecContainerProxy for application/json ContentType.
+type ExecContainerProxyJSONRequestBody = ContainerProxyActionRequest
+
+// ExecHTTPProxyJSONRequestBody defines body for ExecHTTPProxy for application/json ContentType.
+type ExecHTTPProxyJSONRequestBody = HTTPProxyRequest
+
+// QuerySQLProxyJSONRequestBody defines body for QuerySQLProxy for application/json ContentType.
+type QuerySQLProxyJSONRequestBody = SQLProxyQueryRequest
+
+// ExecSSHProxyJSONRequestBody defines body for ExecSSHProxy for application/json ContentType.
+type ExecSSHProxyJSONRequestBody = SSHProxyExecRequest
 
 // CreateTeamTaskJSONRequestBody defines body for CreateTeamTask for application/json ContentType.
 type CreateTeamTaskJSONRequestBody = CreateTaskRequest
@@ -1689,6 +2246,21 @@ type ServerInterface interface {
 	// RevokeTeamInvite Revoke an invite code for a team space
 	// (DELETE /api/v1/teams/{teamId}/invites/{inviteId})
 	RevokeTeamInvite(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, inviteId openapi_types.UUID)
+	// ListLocalLLMProviders List configured local and LAN LLM endpoints for a team
+	// (GET /api/v1/teams/{teamId}/local-llm)
+	ListLocalLLMProviders(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreateLocalLLMProvider Register a local/LAN LLM endpoint (Ollama, vLLM, or OpenAI-compatible)
+	// (POST /api/v1/teams/{teamId}/local-llm)
+	CreateLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// DeleteLocalLLMProvider Delete a local/LAN LLM endpoint
+	// (DELETE /api/v1/teams/{teamId}/local-llm/{providerId})
+	DeleteLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, providerId openapi_types.UUID)
+	// UpdateLocalLLMProvider Update a local/LAN LLM endpoint configuration
+	// (PATCH /api/v1/teams/{teamId}/local-llm/{providerId})
+	UpdateLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, providerId openapi_types.UUID)
+	// CheckLocalLLMProvider Probe a local/LAN LLM endpoint for connectivity and model discovery
+	// (POST /api/v1/teams/{teamId}/local-llm/{providerId}/check)
+	CheckLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, providerId openapi_types.UUID)
 	// ListTeamMembers List members of a team space
 	// (GET /api/v1/teams/{teamId}/members)
 	ListTeamMembers(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
@@ -1701,9 +2273,18 @@ type ServerInterface interface {
 	// UpdateTeamModelAuth Update dual-track model authentication configuration
 	// (PATCH /api/v1/teams/{teamId}/model-auth)
 	UpdateTeamModelAuth(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// GetTeamModelBudget Get monthly AI spend, RPM usage, and budget threshold status
+	// (GET /api/v1/teams/{teamId}/model-auth/budget)
+	GetTeamModelBudget(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
 	// CheckTeamModelGateway Probe configured LiteLLM gateway health
 	// (POST /api/v1/teams/{teamId}/model-auth/check)
 	CheckTeamModelGateway(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// RecordTeamModelUsage Record model usage in the ledger while enforcing monthly budget and RPM quotas fail-closed
+	// (POST /api/v1/teams/{teamId}/model-auth/usage)
+	RecordTeamModelUsage(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// ListProxyAuditLogs List proxy execution and policy audit logs for a team
+	// (GET /api/v1/teams/{teamId}/proxy-audit)
+	ListProxyAuditLogs(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params ListProxyAuditLogsParams)
 	// ListTeamRepos List connected git repositories for a team space
 	// (GET /api/v1/teams/{teamId}/repos)
 	ListTeamRepos(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
@@ -1713,6 +2294,30 @@ type ServerInterface interface {
 	// SyncTeamRepo Incrementally sync issues and PR events using the repository cursor bookmark
 	// (POST /api/v1/teams/{teamId}/repos/{repoId}/sync)
 	SyncTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, repoId openapi_types.UUID)
+	// ListManagedResources List zero-secret managed resources in a team space
+	// (GET /api/v1/teams/{teamId}/resources)
+	ListManagedResources(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreateManagedResource Register a zero-secret managed resource and linked ACL permission node
+	// (POST /api/v1/teams/{teamId}/resources)
+	CreateManagedResource(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// DeleteManagedResource Delete a managed resource and its linked custom permission node
+	// (DELETE /api/v1/teams/{teamId}/resources/{resourceId})
+	DeleteManagedResource(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID)
+	// UpdateManagedResource Update a managed resource configuration or rotate its sealed secret
+	// (PATCH /api/v1/teams/{teamId}/resources/{resourceId})
+	UpdateManagedResource(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID)
+	// ExecContainerProxy Execute an allowlisted container action via Controlled Container Proxy
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/container/action)
+	ExecContainerProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID)
+	// ExecHTTPProxy Execute an SSRF-guarded HTTP API call with sealed upstream authentication
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/http/proxy)
+	ExecHTTPProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID)
+	// QuerySQLProxy Execute an AST-validated, LIMIT-rewritten, column-masked SQL query via Zero-Password SQL Proxy
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/sql/query)
+	QuerySQLProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID)
+	// ExecSSHProxy Execute a policy-checked command via Zero-Key SSH Proxy
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/ssh/exec)
+	ExecSSHProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID)
 	// ListTeamTasks List task cards for a team space
 	// (GET /api/v1/teams/{teamId}/tasks)
 	ListTeamTasks(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
@@ -2779,6 +3384,163 @@ func (siw *ServerInterfaceWrapper) RevokeTeamInvite(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// ListLocalLLMProviders operation middleware
+func (siw *ServerInterfaceWrapper) ListLocalLLMProviders(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLocalLLMProviders(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLocalLLMProvider operation middleware
+func (siw *ServerInterfaceWrapper) CreateLocalLLMProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLocalLLMProvider(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteLocalLLMProvider operation middleware
+func (siw *ServerInterfaceWrapper) DeleteLocalLLMProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "providerId" -------------
+	var providerId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteLocalLLMProvider(w, r, teamId, providerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateLocalLLMProvider operation middleware
+func (siw *ServerInterfaceWrapper) UpdateLocalLLMProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "providerId" -------------
+	var providerId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateLocalLLMProvider(w, r, teamId, providerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckLocalLLMProvider operation middleware
+func (siw *ServerInterfaceWrapper) CheckLocalLLMProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "providerId" -------------
+	var providerId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "providerId", r.PathValue("providerId"), &providerId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "providerId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckLocalLLMProvider(w, r, teamId, providerId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTeamMembers operation middleware
 func (siw *ServerInterfaceWrapper) ListTeamMembers(w http.ResponseWriter, r *http.Request) {
 
@@ -2892,6 +3654,32 @@ func (siw *ServerInterfaceWrapper) UpdateTeamModelAuth(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetTeamModelBudget operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamModelBudget(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamModelBudget(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CheckTeamModelGateway operation middleware
 func (siw *ServerInterfaceWrapper) CheckTeamModelGateway(w http.ResponseWriter, r *http.Request) {
 
@@ -2909,6 +3697,100 @@ func (siw *ServerInterfaceWrapper) CheckTeamModelGateway(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CheckTeamModelGateway(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordTeamModelUsage operation middleware
+func (siw *ServerInterfaceWrapper) RecordTeamModelUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordTeamModelUsage(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListProxyAuditLogs operation middleware
+func (siw *ServerInterfaceWrapper) ListProxyAuditLogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListProxyAuditLogsParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "resourceId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "resourceId", r.URL.Query(), &params.ResourceId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "resourceId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProxyAuditLogs(w, r, teamId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2996,6 +3878,268 @@ func (siw *ServerInterfaceWrapper) SyncTeamRepo(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SyncTeamRepo(w, r, teamId, repoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListManagedResources operation middleware
+func (siw *ServerInterfaceWrapper) ListManagedResources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListManagedResources(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateManagedResource operation middleware
+func (siw *ServerInterfaceWrapper) CreateManagedResource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateManagedResource(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteManagedResource operation middleware
+func (siw *ServerInterfaceWrapper) DeleteManagedResource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resourceId" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceId", r.PathValue("resourceId"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteManagedResource(w, r, teamId, resourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateManagedResource operation middleware
+func (siw *ServerInterfaceWrapper) UpdateManagedResource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resourceId" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceId", r.PathValue("resourceId"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateManagedResource(w, r, teamId, resourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExecContainerProxy operation middleware
+func (siw *ServerInterfaceWrapper) ExecContainerProxy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resourceId" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceId", r.PathValue("resourceId"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExecContainerProxy(w, r, teamId, resourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExecHTTPProxy operation middleware
+func (siw *ServerInterfaceWrapper) ExecHTTPProxy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resourceId" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceId", r.PathValue("resourceId"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExecHTTPProxy(w, r, teamId, resourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QuerySQLProxy operation middleware
+func (siw *ServerInterfaceWrapper) QuerySQLProxy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resourceId" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceId", r.PathValue("resourceId"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QuerySQLProxy(w, r, teamId, resourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExecSSHProxy operation middleware
+func (siw *ServerInterfaceWrapper) ExecSSHProxy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "resourceId" -------------
+	var resourceId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "resourceId", r.PathValue("resourceId"), &resourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "resourceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExecSSHProxy(w, r, teamId, resourceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3529,6 +4673,22 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/nodes/{nodeId}", wrapper.DeletePermissionNode)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/entries", wrapper.DeleteACLEntry)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/entries", wrapper.UpsertACLEntry)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources", wrapper.ListManagedResources)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources", wrapper.CreateManagedResource)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources/{resourceId}", wrapper.DeleteManagedResource)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources/{resourceId}", wrapper.UpdateManagedResource)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources/{resourceId}/ssh/exec", wrapper.ExecSSHProxy)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources/{resourceId}/sql/query", wrapper.QuerySQLProxy)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources/{resourceId}/container/action", wrapper.ExecContainerProxy)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/resources/{resourceId}/http/proxy", wrapper.ExecHTTPProxy)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/proxy-audit", wrapper.ListProxyAuditLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/model-auth/budget", wrapper.GetTeamModelBudget)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/model-auth/usage", wrapper.RecordTeamModelUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/local-llm", wrapper.ListLocalLLMProviders)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/local-llm", wrapper.CreateLocalLLMProvider)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/local-llm/{providerId}", wrapper.DeleteLocalLLMProvider)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/local-llm/{providerId}", wrapper.UpdateLocalLLMProvider)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/local-llm/{providerId}/check", wrapper.CheckLocalLLMProvider)
 
 	return m
 }
@@ -6392,6 +7552,423 @@ func (response RevokeTeamInvite503JSONResponse) VisitRevokeTeamInviteResponse(w 
 	return err
 }
 
+type ListLocalLLMProvidersRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListLocalLLMProvidersResponseObject interface {
+	VisitListLocalLLMProvidersResponse(w http.ResponseWriter) error
+}
+
+type ListLocalLLMProviders200JSONResponse LocalLLMProviderListResponse
+
+func (response ListLocalLLMProviders200JSONResponse) VisitListLocalLLMProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocalLLMProviders401JSONResponse Error
+
+func (response ListLocalLLMProviders401JSONResponse) VisitListLocalLLMProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocalLLMProviders403JSONResponse Error
+
+func (response ListLocalLLMProviders403JSONResponse) VisitListLocalLLMProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListLocalLLMProviders503JSONResponse Error
+
+func (response ListLocalLLMProviders503JSONResponse) VisitListLocalLLMProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLocalLLMProviderRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateLocalLLMProviderJSONRequestBody
+}
+
+type CreateLocalLLMProviderResponseObject interface {
+	VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error
+}
+
+type CreateLocalLLMProvider201JSONResponse LocalLLMProvider
+
+func (response CreateLocalLLMProvider201JSONResponse) VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLocalLLMProvider400JSONResponse Error
+
+func (response CreateLocalLLMProvider400JSONResponse) VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLocalLLMProvider401JSONResponse Error
+
+func (response CreateLocalLLMProvider401JSONResponse) VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLocalLLMProvider403JSONResponse Error
+
+func (response CreateLocalLLMProvider403JSONResponse) VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLocalLLMProvider409JSONResponse Error
+
+func (response CreateLocalLLMProvider409JSONResponse) VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateLocalLLMProvider503JSONResponse Error
+
+func (response CreateLocalLLMProvider503JSONResponse) VisitCreateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLocalLLMProviderRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ProviderId openapi_types.UUID `json:"providerId"`
+}
+
+type DeleteLocalLLMProviderResponseObject interface {
+	VisitDeleteLocalLLMProviderResponse(w http.ResponseWriter) error
+}
+
+type DeleteLocalLLMProvider204Response struct {
+}
+
+func (response DeleteLocalLLMProvider204Response) VisitDeleteLocalLLMProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteLocalLLMProvider401JSONResponse Error
+
+func (response DeleteLocalLLMProvider401JSONResponse) VisitDeleteLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLocalLLMProvider403JSONResponse Error
+
+func (response DeleteLocalLLMProvider403JSONResponse) VisitDeleteLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLocalLLMProvider404JSONResponse Error
+
+func (response DeleteLocalLLMProvider404JSONResponse) VisitDeleteLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLocalLLMProvider503JSONResponse Error
+
+func (response DeleteLocalLLMProvider503JSONResponse) VisitDeleteLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProviderRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ProviderId openapi_types.UUID `json:"providerId"`
+	Body       *UpdateLocalLLMProviderJSONRequestBody
+}
+
+type UpdateLocalLLMProviderResponseObject interface {
+	VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error
+}
+
+type UpdateLocalLLMProvider200JSONResponse LocalLLMProvider
+
+func (response UpdateLocalLLMProvider200JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProvider400JSONResponse Error
+
+func (response UpdateLocalLLMProvider400JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProvider401JSONResponse Error
+
+func (response UpdateLocalLLMProvider401JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProvider403JSONResponse Error
+
+func (response UpdateLocalLLMProvider403JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProvider404JSONResponse Error
+
+func (response UpdateLocalLLMProvider404JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProvider409JSONResponse Error
+
+func (response UpdateLocalLLMProvider409JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLocalLLMProvider503JSONResponse Error
+
+func (response UpdateLocalLLMProvider503JSONResponse) VisitUpdateLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckLocalLLMProviderRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ProviderId openapi_types.UUID `json:"providerId"`
+}
+
+type CheckLocalLLMProviderResponseObject interface {
+	VisitCheckLocalLLMProviderResponse(w http.ResponseWriter) error
+}
+
+type CheckLocalLLMProvider200JSONResponse LocalLLMHealthResponse
+
+func (response CheckLocalLLMProvider200JSONResponse) VisitCheckLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckLocalLLMProvider401JSONResponse Error
+
+func (response CheckLocalLLMProvider401JSONResponse) VisitCheckLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckLocalLLMProvider403JSONResponse Error
+
+func (response CheckLocalLLMProvider403JSONResponse) VisitCheckLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckLocalLLMProvider404JSONResponse Error
+
+func (response CheckLocalLLMProvider404JSONResponse) VisitCheckLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckLocalLLMProvider503JSONResponse Error
+
+func (response CheckLocalLLMProvider503JSONResponse) VisitCheckLocalLLMProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTeamMembersRequestObject struct {
 	TeamId openapi_types.UUID `json:"teamId"`
 }
@@ -6707,6 +8284,70 @@ func (response UpdateTeamModelAuth503JSONResponse) VisitUpdateTeamModelAuthRespo
 	return err
 }
 
+type GetTeamModelBudgetRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type GetTeamModelBudgetResponseObject interface {
+	VisitGetTeamModelBudgetResponse(w http.ResponseWriter) error
+}
+
+type GetTeamModelBudget200JSONResponse ModelBudgetResponse
+
+func (response GetTeamModelBudget200JSONResponse) VisitGetTeamModelBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamModelBudget401JSONResponse Error
+
+func (response GetTeamModelBudget401JSONResponse) VisitGetTeamModelBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamModelBudget403JSONResponse Error
+
+func (response GetTeamModelBudget403JSONResponse) VisitGetTeamModelBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamModelBudget503JSONResponse Error
+
+func (response GetTeamModelBudget503JSONResponse) VisitGetTeamModelBudgetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CheckTeamModelGatewayRequestObject struct {
 	TeamId openapi_types.UUID `json:"teamId"`
 }
@@ -6760,6 +8401,192 @@ func (response CheckTeamModelGateway403JSONResponse) VisitCheckTeamModelGatewayR
 type CheckTeamModelGateway503JSONResponse Error
 
 func (response CheckTeamModelGateway503JSONResponse) VisitCheckTeamModelGatewayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordTeamModelUsageRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *RecordTeamModelUsageJSONRequestBody
+}
+
+type RecordTeamModelUsageResponseObject interface {
+	VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error
+}
+
+type RecordTeamModelUsage201JSONResponse ModelUsageRecordResponse
+
+func (response RecordTeamModelUsage201JSONResponse) VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordTeamModelUsage400JSONResponse Error
+
+func (response RecordTeamModelUsage400JSONResponse) VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordTeamModelUsage401JSONResponse Error
+
+func (response RecordTeamModelUsage401JSONResponse) VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordTeamModelUsage403JSONResponse Error
+
+func (response RecordTeamModelUsage403JSONResponse) VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordTeamModelUsage429JSONResponse Error
+
+func (response RecordTeamModelUsage429JSONResponse) VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordTeamModelUsage503JSONResponse Error
+
+func (response RecordTeamModelUsage503JSONResponse) VisitRecordTeamModelUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProxyAuditLogsRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Params ListProxyAuditLogsParams
+}
+
+type ListProxyAuditLogsResponseObject interface {
+	VisitListProxyAuditLogsResponse(w http.ResponseWriter) error
+}
+
+type ListProxyAuditLogs200JSONResponse ProxyAuditLogListResponse
+
+func (response ListProxyAuditLogs200JSONResponse) VisitListProxyAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProxyAuditLogs400JSONResponse Error
+
+func (response ListProxyAuditLogs400JSONResponse) VisitListProxyAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProxyAuditLogs401JSONResponse Error
+
+func (response ListProxyAuditLogs401JSONResponse) VisitListProxyAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProxyAuditLogs403JSONResponse Error
+
+func (response ListProxyAuditLogs403JSONResponse) VisitListProxyAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProxyAuditLogs404JSONResponse Error
+
+func (response ListProxyAuditLogs404JSONResponse) VisitListProxyAuditLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProxyAuditLogs503JSONResponse Error
+
+func (response ListProxyAuditLogs503JSONResponse) VisitListProxyAuditLogsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6996,6 +8823,720 @@ func (response SyncTeamRepo404JSONResponse) VisitSyncTeamRepoResponse(w http.Res
 type SyncTeamRepo503JSONResponse Error
 
 func (response SyncTeamRepo503JSONResponse) VisitSyncTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListManagedResourcesRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListManagedResourcesResponseObject interface {
+	VisitListManagedResourcesResponse(w http.ResponseWriter) error
+}
+
+type ListManagedResources200JSONResponse ManagedResourceListResponse
+
+func (response ListManagedResources200JSONResponse) VisitListManagedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListManagedResources401JSONResponse Error
+
+func (response ListManagedResources401JSONResponse) VisitListManagedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListManagedResources403JSONResponse Error
+
+func (response ListManagedResources403JSONResponse) VisitListManagedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListManagedResources503JSONResponse Error
+
+func (response ListManagedResources503JSONResponse) VisitListManagedResourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManagedResourceRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateManagedResourceJSONRequestBody
+}
+
+type CreateManagedResourceResponseObject interface {
+	VisitCreateManagedResourceResponse(w http.ResponseWriter) error
+}
+
+type CreateManagedResource201JSONResponse ManagedResource
+
+func (response CreateManagedResource201JSONResponse) VisitCreateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManagedResource400JSONResponse Error
+
+func (response CreateManagedResource400JSONResponse) VisitCreateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManagedResource401JSONResponse Error
+
+func (response CreateManagedResource401JSONResponse) VisitCreateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManagedResource403JSONResponse Error
+
+func (response CreateManagedResource403JSONResponse) VisitCreateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManagedResource409JSONResponse Error
+
+func (response CreateManagedResource409JSONResponse) VisitCreateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateManagedResource503JSONResponse Error
+
+func (response CreateManagedResource503JSONResponse) VisitCreateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteManagedResourceRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+}
+
+type DeleteManagedResourceResponseObject interface {
+	VisitDeleteManagedResourceResponse(w http.ResponseWriter) error
+}
+
+type DeleteManagedResource204Response struct {
+}
+
+func (response DeleteManagedResource204Response) VisitDeleteManagedResourceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteManagedResource401JSONResponse Error
+
+func (response DeleteManagedResource401JSONResponse) VisitDeleteManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteManagedResource403JSONResponse Error
+
+func (response DeleteManagedResource403JSONResponse) VisitDeleteManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteManagedResource404JSONResponse Error
+
+func (response DeleteManagedResource404JSONResponse) VisitDeleteManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteManagedResource503JSONResponse Error
+
+func (response DeleteManagedResource503JSONResponse) VisitDeleteManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResourceRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+	Body       *UpdateManagedResourceJSONRequestBody
+}
+
+type UpdateManagedResourceResponseObject interface {
+	VisitUpdateManagedResourceResponse(w http.ResponseWriter) error
+}
+
+type UpdateManagedResource200JSONResponse ManagedResource
+
+func (response UpdateManagedResource200JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResource400JSONResponse Error
+
+func (response UpdateManagedResource400JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResource401JSONResponse Error
+
+func (response UpdateManagedResource401JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResource403JSONResponse Error
+
+func (response UpdateManagedResource403JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResource404JSONResponse Error
+
+func (response UpdateManagedResource404JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResource409JSONResponse Error
+
+func (response UpdateManagedResource409JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateManagedResource503JSONResponse Error
+
+func (response UpdateManagedResource503JSONResponse) VisitUpdateManagedResourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecContainerProxyRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+	Body       *ExecContainerProxyJSONRequestBody
+}
+
+type ExecContainerProxyResponseObject interface {
+	VisitExecContainerProxyResponse(w http.ResponseWriter) error
+}
+
+type ExecContainerProxy200JSONResponse ContainerProxyActionResponse
+
+func (response ExecContainerProxy200JSONResponse) VisitExecContainerProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecContainerProxy400JSONResponse Error
+
+func (response ExecContainerProxy400JSONResponse) VisitExecContainerProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecContainerProxy401JSONResponse Error
+
+func (response ExecContainerProxy401JSONResponse) VisitExecContainerProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecContainerProxy403JSONResponse Error
+
+func (response ExecContainerProxy403JSONResponse) VisitExecContainerProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecContainerProxy404JSONResponse Error
+
+func (response ExecContainerProxy404JSONResponse) VisitExecContainerProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecContainerProxy503JSONResponse Error
+
+func (response ExecContainerProxy503JSONResponse) VisitExecContainerProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecHTTPProxyRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+	Body       *ExecHTTPProxyJSONRequestBody
+}
+
+type ExecHTTPProxyResponseObject interface {
+	VisitExecHTTPProxyResponse(w http.ResponseWriter) error
+}
+
+type ExecHTTPProxy200JSONResponse HTTPProxyResponse
+
+func (response ExecHTTPProxy200JSONResponse) VisitExecHTTPProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecHTTPProxy400JSONResponse Error
+
+func (response ExecHTTPProxy400JSONResponse) VisitExecHTTPProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecHTTPProxy401JSONResponse Error
+
+func (response ExecHTTPProxy401JSONResponse) VisitExecHTTPProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecHTTPProxy403JSONResponse Error
+
+func (response ExecHTTPProxy403JSONResponse) VisitExecHTTPProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecHTTPProxy404JSONResponse Error
+
+func (response ExecHTTPProxy404JSONResponse) VisitExecHTTPProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecHTTPProxy503JSONResponse Error
+
+func (response ExecHTTPProxy503JSONResponse) VisitExecHTTPProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuerySQLProxyRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+	Body       *QuerySQLProxyJSONRequestBody
+}
+
+type QuerySQLProxyResponseObject interface {
+	VisitQuerySQLProxyResponse(w http.ResponseWriter) error
+}
+
+type QuerySQLProxy200JSONResponse SQLProxyQueryResponse
+
+func (response QuerySQLProxy200JSONResponse) VisitQuerySQLProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuerySQLProxy400JSONResponse Error
+
+func (response QuerySQLProxy400JSONResponse) VisitQuerySQLProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuerySQLProxy401JSONResponse Error
+
+func (response QuerySQLProxy401JSONResponse) VisitQuerySQLProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuerySQLProxy403JSONResponse Error
+
+func (response QuerySQLProxy403JSONResponse) VisitQuerySQLProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuerySQLProxy404JSONResponse Error
+
+func (response QuerySQLProxy404JSONResponse) VisitQuerySQLProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QuerySQLProxy503JSONResponse Error
+
+func (response QuerySQLProxy503JSONResponse) VisitQuerySQLProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecSSHProxyRequestObject struct {
+	TeamId     openapi_types.UUID `json:"teamId"`
+	ResourceId openapi_types.UUID `json:"resourceId"`
+	Body       *ExecSSHProxyJSONRequestBody
+}
+
+type ExecSSHProxyResponseObject interface {
+	VisitExecSSHProxyResponse(w http.ResponseWriter) error
+}
+
+type ExecSSHProxy200JSONResponse SSHProxyExecResponse
+
+func (response ExecSSHProxy200JSONResponse) VisitExecSSHProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecSSHProxy400JSONResponse Error
+
+func (response ExecSSHProxy400JSONResponse) VisitExecSSHProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecSSHProxy401JSONResponse Error
+
+func (response ExecSSHProxy401JSONResponse) VisitExecSSHProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecSSHProxy403JSONResponse Error
+
+func (response ExecSSHProxy403JSONResponse) VisitExecSSHProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecSSHProxy404JSONResponse Error
+
+func (response ExecSSHProxy404JSONResponse) VisitExecSSHProxyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExecSSHProxy503JSONResponse Error
+
+func (response ExecSSHProxy503JSONResponse) VisitExecSSHProxyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -8057,6 +10598,21 @@ type StrictServerInterface interface {
 	// RevokeTeamInvite Revoke an invite code for a team space
 	// (DELETE /api/v1/teams/{teamId}/invites/{inviteId})
 	RevokeTeamInvite(ctx context.Context, request RevokeTeamInviteRequestObject) (RevokeTeamInviteResponseObject, error)
+	// ListLocalLLMProviders List configured local and LAN LLM endpoints for a team
+	// (GET /api/v1/teams/{teamId}/local-llm)
+	ListLocalLLMProviders(ctx context.Context, request ListLocalLLMProvidersRequestObject) (ListLocalLLMProvidersResponseObject, error)
+	// CreateLocalLLMProvider Register a local/LAN LLM endpoint (Ollama, vLLM, or OpenAI-compatible)
+	// (POST /api/v1/teams/{teamId}/local-llm)
+	CreateLocalLLMProvider(ctx context.Context, request CreateLocalLLMProviderRequestObject) (CreateLocalLLMProviderResponseObject, error)
+	// DeleteLocalLLMProvider Delete a local/LAN LLM endpoint
+	// (DELETE /api/v1/teams/{teamId}/local-llm/{providerId})
+	DeleteLocalLLMProvider(ctx context.Context, request DeleteLocalLLMProviderRequestObject) (DeleteLocalLLMProviderResponseObject, error)
+	// UpdateLocalLLMProvider Update a local/LAN LLM endpoint configuration
+	// (PATCH /api/v1/teams/{teamId}/local-llm/{providerId})
+	UpdateLocalLLMProvider(ctx context.Context, request UpdateLocalLLMProviderRequestObject) (UpdateLocalLLMProviderResponseObject, error)
+	// CheckLocalLLMProvider Probe a local/LAN LLM endpoint for connectivity and model discovery
+	// (POST /api/v1/teams/{teamId}/local-llm/{providerId}/check)
+	CheckLocalLLMProvider(ctx context.Context, request CheckLocalLLMProviderRequestObject) (CheckLocalLLMProviderResponseObject, error)
 	// ListTeamMembers List members of a team space
 	// (GET /api/v1/teams/{teamId}/members)
 	ListTeamMembers(ctx context.Context, request ListTeamMembersRequestObject) (ListTeamMembersResponseObject, error)
@@ -8069,9 +10625,18 @@ type StrictServerInterface interface {
 	// UpdateTeamModelAuth Update dual-track model authentication configuration
 	// (PATCH /api/v1/teams/{teamId}/model-auth)
 	UpdateTeamModelAuth(ctx context.Context, request UpdateTeamModelAuthRequestObject) (UpdateTeamModelAuthResponseObject, error)
+	// GetTeamModelBudget Get monthly AI spend, RPM usage, and budget threshold status
+	// (GET /api/v1/teams/{teamId}/model-auth/budget)
+	GetTeamModelBudget(ctx context.Context, request GetTeamModelBudgetRequestObject) (GetTeamModelBudgetResponseObject, error)
 	// CheckTeamModelGateway Probe configured LiteLLM gateway health
 	// (POST /api/v1/teams/{teamId}/model-auth/check)
 	CheckTeamModelGateway(ctx context.Context, request CheckTeamModelGatewayRequestObject) (CheckTeamModelGatewayResponseObject, error)
+	// RecordTeamModelUsage Record model usage in the ledger while enforcing monthly budget and RPM quotas fail-closed
+	// (POST /api/v1/teams/{teamId}/model-auth/usage)
+	RecordTeamModelUsage(ctx context.Context, request RecordTeamModelUsageRequestObject) (RecordTeamModelUsageResponseObject, error)
+	// ListProxyAuditLogs List proxy execution and policy audit logs for a team
+	// (GET /api/v1/teams/{teamId}/proxy-audit)
+	ListProxyAuditLogs(ctx context.Context, request ListProxyAuditLogsRequestObject) (ListProxyAuditLogsResponseObject, error)
 	// ListTeamRepos List connected git repositories for a team space
 	// (GET /api/v1/teams/{teamId}/repos)
 	ListTeamRepos(ctx context.Context, request ListTeamReposRequestObject) (ListTeamReposResponseObject, error)
@@ -8081,6 +10646,30 @@ type StrictServerInterface interface {
 	// SyncTeamRepo Incrementally sync issues and PR events using the repository cursor bookmark
 	// (POST /api/v1/teams/{teamId}/repos/{repoId}/sync)
 	SyncTeamRepo(ctx context.Context, request SyncTeamRepoRequestObject) (SyncTeamRepoResponseObject, error)
+	// ListManagedResources List zero-secret managed resources in a team space
+	// (GET /api/v1/teams/{teamId}/resources)
+	ListManagedResources(ctx context.Context, request ListManagedResourcesRequestObject) (ListManagedResourcesResponseObject, error)
+	// CreateManagedResource Register a zero-secret managed resource and linked ACL permission node
+	// (POST /api/v1/teams/{teamId}/resources)
+	CreateManagedResource(ctx context.Context, request CreateManagedResourceRequestObject) (CreateManagedResourceResponseObject, error)
+	// DeleteManagedResource Delete a managed resource and its linked custom permission node
+	// (DELETE /api/v1/teams/{teamId}/resources/{resourceId})
+	DeleteManagedResource(ctx context.Context, request DeleteManagedResourceRequestObject) (DeleteManagedResourceResponseObject, error)
+	// UpdateManagedResource Update a managed resource configuration or rotate its sealed secret
+	// (PATCH /api/v1/teams/{teamId}/resources/{resourceId})
+	UpdateManagedResource(ctx context.Context, request UpdateManagedResourceRequestObject) (UpdateManagedResourceResponseObject, error)
+	// ExecContainerProxy Execute an allowlisted container action via Controlled Container Proxy
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/container/action)
+	ExecContainerProxy(ctx context.Context, request ExecContainerProxyRequestObject) (ExecContainerProxyResponseObject, error)
+	// ExecHTTPProxy Execute an SSRF-guarded HTTP API call with sealed upstream authentication
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/http/proxy)
+	ExecHTTPProxy(ctx context.Context, request ExecHTTPProxyRequestObject) (ExecHTTPProxyResponseObject, error)
+	// QuerySQLProxy Execute an AST-validated, LIMIT-rewritten, column-masked SQL query via Zero-Password SQL Proxy
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/sql/query)
+	QuerySQLProxy(ctx context.Context, request QuerySQLProxyRequestObject) (QuerySQLProxyResponseObject, error)
+	// ExecSSHProxy Execute a policy-checked command via Zero-Key SSH Proxy
+	// (POST /api/v1/teams/{teamId}/resources/{resourceId}/ssh/exec)
+	ExecSSHProxy(ctx context.Context, request ExecSSHProxyRequestObject) (ExecSSHProxyResponseObject, error)
 	// ListTeamTasks List task cards for a team space
 	// (GET /api/v1/teams/{teamId}/tasks)
 	ListTeamTasks(ctx context.Context, request ListTeamTasksRequestObject) (ListTeamTasksResponseObject, error)
@@ -9234,6 +11823,153 @@ func (sh *strictHandler) RevokeTeamInvite(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// ListLocalLLMProviders operation middleware
+func (sh *strictHandler) ListLocalLLMProviders(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListLocalLLMProvidersRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListLocalLLMProviders(ctx, request.(ListLocalLLMProvidersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListLocalLLMProviders")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListLocalLLMProvidersResponseObject); ok {
+		if err := validResponse.VisitListLocalLLMProvidersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateLocalLLMProvider operation middleware
+func (sh *strictHandler) CreateLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateLocalLLMProviderRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateLocalLLMProviderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateLocalLLMProvider(ctx, request.(CreateLocalLLMProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateLocalLLMProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateLocalLLMProviderResponseObject); ok {
+		if err := validResponse.VisitCreateLocalLLMProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteLocalLLMProvider operation middleware
+func (sh *strictHandler) DeleteLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, providerId openapi_types.UUID) {
+	var request DeleteLocalLLMProviderRequestObject
+
+	request.TeamId = teamId
+	request.ProviderId = providerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteLocalLLMProvider(ctx, request.(DeleteLocalLLMProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteLocalLLMProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteLocalLLMProviderResponseObject); ok {
+		if err := validResponse.VisitDeleteLocalLLMProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateLocalLLMProvider operation middleware
+func (sh *strictHandler) UpdateLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, providerId openapi_types.UUID) {
+	var request UpdateLocalLLMProviderRequestObject
+
+	request.TeamId = teamId
+	request.ProviderId = providerId
+
+	var body UpdateLocalLLMProviderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateLocalLLMProvider(ctx, request.(UpdateLocalLLMProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateLocalLLMProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateLocalLLMProviderResponseObject); ok {
+		if err := validResponse.VisitUpdateLocalLLMProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckLocalLLMProvider operation middleware
+func (sh *strictHandler) CheckLocalLLMProvider(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, providerId openapi_types.UUID) {
+	var request CheckLocalLLMProviderRequestObject
+
+	request.TeamId = teamId
+	request.ProviderId = providerId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckLocalLLMProvider(ctx, request.(CheckLocalLLMProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckLocalLLMProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckLocalLLMProviderResponseObject); ok {
+		if err := validResponse.VisitCheckLocalLLMProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListTeamMembers operation middleware
 func (sh *strictHandler) ListTeamMembers(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
 	var request ListTeamMembersRequestObject
@@ -9353,6 +12089,32 @@ func (sh *strictHandler) UpdateTeamModelAuth(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// GetTeamModelBudget operation middleware
+func (sh *strictHandler) GetTeamModelBudget(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request GetTeamModelBudgetRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamModelBudget(ctx, request.(GetTeamModelBudgetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamModelBudget")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamModelBudgetResponseObject); ok {
+		if err := validResponse.VisitGetTeamModelBudgetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CheckTeamModelGateway operation middleware
 func (sh *strictHandler) CheckTeamModelGateway(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
 	var request CheckTeamModelGatewayRequestObject
@@ -9372,6 +12134,66 @@ func (sh *strictHandler) CheckTeamModelGateway(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CheckTeamModelGatewayResponseObject); ok {
 		if err := validResponse.VisitCheckTeamModelGatewayResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordTeamModelUsage operation middleware
+func (sh *strictHandler) RecordTeamModelUsage(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request RecordTeamModelUsageRequestObject
+
+	request.TeamId = teamId
+
+	var body RecordTeamModelUsageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RecordTeamModelUsage(ctx, request.(RecordTeamModelUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordTeamModelUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordTeamModelUsageResponseObject); ok {
+		if err := validResponse.VisitRecordTeamModelUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProxyAuditLogs operation middleware
+func (sh *strictHandler) ListProxyAuditLogs(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params ListProxyAuditLogsParams) {
+	var request ListProxyAuditLogsRequestObject
+
+	request.TeamId = teamId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProxyAuditLogs(ctx, request.(ListProxyAuditLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProxyAuditLogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProxyAuditLogsResponseObject); ok {
+		if err := validResponse.VisitListProxyAuditLogsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -9458,6 +12280,262 @@ func (sh *strictHandler) SyncTeamRepo(w http.ResponseWriter, r *http.Request, te
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SyncTeamRepoResponseObject); ok {
 		if err := validResponse.VisitSyncTeamRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListManagedResources operation middleware
+func (sh *strictHandler) ListManagedResources(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListManagedResourcesRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListManagedResources(ctx, request.(ListManagedResourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListManagedResources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListManagedResourcesResponseObject); ok {
+		if err := validResponse.VisitListManagedResourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateManagedResource operation middleware
+func (sh *strictHandler) CreateManagedResource(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateManagedResourceRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateManagedResourceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateManagedResource(ctx, request.(CreateManagedResourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateManagedResource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateManagedResourceResponseObject); ok {
+		if err := validResponse.VisitCreateManagedResourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteManagedResource operation middleware
+func (sh *strictHandler) DeleteManagedResource(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID) {
+	var request DeleteManagedResourceRequestObject
+
+	request.TeamId = teamId
+	request.ResourceId = resourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteManagedResource(ctx, request.(DeleteManagedResourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteManagedResource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteManagedResourceResponseObject); ok {
+		if err := validResponse.VisitDeleteManagedResourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateManagedResource operation middleware
+func (sh *strictHandler) UpdateManagedResource(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID) {
+	var request UpdateManagedResourceRequestObject
+
+	request.TeamId = teamId
+	request.ResourceId = resourceId
+
+	var body UpdateManagedResourceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateManagedResource(ctx, request.(UpdateManagedResourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateManagedResource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateManagedResourceResponseObject); ok {
+		if err := validResponse.VisitUpdateManagedResourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExecContainerProxy operation middleware
+func (sh *strictHandler) ExecContainerProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID) {
+	var request ExecContainerProxyRequestObject
+
+	request.TeamId = teamId
+	request.ResourceId = resourceId
+
+	var body ExecContainerProxyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExecContainerProxy(ctx, request.(ExecContainerProxyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExecContainerProxy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExecContainerProxyResponseObject); ok {
+		if err := validResponse.VisitExecContainerProxyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExecHTTPProxy operation middleware
+func (sh *strictHandler) ExecHTTPProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID) {
+	var request ExecHTTPProxyRequestObject
+
+	request.TeamId = teamId
+	request.ResourceId = resourceId
+
+	var body ExecHTTPProxyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExecHTTPProxy(ctx, request.(ExecHTTPProxyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExecHTTPProxy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExecHTTPProxyResponseObject); ok {
+		if err := validResponse.VisitExecHTTPProxyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QuerySQLProxy operation middleware
+func (sh *strictHandler) QuerySQLProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID) {
+	var request QuerySQLProxyRequestObject
+
+	request.TeamId = teamId
+	request.ResourceId = resourceId
+
+	var body QuerySQLProxyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.QuerySQLProxy(ctx, request.(QuerySQLProxyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QuerySQLProxy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QuerySQLProxyResponseObject); ok {
+		if err := validResponse.VisitQuerySQLProxyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExecSSHProxy operation middleware
+func (sh *strictHandler) ExecSSHProxy(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, resourceId openapi_types.UUID) {
+	var request ExecSSHProxyRequestObject
+
+	request.TeamId = teamId
+	request.ResourceId = resourceId
+
+	var body ExecSSHProxyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExecSSHProxy(ctx, request.(ExecSSHProxyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExecSSHProxy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExecSSHProxyResponseObject); ok {
+		if err := validResponse.VisitExecSSHProxyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

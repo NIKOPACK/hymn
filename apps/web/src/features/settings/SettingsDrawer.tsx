@@ -5,15 +5,20 @@ import {
   hasCapability,
   type ByosAccountSharing,
   type CapabilityKey,
+  type LocalLLMHealthResponse,
+  type LocalLLMProvider,
+  type LocalLLMProviderType,
   type ModelAuthMode,
   type ModelGatewayCheckResponse,
   type Team,
   type TeamInvite,
 } from "../../api/types.ts";
+import { BudgetRing } from "../../shared/ui/BudgetRing.tsx";
 import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  PlusIcon,
   RefreshIcon,
   ShieldIcon,
   SlidersIcon,
@@ -54,11 +59,6 @@ const OPT_IN_GROUPS: ReadonlyArray<{
   label: string;
   release: "v0.2" | "v0.3";
 }> = [
-  {
-    id: "secret_proxies",
-    label: "Zero-Secret SSH, SQL & Container Proxy",
-    release: "v0.2",
-  },
   {
     id: "snapshot_blueprints",
     label: "Workspace Blueprints & Snapshot Relay",
@@ -132,7 +132,22 @@ export function SettingsDrawer({
   const [inviteErrNotice, setInviteErrNotice] = useState<ScopedNotice | null>(null);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
 
+  const [llmName, setLlmName] = useState("");
+  const [llmType, setLlmType] = useState<LocalLLMProviderType>("ollama");
+  const [llmBaseUrl, setLlmBaseUrl] = useState("");
+  const [llmApiKey, setLlmApiKey] = useState("");
+  const [llmAirGapped, setLlmAirGapped] = useState(false);
+  const [llmErrNotice, setLlmErrNotice] = useState<ScopedNotice | null>(null);
+  const [llmProbe, setLlmProbe] = useState<{
+    teamId: string;
+    providerId: string;
+    ok: boolean;
+    result?: LocalLLMHealthResponse;
+    error?: string;
+  } | null>(null);
+
   const modelAuthEnabled = hasCapability(team, "model_auth_core");
+  const localLLMEnabled = hasCapability(team, "local_llm");
   const effectiveTab: SettingsTab =
     !modelAuthEnabled && activeTab === "model_auth"
       ? "capabilities"
@@ -142,6 +157,7 @@ export function SettingsDrawer({
   const modelMsg = readScopedMessage(modelMsgNotice, team.id);
   const modelErr = readScopedMessage(modelErrNotice, team.id);
   const inviteErr = readScopedMessage(inviteErrNotice, team.id);
+  const llmErr = readScopedMessage(llmErrNotice, team.id);
 
   const capabilitiesQuery = useQuery({
     queryKey: ["capabilities"],
@@ -170,6 +186,46 @@ export function SettingsDrawer({
         );
       }
       return res.data;
+    },
+  });
+
+  const budgetQuery = useQuery({
+    queryKey: ["team-model-budget", team.id],
+    enabled: open && modelAuthEnabled && effectiveTab === "model_auth",
+    queryFn: async () => {
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/model-auth/budget",
+        {
+          params: { path: { teamId: team.id } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        return null;
+      }
+      return res.data;
+    },
+  });
+
+  const localLLMQuery = useQuery({
+    queryKey: ["local-llm-providers", team.id],
+    enabled:
+      open &&
+      modelAuthEnabled &&
+      localLLMEnabled &&
+      effectiveTab === "model_auth",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/local-llm", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(
+            res.error,
+            "Failed to load local LLM providers",
+          ),
+        );
+      }
+      return res.data.items;
     },
   });
 
@@ -289,6 +345,153 @@ export function SettingsDrawer({
       });
       void queryClient.invalidateQueries({
         queryKey: ["team-members", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["local-llm-providers", team.id],
+      });
+    },
+  });
+
+  const createLocalLLMMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/local-llm", {
+        params: { path: { teamId: team.id } },
+        body: {
+          name: llmName.trim(),
+          providerType: llmType,
+          baseUrl: llmBaseUrl.trim(),
+          ...(llmApiKey.trim() !== "" ? { apiKey: llmApiKey.trim() } : {}),
+          airGappedFallback: llmAirGapped,
+          enabled: true,
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to add local LLM provider"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setLlmErrNotice(null);
+      setLlmName("");
+      setLlmBaseUrl("");
+      setLlmApiKey("");
+      setLlmAirGapped(false);
+      void queryClient.invalidateQueries({
+        queryKey: ["local-llm-providers", team.id],
+      });
+    },
+    onError: (err) => {
+      setLlmErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to add local LLM provider"),
+      });
+    },
+  });
+
+  const toggleLocalLLMMutation = useMutation({
+    mutationFn: async (vars: {
+      provider: LocalLLMProvider;
+      enabled?: boolean;
+      airGappedFallback?: boolean;
+    }) => {
+      const res = await apiClient.PATCH(
+        "/api/v1/teams/{teamId}/local-llm/{providerId}",
+        {
+          params: { path: { teamId: team.id, providerId: vars.provider.id } },
+          body: {
+            ...(vars.enabled !== undefined ? { enabled: vars.enabled } : {}),
+            ...(vars.airGappedFallback !== undefined
+              ? { airGappedFallback: vars.airGappedFallback }
+              : {}),
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to update provider"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setLlmErrNotice(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["local-llm-providers", team.id],
+      });
+    },
+    onError: (err) => {
+      setLlmErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to update provider"),
+      });
+    },
+  });
+
+  const checkLocalLLMMutation = useMutation({
+    mutationFn: async (providerId: string) => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/local-llm/{providerId}/check",
+        {
+          params: { path: { teamId: team.id, providerId } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Local LLM endpoint unavailable"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (data, providerId) => {
+      setLlmProbe({
+        teamId: team.id,
+        providerId,
+        ok: true,
+        result: data,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["local-llm-providers", team.id],
+      });
+    },
+    onError: (err, providerId) => {
+      setLlmProbe({
+        teamId: team.id,
+        providerId,
+        ok: false,
+        error: extractApiErrorMessage(err, "Local LLM endpoint unavailable"),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["local-llm-providers", team.id],
+      });
+    },
+  });
+
+  const deleteLocalLLMMutation = useMutation({
+    mutationFn: async (providerId: string) => {
+      const res = await apiClient.DELETE(
+        "/api/v1/teams/{teamId}/local-llm/{providerId}",
+        {
+          params: { path: { teamId: team.id, providerId } },
+        },
+      );
+      if (!res.response.ok) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to delete provider"),
+        );
+      }
+    },
+    onSuccess: () => {
+      setLlmErrNotice(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["local-llm-providers", team.id],
+      });
+    },
+    onError: (err) => {
+      setLlmErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to delete provider"),
       });
     },
   });
@@ -942,6 +1145,272 @@ export function SettingsDrawer({
                       </div>
                     </dl>
                   </section>
+
+                  {budgetQuery.data !== undefined &&
+                    budgetQuery.data !== null &&
+                    (budgetQuery.data.limitCents > 0 ||
+                      budgetQuery.data.rpmLimit > 0) && (
+                      <section className="border-t border-zinc-800/80 pt-4">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-medium text-zinc-300">
+                            Monthly Spend &amp; RPM Quota
+                          </h3>
+                          {budgetQuery.data.limitCents > 0 && (
+                            <BudgetRing
+                              percentUsed={budgetQuery.data.percentUsed}
+                              status={budgetQuery.data.status}
+                              usedCents={budgetQuery.data.usedCents}
+                              limitCents={budgetQuery.data.limitCents}
+                              currentRpm={budgetQuery.data.currentRpm}
+                              rpmLimit={budgetQuery.data.rpmLimit}
+                            />
+                          )}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between font-mono text-[11px] tabular-nums text-zinc-400">
+                          <span>
+                            Spend: $
+                            {(budgetQuery.data.usedCents / 100).toFixed(2)} / $
+                            {(budgetQuery.data.limitCents / 100).toFixed(2)}
+                          </span>
+                          <span>
+                            RPM: {String(budgetQuery.data.currentRpm)} /{" "}
+                            {String(budgetQuery.data.rpmLimit)}
+                          </span>
+                        </div>
+                      </section>
+                    )}
+
+                  {localLLMEnabled && (
+                    <section className="space-y-3 border-t border-zinc-800/80 pt-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="text-xs font-medium text-zinc-200">
+                            Local LLM Providers (F10.4)
+                          </h3>
+                          <p className="mt-0.5 text-[11px] text-zinc-500">
+                            Ollama, vLLM, or OpenAI-compatible LAN endpoints with optional air-gapped fallback.
+                          </p>
+                        </div>
+                      </div>
+
+                      {llmErr !== null && (
+                        <p role="alert" className="text-xs text-red-400">
+                          {llmErr}
+                        </p>
+                      )}
+
+                      {localLLMQuery.isPending ? (
+                        <p className="text-xs text-zinc-500">
+                          Loading local LLM endpoints...
+                        </p>
+                      ) : localLLMQuery.isError ? (
+                        <p role="alert" className="text-xs text-red-400">
+                          {extractApiErrorMessage(
+                            localLLMQuery.error,
+                            "Failed to load local LLM endpoints",
+                          )}
+                        </p>
+                      ) : localLLMQuery.data.length === 0 ? (
+                        <p className="border border-zinc-800/70 bg-zinc-900/20 px-3 py-2 text-xs text-zinc-500">
+                          No local LLM endpoints configured yet.
+                        </p>
+                      ) : (
+                        <ul className="divide-y divide-zinc-900 border border-zinc-800/80 bg-zinc-900/20">
+                          {localLLMQuery.data.map((prov) => {
+                            const activeLlmProbe =
+                              llmProbe !== null &&
+                              llmProbe.teamId === team.id &&
+                              llmProbe.providerId === prov.id
+                                ? llmProbe
+                                : null;
+                            return (
+                              <li
+                                key={prov.id}
+                                className="space-y-2 px-3 py-2.5 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <span
+                                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                        prov.lastHealthStatus === "ok"
+                                          ? "bg-emerald-400"
+                                          : prov.lastHealthStatus ===
+                                              "unavailable"
+                                            ? "bg-red-400"
+                                            : "bg-zinc-500"
+                                      }`}
+                                    />
+                                    <span className="truncate font-medium text-zinc-100">
+                                      {prov.name}
+                                    </span>
+                                    <span className="border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                                      {prov.providerType}
+                                    </span>
+                                    {prov.airGappedFallback && (
+                                      <span className="border border-amber-800/70 bg-amber-950/30 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                                        air-gapped fallback
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      aria-label={`Test ${prov.name}`}
+                                      disabled={checkLocalLLMMutation.isPending}
+                                      onClick={() => {
+                                        checkLocalLLMMutation.mutate(prov.id);
+                                      }}
+                                      className="border border-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-300 hover:bg-zinc-900"
+                                    >
+                                      Test
+                                    </button>
+                                    {team.currentMemberIsOwner && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          aria-label={`Toggle ${prov.name}`}
+                                          onClick={() => {
+                                            toggleLocalLLMMutation.mutate({
+                                              provider: prov,
+                                              enabled: !prov.enabled,
+                                            });
+                                          }}
+                                          className={`border px-2 py-0.5 font-mono text-[11px] ${
+                                            prov.enabled
+                                              ? "border-emerald-700/70 bg-emerald-950/40 text-emerald-300"
+                                              : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                                          }`}
+                                        >
+                                          {prov.enabled ? "on" : "off"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          aria-label={`Delete ${prov.name}`}
+                                          onClick={() => {
+                                            deleteLocalLLMMutation.mutate(
+                                              prov.id,
+                                            );
+                                          }}
+                                          className="flex h-6 w-6 items-center justify-center text-zinc-500 hover:text-red-300"
+                                        >
+                                          <TrashIcon className="h-3.5 w-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="truncate font-mono text-[11px] text-zinc-400">
+                                  {prov.baseUrl}
+                                  {prov.modelIds.length > 0
+                                    ? ` · ${prov.modelIds.join(", ")}`
+                                    : ""}
+                                </div>
+
+                                {activeLlmProbe !== null && (
+                                  <div
+                                    className={`font-mono text-[11px] ${
+                                      activeLlmProbe.ok
+                                        ? "text-emerald-300"
+                                        : "text-red-400"
+                                    }`}
+                                  >
+                                    {activeLlmProbe.ok
+                                      ? `ok · ${String(activeLlmProbe.result?.discoveredModels.length ?? 0)} models discovered`
+                                      : activeLlmProbe.error}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+
+                      {team.currentMemberIsOwner && (
+                        <form
+                          className="space-y-2 border border-zinc-800/80 bg-zinc-900/20 p-3 text-xs"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            createLocalLLMMutation.mutate();
+                          }}
+                        >
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <input
+                              type="text"
+                              required
+                              aria-label="Local LLM name"
+                              value={llmName}
+                              onChange={(e) => {
+                                setLlmName(e.target.value);
+                              }}
+                              placeholder="Lab Ollama"
+                              className="border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100 placeholder:text-zinc-600"
+                            />
+                            <select
+                              aria-label="Local LLM provider type"
+                              value={llmType}
+                              onChange={(e) => {
+                                setLlmType(
+                                  e.target.value as LocalLLMProviderType,
+                                );
+                              }}
+                              className="border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                            >
+                              <option value="ollama">ollama</option>
+                              <option value="vllm">vllm</option>
+                              <option value="openai_compatible">
+                                openai_compatible
+                              </option>
+                            </select>
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <input
+                              type="url"
+                              required
+                              aria-label="Local LLM base URL"
+                              value={llmBaseUrl}
+                              onChange={(e) => {
+                                setLlmBaseUrl(e.target.value);
+                              }}
+                              placeholder="http://192.168.1.50:11434"
+                              className="border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100 placeholder:text-zinc-600"
+                            />
+                            <input
+                              type="password"
+                              aria-label="Local LLM API key"
+                              value={llmApiKey}
+                              onChange={(e) => {
+                                setLlmApiKey(e.target.value);
+                              }}
+                              placeholder="Optional API key (sealed)"
+                              className="border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100 placeholder:text-zinc-600"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 text-zinc-300">
+                              <input
+                                type="checkbox"
+                                checked={llmAirGapped}
+                                onChange={(e) => {
+                                  setLlmAirGapped(e.target.checked);
+                                }}
+                              />
+                              <span>Use as air-gapped fallback</span>
+                            </label>
+                            <button
+                              type="submit"
+                              disabled={createLocalLLMMutation.isPending}
+                              className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                            >
+                              <PlusIcon className="h-3 w-3" />
+                              <span>Add Local LLM</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </section>
+                  )}
                 </>
               )}
             </div>

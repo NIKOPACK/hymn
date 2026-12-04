@@ -795,6 +795,214 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List zero-secret managed resources in a team space */
+        get: operations["listManagedResources"];
+        put?: never;
+        /** Register a zero-secret managed resource and linked ACL permission node */
+        post: operations["createManagedResource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/resources/{resourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a managed resource and its linked custom permission node */
+        delete: operations["deleteManagedResource"];
+        options?: never;
+        head?: never;
+        /** Update a managed resource configuration or rotate its sealed secret */
+        patch: operations["updateManagedResource"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/resources/{resourceId}/ssh/exec": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a policy-checked command via Zero-Key SSH Proxy */
+        post: operations["execSSHProxy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/resources/{resourceId}/sql/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute an AST-validated, LIMIT-rewritten, column-masked SQL query via Zero-Password SQL Proxy */
+        post: operations["querySQLProxy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/resources/{resourceId}/container/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute an allowlisted container action via Controlled Container Proxy */
+        post: operations["execContainerProxy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/resources/{resourceId}/http/proxy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute an SSRF-guarded HTTP API call with sealed upstream authentication */
+        post: operations["execHTTPProxy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/proxy-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List proxy execution and policy audit logs for a team */
+        get: operations["listProxyAuditLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/model-auth/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get monthly AI spend, RPM usage, and budget threshold status */
+        get: operations["getTeamModelBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/model-auth/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record model usage in the ledger while enforcing monthly budget and RPM quotas fail-closed */
+        post: operations["recordTeamModelUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/local-llm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured local and LAN LLM endpoints for a team */
+        get: operations["listLocalLLMProviders"];
+        put?: never;
+        /** Register a local/LAN LLM endpoint (Ollama, vLLM, or OpenAI-compatible) */
+        post: operations["createLocalLLMProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/local-llm/{providerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a local/LAN LLM endpoint */
+        delete: operations["deleteLocalLLMProvider"];
+        options?: never;
+        head?: never;
+        /** Update a local/LAN LLM endpoint configuration */
+        patch: operations["updateLocalLLMProvider"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/local-llm/{providerId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe a local/LAN LLM endpoint for connectivity and model discovery */
+        post: operations["checkLocalLLMProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1488,9 +1696,284 @@ export interface components {
             memberId?: string;
             permission: components["schemas"]["AclPermission"];
         };
+        /** @enum {string} */
+        ManagedResourceKind: "ssh" | "sql" | "container" | "http_api";
+        ManagedResourcePolicy: {
+            /** Format: int32 */
+            maxRows?: number;
+            readOnly?: boolean;
+            maskedColumns?: string[];
+            allowedContainers?: string[];
+            authHeaderName?: string;
+            authScheme?: string;
+            allowedCommands?: string[];
+        };
+        ManagedResource: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            permissionNodeId?: string;
+            permissionNodePath: string;
+            name: string;
+            kind: components["schemas"]["ManagedResourceKind"];
+            targetHost: string;
+            /** Format: int32 */
+            targetPort: number;
+            targetUser: string;
+            targetDatabase: string;
+            baseUrl: string;
+            hasSecret: boolean;
+            hostKeyFingerprint: string;
+            policy: components["schemas"]["ManagedResourcePolicy"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ManagedResourceListResponse: {
+            items: components["schemas"]["ManagedResource"][];
+        };
+        CreateManagedResourceRequest: {
+            name: string;
+            kind: components["schemas"]["ManagedResourceKind"];
+            parentPath?: string;
+            targetHost?: string;
+            /** Format: int32 */
+            targetPort?: number;
+            targetUser?: string;
+            targetDatabase?: string;
+            baseUrl?: string;
+            secret?: string;
+            hostKeyFingerprint?: string;
+            policy?: components["schemas"]["ManagedResourcePolicy"];
+        };
+        UpdateManagedResourceRequest: {
+            name?: string;
+            targetHost?: string;
+            /** Format: int32 */
+            targetPort?: number;
+            targetUser?: string;
+            targetDatabase?: string;
+            baseUrl?: string;
+            secret?: string;
+            hostKeyFingerprint?: string;
+            policy?: components["schemas"]["ManagedResourcePolicy"];
+        };
+        /** @enum {string} */
+        ProxyActionClass: "read" | "write";
+        SSHProxyExecRequest: {
+            command: string;
+        };
+        SSHProxyExecResponse: {
+            /** Format: uuid */
+            resourceId: string;
+            command: string;
+            actionClass: components["schemas"]["ProxyActionClass"];
+            /** Format: int32 */
+            exitCode: number;
+            stdout: string;
+            stderr: string;
+            /** Format: int64 */
+            durationMs: number;
+        };
+        SQLProxyQueryRequest: {
+            sql: string;
+        };
+        SQLProxyQueryResponse: {
+            /** Format: uuid */
+            resourceId: string;
+            statementKind: string;
+            isReadOnly: boolean;
+            originalSql: string;
+            rewrittenSql: string;
+            columns: string[];
+            maskedColumns: string[];
+            rows: unknown[][];
+            /** Format: int32 */
+            rowCount: number;
+            /** Format: int64 */
+            durationMs: number;
+        };
+        /** @enum {string} */
+        ContainerProxyAction: "logs" | "inspect_health" | "restart" | "rolling_update";
+        ContainerProxyActionRequest: {
+            containerName: string;
+            action: components["schemas"]["ContainerProxyAction"];
+            imageTag?: string;
+            /** Format: int32 */
+            tailLines?: number;
+        };
+        ContainerProxyActionResponse: {
+            /** Format: uuid */
+            resourceId: string;
+            containerName: string;
+            action: components["schemas"]["ContainerProxyAction"];
+            status: string;
+            output: string;
+            /** Format: int64 */
+            durationMs: number;
+        };
+        /** @enum {string} */
+        HTTPProxyMethod: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
+        HTTPProxyRequest: {
+            method: components["schemas"]["HTTPProxyMethod"];
+            path: string;
+            body?: string;
+            contentType?: string;
+        };
+        HTTPProxyResponse: {
+            /** Format: uuid */
+            resourceId: string;
+            method: string;
+            path: string;
+            /** Format: int32 */
+            statusCode: number;
+            headers: {
+                [key: string]: string;
+            };
+            body: string;
+            /** Format: int64 */
+            durationMs: number;
+        };
+        /** @enum {string} */
+        ProxyAuditKind: "ssh" | "sql" | "container" | "http_api" | "model_budget";
+        /** @enum {string} */
+        ProxyAuditDecision: "allowed" | "acl_denied" | "approval_required" | "policy_blocked" | "source_unavailable" | "budget_exceeded";
+        ProxyAuditLog: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            resourceId?: string;
+            /** Format: uuid */
+            memberId?: string;
+            kind: components["schemas"]["ProxyAuditKind"];
+            action: string;
+            requestSummary: string;
+            decision: components["schemas"]["ProxyAuditDecision"];
+            rewrittenSummary: string;
+            errorMessage: string;
+            /** Format: int64 */
+            durationMs: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ProxyAuditLogListResponse: {
+            items: components["schemas"]["ProxyAuditLog"][];
+        };
+        /** @enum {string} */
+        ModelBudgetStatus: "ok" | "warning" | "exceeded";
+        ModelBudgetResponse: {
+            /** Format: uuid */
+            teamId: string;
+            /** Format: int64 */
+            usedCents: number;
+            /** Format: int32 */
+            limitCents: number;
+            /** Format: double */
+            percentUsed: number;
+            /** Format: int64 */
+            currentRpm: number;
+            /** Format: int32 */
+            rpmLimit: number;
+            status: components["schemas"]["ModelBudgetStatus"];
+            /** Format: date-time */
+            monthStart: string;
+        };
+        /** @enum {string} */
+        ModelUsageProviderKind: "byos" | "litellm_gateway" | "local_llm";
+        RecordModelUsageRequest: {
+            modelName: string;
+            providerKind: components["schemas"]["ModelUsageProviderKind"];
+            /** Format: int32 */
+            inputTokens: number;
+            /** Format: int32 */
+            outputTokens: number;
+            /** Format: int32 */
+            costCents: number;
+        };
+        ModelUsageEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            memberId?: string;
+            modelName: string;
+            providerKind: components["schemas"]["ModelUsageProviderKind"];
+            /** Format: int32 */
+            inputTokens: number;
+            /** Format: int32 */
+            outputTokens: number;
+            /** Format: int32 */
+            costCents: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ModelUsageRecordResponse: {
+            record: components["schemas"]["ModelUsageEntry"];
+            budget: components["schemas"]["ModelBudgetResponse"];
+        };
+        /** @enum {string} */
+        LocalLLMProviderType: "ollama" | "vllm" | "openai_compatible";
+        /** @enum {string} */
+        LocalLLMHealthStatus: "unknown" | "ok" | "unavailable";
+        LocalLLMProvider: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            name: string;
+            providerType: components["schemas"]["LocalLLMProviderType"];
+            baseUrl: string;
+            modelIds: string[];
+            hasApiKey: boolean;
+            airGappedFallback: boolean;
+            enabled: boolean;
+            lastHealthStatus: components["schemas"]["LocalLLMHealthStatus"];
+            /** Format: date-time */
+            lastCheckedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LocalLLMProviderListResponse: {
+            items: components["schemas"]["LocalLLMProvider"][];
+        };
+        CreateLocalLLMProviderRequest: {
+            name: string;
+            providerType: components["schemas"]["LocalLLMProviderType"];
+            baseUrl: string;
+            modelIds?: string[];
+            apiKey?: string;
+            airGappedFallback?: boolean;
+            enabled?: boolean;
+        };
+        UpdateLocalLLMProviderRequest: {
+            name?: string;
+            providerType?: components["schemas"]["LocalLLMProviderType"];
+            baseUrl?: string;
+            modelIds?: string[];
+            apiKey?: string;
+            airGappedFallback?: boolean;
+            enabled?: boolean;
+        };
+        LocalLLMHealthResponse: {
+            /** Format: uuid */
+            providerId: string;
+            status: components["schemas"]["LocalLLMHealthStatus"];
+            message: string;
+            discoveredModels: string[];
+            /** Format: date-time */
+            checkedAt: string;
+        };
         Error: {
             /** @enum {string} */
-            code: "ACL_DENIED" | "APPROVAL_REQUIRED" | "CAPABILITY_DISABLED" | "SOURCE_UNAVAILABLE" | "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAUTHENTICATED" | "CONFLICT" | "LAST_OWNER_PROTECTED";
+            code: "ACL_DENIED" | "APPROVAL_REQUIRED" | "CAPABILITY_DISABLED" | "POLICY_BLOCKED" | "BUDGET_EXCEEDED" | "SOURCE_UNAVAILABLE" | "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAUTHENTICATED" | "CONFLICT" | "LAST_OWNER_PROTECTED";
             message: string;
         };
     };
@@ -4843,6 +5326,1060 @@ export interface operations {
                 };
             };
             /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listManagedResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed resources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedResourceListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createManagedResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateManagedResourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Managed resource registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedResource"];
+                };
+            };
+            /** @description Invalid resource request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicting resource name or permission node path */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteManagedResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Managed resource deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateManagedResource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateManagedResourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Managed resource updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedResource"];
+                };
+            };
+            /** @description Invalid update request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicting resource name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    execSSHProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SSHProxyExecRequest"];
+            };
+        };
+        responses: {
+            /** @description Command executed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SSHProxyExecResponse"];
+                };
+            };
+            /** @description Invalid command or resource kind mismatch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ACL denied, approval required, policy blocked, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Target SSH host or sealer unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    querySQLProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SQLProxyQueryRequest"];
+            };
+        };
+        responses: {
+            /** @description SQL query executed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SQLProxyQueryResponse"];
+                };
+            };
+            /** @description Invalid SQL syntax or resource kind mismatch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ACL denied, approval required, policy blocked, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Target database or sealer unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    execContainerProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainerProxyActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Container action executed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerProxyActionResponse"];
+                };
+            };
+            /** @description Invalid container action or resource kind mismatch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ACL denied, approval required, policy blocked, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Container runtime unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    execHTTPProxy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                resourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HTTPProxyRequest"];
+            };
+        };
+        responses: {
+            /** @description Upstream HTTP response returned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPProxyResponse"];
+                };
+            };
+            /** @description Invalid HTTP proxy request or resource kind mismatch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description ACL denied, approval required, policy blocked, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Upstream HTTP API or sealer unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listProxyAuditLogs: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["ProxyAuditKind"];
+                resourceId?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proxy audit log entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyAuditLogListResponse"];
+                };
+            };
+            /** @description Invalid query filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTeamModelBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team model budget status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelBudgetResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    recordTeamModelUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordModelUsageRequest"];
+            };
+        };
+        responses: {
+            /** @description Model usage recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUsageRecordResponse"];
+                };
+            };
+            /** @description Invalid model usage payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, capability disabled, or budget exceeded */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Monthly budget or RPM limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listLocalLLMProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Local LLM providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalLLMProviderListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createLocalLLMProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLocalLLMProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Local LLM provider created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalLLMProvider"];
+                };
+            };
+            /** @description Invalid provider payload or SSRF-blocked endpoint URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicting local LLM provider name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteLocalLLMProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Provider deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateLocalLLMProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLocalLLMProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Local LLM provider updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalLLMProvider"];
+                };
+            };
+            /** @description Invalid provider payload or SSRF-blocked endpoint URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicting local LLM provider name */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    checkLocalLLMProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Local LLM endpoint reachable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalLLMHealthResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Local LLM endpoint unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

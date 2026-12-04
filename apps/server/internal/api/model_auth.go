@@ -2,12 +2,16 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/budget"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 )
 
@@ -22,7 +26,7 @@ func (s *Server) GetTeamModelAuth(ctx context.Context, request GetTeamModelAuthR
 	}
 
 	teamID := request.TeamId.String()
-	_, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/model-auth", acl.ActionView, "model_auth_core")
+	_, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/workspaces", acl.ActionView, "model_auth_core")
 	if aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return GetTeamModelAuth503JSONResponse(aclErr), nil
@@ -172,7 +176,7 @@ func (s *Server) CheckTeamModelGateway(ctx context.Context, request CheckTeamMod
 	}
 
 	teamID := request.TeamId.String()
-	_, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/model-auth", acl.ActionView, "model_auth_core")
+	_, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/workspaces", acl.ActionView, "model_auth_core")
 	if aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return CheckTeamModelGateway503JSONResponse(aclErr), nil
@@ -188,7 +192,7 @@ func (s *Server) CheckTeamModelGateway(ctx context.Context, request CheckTeamMod
 		}, nil
 	}
 
-	if rec.ModelAuthMode != string(LitellmGateway) {
+	if rec.ModelAuthMode != string(ModelAuthModeLitellmGateway) {
 		return CheckTeamModelGateway200JSONResponse{
 			Status:  ModelGatewayCheckStatusNotApplicable,
 			Message: "BYOS mode active; workspaces use isolated subscription volumes",
@@ -225,4 +229,140 @@ func (s *Server) CheckTeamModelGateway(ctx context.Context, request CheckTeamMod
 		Status:  ModelGatewayCheckStatusOk,
 		Message: "LiteLLM gateway reachable",
 	}, nil
+}
+
+// GetTeamModelBudget returns the team's monthly AI spend, RPM usage, and budget threshold state.
+func (s *Server) GetTeamModelBudget(ctx context.Context, request GetTeamModelBudgetRequestObject) (GetTeamModelBudgetResponseObject, error) {
+	user, status, errBody := s.authenticate(ctx)
+	if status != http.StatusOK {
+		if status == http.StatusUnauthorized {
+			return GetTeamModelBudget401JSONResponse(errBody), nil
+		}
+		return GetTeamModelBudget503JSONResponse(errBody), nil
+	}
+
+	teamID := request.TeamId.String()
+	_, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/workspaces", acl.ActionView, "model_auth_core")
+	if aclStatus != http.StatusOK {
+		if aclStatus == http.StatusServiceUnavailable {
+			return GetTeamModelBudget503JSONResponse(aclErr), nil
+		}
+		return GetTeamModelBudget403JSONResponse(aclErr), nil
+	}
+
+	cfg, err := s.repo.GetTeamModelAuth(ctx, teamID)
+	if err != nil {
+		return GetTeamModelBudget503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+
+	now := time.Now().UTC()
+	monthStart := budget.MonthStartUTC(now)
+	summary, err := s.repo.GetModelBudgetSummary(ctx, teamID, monthStart, now.Add(-1*time.Minute))
+	if err != nil {
+		return GetTeamModelBudget503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+
+	eval := budget.Evaluate(summary.UsedCents, cfg.MonthlyBudgetCents, summary.CurrentRPM, cfg.RPMLimit, monthStart)
+	return GetTeamModelBudget200JSONResponse(toAPIModelBudget(teamID, eval)), nil
+}
+
+// RecordTeamModelUsage records a model usage event while enforcing monthly budget and RPM limits fail-closed.
+func (s *Server) RecordTeamModelUsage(ctx context.Context, request RecordTeamModelUsageRequestObject) (RecordTeamModelUsageResponseObject, error) {
+	user, status, errBody := s.authenticate(ctx)
+	if status != http.StatusOK {
+		if status == http.StatusUnauthorized {
+			return RecordTeamModelUsage401JSONResponse(errBody), nil
+		}
+		return RecordTeamModelUsage503JSONResponse(errBody), nil
+	}
+
+	teamID := request.TeamId.String()
+	member, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/workspaces", acl.ActionUse, "model_auth_core")
+	if aclStatus != http.StatusOK {
+		if aclStatus == http.StatusServiceUnavailable {
+			return RecordTeamModelUsage503JSONResponse(aclErr), nil
+		}
+		return RecordTeamModelUsage403JSONResponse(aclErr), nil
+	}
+
+	if request.Body == nil || strings.TrimSpace(request.Body.ModelName) == "" {
+		return RecordTeamModelUsage400JSONResponse{Code: INVALIDARGUMENT, Message: "modelName is required"}, nil
+	}
+	if !request.Body.ProviderKind.Valid() {
+		return RecordTeamModelUsage400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid providerKind"}, nil
+	}
+	if request.Body.InputTokens < 0 || request.Body.OutputTokens < 0 || request.Body.CostCents < 0 {
+		return RecordTeamModelUsage400JSONResponse{Code: INVALIDARGUMENT, Message: "token and cost fields must be non-negative"}, nil
+	}
+
+	cfg, err := s.repo.GetTeamModelAuth(ctx, teamID)
+	if err != nil {
+		return RecordTeamModelUsage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+
+	now := time.Now().UTC()
+	monthStart := budget.MonthStartUTC(now)
+	summary, err := s.repo.GetModelBudgetSummary(ctx, teamID, monthStart, now.Add(-1*time.Minute))
+	if err != nil {
+		return RecordTeamModelUsage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+
+	if checkErr := budget.CheckBeforeRecord(summary.UsedCents, request.Body.CostCents, cfg.MonthlyBudgetCents, summary.CurrentRPM, cfg.RPMLimit); errors.Is(checkErr, budget.ErrBudgetExceeded) {
+		msg := fmt.Sprintf("model budget or RPM limit exceeded (used=%dc/%dc, rpm=%d/%d)", summary.UsedCents, cfg.MonthlyBudgetCents, summary.CurrentRPM, cfg.RPMLimit)
+		_, _ = s.repo.InsertProxyAuditLog(ctx, store.CreateProxyAuditLogParams{
+			TeamID:         teamID,
+			MemberID:       member.ID,
+			Kind:           "model_budget",
+			Action:         "record_usage",
+			RequestSummary: strings.TrimSpace(request.Body.ModelName),
+			Decision:       "budget_exceeded",
+			ErrorMessage:   msg,
+		})
+		return RecordTeamModelUsage429JSONResponse{
+			Code:    BUDGETEXCEEDED,
+			Message: msg,
+		}, nil
+	}
+
+	entry, err := s.repo.InsertModelUsage(ctx, store.CreateModelUsageParams{
+		TeamID:       teamID,
+		MemberID:     member.ID,
+		ModelName:    strings.TrimSpace(request.Body.ModelName),
+		ProviderKind: string(request.Body.ProviderKind),
+		InputTokens:  request.Body.InputTokens,
+		OutputTokens: request.Body.OutputTokens,
+		CostCents:    request.Body.CostCents,
+	})
+	if err != nil {
+		return RecordTeamModelUsage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+
+	eval := budget.Evaluate(summary.UsedCents+int64(entry.CostCents), cfg.MonthlyBudgetCents, summary.CurrentRPM+1, cfg.RPMLimit, monthStart)
+	return RecordTeamModelUsage201JSONResponse{
+		Record: ModelUsageEntry{
+			Id:           parseOpenAPIUUID(entry.ID),
+			TeamId:       parseOpenAPIUUID(entry.TeamID),
+			MemberId:     parseOptionalOpenAPIUUID(entry.MemberID),
+			ModelName:    entry.ModelName,
+			ProviderKind: ModelUsageProviderKind(entry.ProviderKind),
+			InputTokens:  entry.InputTokens,
+			OutputTokens: entry.OutputTokens,
+			CostCents:    entry.CostCents,
+			CreatedAt:    entry.CreatedAt,
+		},
+		Budget: toAPIModelBudget(teamID, eval),
+	}, nil
+}
+
+func toAPIModelBudget(teamID string, eval budget.Status) ModelBudgetResponse {
+	return ModelBudgetResponse{
+		TeamId:      parseOpenAPIUUID(teamID),
+		UsedCents:   eval.UsedCents,
+		LimitCents:  eval.LimitCents,
+		PercentUsed: eval.PercentUsed,
+		CurrentRpm:  eval.CurrentRPM,
+		RpmLimit:    eval.RPMLimit,
+		Status:      ModelBudgetStatus(eval.State),
+		MonthStart:  eval.MonthStart,
+	}
 }

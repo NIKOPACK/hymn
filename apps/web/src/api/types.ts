@@ -30,13 +30,32 @@ export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
 export type ByosAccountSharing = components["schemas"]["ByosAccountSharing"];
 export type CapabilityDefinition = components["schemas"]["CapabilityDefinition"];
 export type CapabilityKey = components["schemas"]["CapabilityKey"];
+export type ContainerProxyAction =
+  components["schemas"]["ContainerProxyAction"];
+export type ContainerProxyActionResponse =
+  components["schemas"]["ContainerProxyActionResponse"];
 export type CredentialMountPolicy = components["schemas"]["CredentialMountPolicy"];
 export type EffectivePermission = components["schemas"]["EffectivePermission"];
 export type GitProvider = components["schemas"]["GitProvider"];
 export type GitRepository = components["schemas"]["GitRepository"];
+export type HTTPProxyMethod = components["schemas"]["HTTPProxyMethod"];
+export type HTTPProxyResponse = components["schemas"]["HTTPProxyResponse"];
 export type HarnessType = components["schemas"]["HarnessType"];
 export type LaunchTaskDeskResponse = components["schemas"]["LaunchTaskDeskResponse"];
+export type LocalLLMHealthResponse =
+  components["schemas"]["LocalLLMHealthResponse"];
+export type LocalLLMHealthStatus =
+  components["schemas"]["LocalLLMHealthStatus"];
+export type LocalLLMProvider = components["schemas"]["LocalLLMProvider"];
+export type LocalLLMProviderType =
+  components["schemas"]["LocalLLMProviderType"];
+export type ManagedResource = components["schemas"]["ManagedResource"];
+export type ManagedResourceKind = components["schemas"]["ManagedResourceKind"];
+export type ManagedResourcePolicy =
+  components["schemas"]["ManagedResourcePolicy"];
 export type ModelAuthMode = components["schemas"]["ModelAuthMode"];
+export type ModelBudgetResponse = components["schemas"]["ModelBudgetResponse"];
+export type ModelBudgetStatus = components["schemas"]["ModelBudgetStatus"];
 export type ModelGatewayCheckResponse = components["schemas"]["ModelGatewayCheckResponse"];
 export type PermissionNode = components["schemas"]["PermissionNode"];
 export type PersonalWorkspace = components["schemas"]["PersonalWorkspace"];
@@ -46,7 +65,12 @@ export type PreviewArtifactStatus =
 export type PreviewArtifactType = components["schemas"]["PreviewArtifactType"];
 export type PreviewRouteResolution =
   components["schemas"]["PreviewRouteResolution"];
+export type ProxyAuditLog = components["schemas"]["ProxyAuditLog"];
 export type RegistrationMode = components["schemas"]["RegistrationMode"];
+export type SQLProxyQueryResponse =
+  components["schemas"]["SQLProxyQueryResponse"];
+export type SSHProxyExecResponse =
+  components["schemas"]["SSHProxyExecResponse"];
 export type SyncGitRepoResponse = components["schemas"]["SyncGitRepoResponse"];
 export type TaskCard = components["schemas"]["TaskCard"];
 export type TaskKind = components["schemas"]["TaskKind"];

@@ -104,6 +104,53 @@ type HymnGitSyncEvent struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type HymnLocalLlmProvider struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	Name              string             `json:"name"`
+	ProviderType      string             `json:"provider_type"`
+	BaseUrl           string             `json:"base_url"`
+	ModelIds          []string           `json:"model_ids"`
+	EncryptedApiKey   string             `json:"encrypted_api_key"`
+	AirGappedFallback bool               `json:"air_gapped_fallback"`
+	Enabled           bool               `json:"enabled"`
+	LastHealthStatus  string             `json:"last_health_status"`
+	LastCheckedAt     pgtype.Timestamptz `json:"last_checked_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnManagedResource struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	PermissionNodeID   pgtype.UUID        `json:"permission_node_id"`
+	Name               string             `json:"name"`
+	Kind               string             `json:"kind"`
+	TargetHost         string             `json:"target_host"`
+	TargetPort         int32              `json:"target_port"`
+	TargetUser         string             `json:"target_user"`
+	TargetDatabase     string             `json:"target_database"`
+	BaseUrl            string             `json:"base_url"`
+	EncryptedSecret    string             `json:"encrypted_secret"`
+	HostKeyFingerprint string             `json:"host_key_fingerprint"`
+	PolicyJson         []byte             `json:"policy_json"`
+	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnModelUsageLedger struct {
+	ID           pgtype.UUID        `json:"id"`
+	TeamID       pgtype.UUID        `json:"team_id"`
+	MemberID     pgtype.UUID        `json:"member_id"`
+	ModelName    string             `json:"model_name"`
+	ProviderKind string             `json:"provider_kind"`
+	InputTokens  int32              `json:"input_tokens"`
+	OutputTokens int32              `json:"output_tokens"`
+	CostCents    int32              `json:"cost_cents"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type HymnPermissionNode struct {
 	ID        pgtype.UUID        `json:"id"`
 	TeamID    pgtype.UUID        `json:"team_id"`
@@ -151,6 +198,21 @@ type HymnPreviewArtifact struct {
 	SampleResponseJson string             `json:"sample_response_json"`
 	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnProxyAuditLog struct {
+	ID               pgtype.UUID        `json:"id"`
+	TeamID           pgtype.UUID        `json:"team_id"`
+	ResourceID       pgtype.UUID        `json:"resource_id"`
+	MemberID         pgtype.UUID        `json:"member_id"`
+	Kind             string             `json:"kind"`
+	Action           string             `json:"action"`
+	RequestSummary   string             `json:"request_summary"`
+	Decision         string             `json:"decision"`
+	RewrittenSummary string             `json:"rewritten_summary"`
+	ErrorMessage     string             `json:"error_message"`
+	DurationMs       int64              `json:"duration_ms"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 type HymnSession struct {

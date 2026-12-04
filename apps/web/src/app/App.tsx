@@ -33,6 +33,7 @@ import {
 } from "../features/tasks/TaskBoardView.tsx";
 import { TeamSwitcher } from "../features/teams/TeamSwitcher.tsx";
 import { useKeyboardShortcuts } from "../shared/hooks/useKeyboardShortcuts.ts";
+import { BudgetRing } from "../shared/ui/BudgetRing.tsx";
 import {
   CommandPalette,
   type CommandItem,
@@ -261,6 +262,26 @@ function AuthenticatedShell({
     },
   });
 
+  const headerBudgetQuery = useQuery({
+    queryKey: ["team-model-budget", activeTeam?.id ?? ""],
+    enabled: activeTeam !== undefined && modelAuthEnabled,
+    queryFn: async () => {
+      if (activeTeam === undefined) {
+        return null;
+      }
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/model-auth/budget",
+        {
+          params: { path: { teamId: activeTeam.id } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        return null;
+      }
+      return res.data;
+    },
+  });
+
   const handleSelectTeam = useCallback(
     (teamId: string) => {
       setSelectedTeamId(teamId);
@@ -276,6 +297,10 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["arena-topic"] });
       void queryClient.invalidateQueries({ queryKey: ["acl-overview"] });
       void queryClient.invalidateQueries({ queryKey: ["acl-effective"] });
+      void queryClient.invalidateQueries({ queryKey: ["managed-resources"] });
+      void queryClient.invalidateQueries({ queryKey: ["proxy-audit"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-model-budget"] });
+      void queryClient.invalidateQueries({ queryKey: ["local-llm-providers"] });
     },
     [queryClient, session.user.id],
   );
@@ -653,6 +678,23 @@ function AuthenticatedShell({
           </div>
 
           <div className="flex items-center gap-2">
+            {headerBudgetQuery.data !== undefined &&
+              headerBudgetQuery.data !== null &&
+              typeof headerBudgetQuery.data.limitCents === "number" &&
+              headerBudgetQuery.data.limitCents > 0 && (
+                <BudgetRing
+                  percentUsed={headerBudgetQuery.data.percentUsed}
+                  status={headerBudgetQuery.data.status}
+                  usedCents={headerBudgetQuery.data.usedCents}
+                  limitCents={headerBudgetQuery.data.limitCents}
+                  currentRpm={headerBudgetQuery.data.currentRpm}
+                  rpmLimit={headerBudgetQuery.data.rpmLimit}
+                  onClick={() => {
+                    openSettings("model_auth");
+                  }}
+                />
+              )}
+
             <button
               type="button"
               aria-label="Command palette"

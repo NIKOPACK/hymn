@@ -4,19 +4,26 @@ import type {
   AclMemberSummary,
   AclPermission,
   AclSubjectType,
+  ManagedResource,
+  ModelBudgetResponse,
   PermissionNode,
   TeamRole,
 } from "../../api/types.ts";
+import { BudgetRing } from "../../shared/ui/BudgetRing.tsx";
 import {
   BanIcon,
+  BoxIcon,
   CloseIcon,
+  DatabaseIcon,
   EyeIcon,
   FolderIcon,
+  GlobeIcon,
   LockIcon,
   PencilIcon,
   RotateCcwIcon,
   ServerIcon,
   ShieldIcon,
+  TerminalIcon,
   UsersIcon,
 } from "../../shared/ui/Icons.tsx";
 import { resolveRoleNodePermission } from "./aclPermissions.ts";
@@ -35,8 +42,12 @@ interface ResourceTopologyCanvasProps {
   roles: ReadonlyArray<TeamRole>;
   members: ReadonlyArray<AclMemberSummary>;
   entries: ReadonlyArray<AclEntry>;
+  managedResources?: ReadonlyArray<ManagedResource>;
+  budget?: ModelBudgetResponse | null;
   canManage: boolean;
   isSaving: boolean;
+  onOpenResourceConsole?: (resource: ManagedResource) => void;
+  onOpenShieldAudit?: () => void;
   onUpsertEntry: (params: {
     nodeId: string;
     subjectType: AclSubjectType;
@@ -84,8 +95,12 @@ export function ResourceTopologyCanvas({
   roles,
   members,
   entries,
+  managedResources = [],
+  budget = null,
   canManage,
   isSaving,
+  onOpenResourceConsole,
+  onOpenShieldAudit,
   onUpsertEntry,
   onDeleteEntry,
 }: ResourceTopologyCanvasProps) {
@@ -110,6 +125,14 @@ export function ResourceTopologyCanvas({
     () => new Map(nodes.map((n) => [n.id, n])),
     [nodes],
   );
+
+  const resourceByNodePath = useMemo(() => {
+    const map = new Map<string, ManagedResource>();
+    for (const r of managedResources) {
+      map.set(r.permissionNodePath, r);
+    }
+    return map;
+  }, [managedResources]);
 
   const subjects: TopologySubject[] = useMemo(() => {
     const roleSubjects: TopologySubject[] = roles.map((r) => ({
@@ -358,7 +381,13 @@ export function ResourceTopologyCanvas({
 
           {/* Center column: Zero-Secret Shield */}
           <div className="flex flex-col items-center justify-center py-4">
-            <div className="flex w-full flex-col items-center border border-zinc-700 bg-zinc-900/90 px-3 py-4 text-center">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenShieldAudit?.();
+              }}
+              className="flex w-full flex-col items-center border border-zinc-700 bg-zinc-900/90 px-3 py-4 text-center transition-colors hover:border-emerald-700"
+            >
               <ShieldIcon className="h-6 w-6 text-emerald-400" />
               <span className="mt-2 text-xs font-semibold text-zinc-100">
                 Zero-Secret Shield
@@ -366,7 +395,22 @@ export function ResourceTopologyCanvas({
               <span className="mt-1 text-[11px] text-zinc-400">
                 Credentials stay off workspaces
               </span>
-            </div>
+              {budget !== null && budget.limitCents > 0 && (
+                <div className="mt-2.5">
+                  <BudgetRing
+                    percentUsed={budget.percentUsed}
+                    status={budget.status}
+                    usedCents={budget.usedCents}
+                    limitCents={budget.limitCents}
+                    currentRpm={budget.currentRpm}
+                    rpmLimit={budget.rpmLimit}
+                  />
+                </div>
+              )}
+              <span className="mt-2 font-mono text-[10px] text-emerald-400/90">
+                Inspect proxy audit
+              </span>
+            </button>
           </div>
 
           {/* Right column: Resource Folders & Targets */}
@@ -386,11 +430,12 @@ export function ResourceTopologyCanvas({
                   const canConnect =
                     canManage &&
                     (armedSubject !== null || draggingSubject !== null);
+                  const managed = resourceByNodePath.get(node.path);
                   return (
-                    <li key={node.id}>
+                    <li key={node.id} className="flex items-stretch gap-1">
                       <button
                         type="button"
-                        disabled={!canConnect}
+                        disabled={!canConnect && managed === undefined}
                         aria-label={`Target resource ${node.path}`}
                         onPointerUp={() => {
                           if (draggingSubject !== null) {
@@ -398,18 +443,30 @@ export function ResourceTopologyCanvas({
                           }
                         }}
                         onClick={() => {
-                          handleSelectResource(node);
+                          if (canConnect) {
+                            handleSelectResource(node);
+                          } else if (managed !== undefined) {
+                            onOpenResourceConsole?.(managed);
+                          }
                         }}
-                        className={`flex h-11 w-full items-center justify-between border px-3 text-left text-xs transition-colors ${
+                        className={`flex h-11 min-w-0 flex-1 items-center justify-between border px-3 text-left text-xs transition-colors ${
                           isTargetActive
                             ? "border-emerald-600 bg-emerald-950/30 text-zinc-50"
-                            : canConnect
+                            : canConnect || managed !== undefined
                               ? "border-zinc-700 bg-zinc-900/80 text-zinc-100 hover:border-zinc-500"
                               : "border-zinc-800 bg-zinc-900/70 text-zinc-300"
                         } disabled:cursor-default`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
-                          {node.nodeKind === "resource" ? (
+                          {managed?.kind === "ssh" ? (
+                            <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : managed?.kind === "sql" ? (
+                            <DatabaseIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : managed?.kind === "container" ? (
+                            <BoxIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : managed?.kind === "http_api" ? (
+                            <GlobeIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          ) : node.nodeKind === "resource" ? (
                             <ServerIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                           ) : (
                             <FolderIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
@@ -417,11 +474,28 @@ export function ResourceTopologyCanvas({
                           <span className="truncate font-medium">
                             {node.name}
                           </span>
+                          {managed !== undefined && (
+                            <span className="shrink-0 border border-zinc-700 bg-zinc-950 px-1 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                              {managed.kind}
+                            </span>
+                          )}
                         </span>
                         <span className="ml-2 truncate font-mono text-[11px] text-zinc-500">
                           {node.path}
                         </span>
                       </button>
+                      {managed !== undefined && (
+                        <button
+                          type="button"
+                          aria-label={`Open console for ${managed.name}`}
+                          onClick={() => {
+                            onOpenResourceConsole?.(managed);
+                          }}
+                          className="shrink-0 border border-zinc-800 bg-zinc-900/80 px-2 font-mono text-[11px] text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+                        >
+                          Proxy
+                        </button>
+                      )}
                     </li>
                   );
                 })}

@@ -1,26 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
-import type {
-  AclEntry,
-  AclLandingView,
-  AclNodeKind,
-  AclPermission,
-  AclSubjectType,
-  EffectivePermission,
-  PermissionNode,
-  Team,
-  TeamRole,
+import {
+  hasCapability,
+  type AclEntry,
+  type AclLandingView,
+  type AclNodeKind,
+  type AclPermission,
+  type AclSubjectType,
+  type EffectivePermission,
+  type ManagedResource,
+  type PermissionNode,
+  type Team,
+  type TeamRole,
 } from "../../api/types.ts";
 import {
   BanIcon,
+  BoxIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   CopyIcon,
   CrownIcon,
+  DatabaseIcon,
   EyeIcon,
   FolderIcon,
+  GlobeIcon,
   LockIcon,
   NetworkIcon,
   PencilIcon,
@@ -28,10 +33,16 @@ import {
   RotateCcwIcon,
   ServerIcon,
   ShieldIcon,
+  TerminalIcon,
   TrashIcon,
   TreeIcon,
   UsersIcon,
 } from "../../shared/ui/Icons.tsx";
+import {
+  RegisterResourceModal,
+  type RegisterResourcePayload,
+} from "./RegisterResourceModal.tsx";
+import { ResourceProxyDrawer } from "./ResourceProxyDrawer.tsx";
 import { ResourceTopologyCanvas } from "./ResourceTopologyCanvas.tsx";
 import { RoleDeleteModal } from "./RoleDeleteModal.tsx";
 import {
@@ -108,6 +119,47 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
   const [folderKind, setFolderKind] = useState<Exclude<AclNodeKind, "root">>(
     "folder",
   );
+
+  // Register Managed Resource modal & Proxy Console Drawer
+  const [registerResourceOpen, setRegisterResourceOpen] = useState(false);
+  const [registerResourceError, setRegisterResourceError] = useState<
+    string | null
+  >(null);
+  const [drawerState, setDrawerState] = useState<{
+    open: boolean;
+    resource: ManagedResource | null;
+  }>({ open: false, resource: null });
+
+  const resourcesQuery = useQuery({
+    queryKey: ["managed-resources", team.id],
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/resources", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        return [] as ManagedResource[];
+      }
+      return res.data.items;
+    },
+  });
+
+  const modelAuthEnabled = hasCapability(team, "model_auth_core");
+  const budgetQuery = useQuery({
+    queryKey: ["team-model-budget", team.id],
+    enabled: modelAuthEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/model-auth/budget",
+        {
+          params: { path: { teamId: team.id } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        return null;
+      }
+      return res.data;
+    },
+  });
 
   const overviewQuery = useQuery({
     queryKey: ["acl-overview", team.id],
@@ -506,6 +558,77 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
     },
   });
 
+  const createResourceMutation = useMutation({
+    mutationFn: async (payload: RegisterResourcePayload) => {
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/resources", {
+        params: { path: { teamId: team.id } },
+        body: payload,
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to register resource"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (created) => {
+      setRegisterResourceError(null);
+      setRegisterResourceOpen(false);
+      void queryClient.invalidateQueries({
+        queryKey: ["managed-resources", team.id],
+      });
+      invalidateACL();
+      setDrawerState({ open: true, resource: created });
+    },
+    onError: (err) => {
+      setRegisterResourceError(
+        extractApiErrorMessage(err, "Failed to register resource"),
+      );
+    },
+  });
+
+  const deleteResourceMutation = useMutation({
+    mutationFn: async (resourceId: string) => {
+      const res = await apiClient.DELETE(
+        "/api/v1/teams/{teamId}/resources/{resourceId}",
+        {
+          params: { path: { teamId: team.id, resourceId } },
+        },
+      );
+      if (!res.response.ok) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to delete resource"),
+        );
+      }
+    },
+    onSuccess: () => {
+      setActionError(null);
+      setDrawerState({ open: false, resource: null });
+      void queryClient.invalidateQueries({
+        queryKey: ["managed-resources", team.id],
+      });
+      invalidateACL();
+    },
+    onError: (err) => {
+      setActionError(
+        extractApiErrorMessage(err, "Failed to delete resource"),
+      );
+    },
+  });
+
+  const managedResources = useMemo(
+    () => resourcesQuery.data ?? [],
+    [resourcesQuery.data],
+  );
+
+  const resourceByNodePath = useMemo(() => {
+    const map = new Map<string, ManagedResource>();
+    for (const r of managedResources) {
+      map.set(r.permissionNodePath, r);
+    }
+    return map;
+  }, [managedResources]);
+
   const nodesById = useMemo(
     () => new Map((overview?.nodes ?? []).map((n) => [n.id, n])),
     [overview],
@@ -711,32 +834,56 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
           </span>
         </div>
 
-        {canManage && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setActionError(null);
-                setCreateRoleOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700"
-            >
-              <PlusIcon className="h-3.5 w-3.5" />
-              <span>New role</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActionError(null);
-                setCreateFolderOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700"
-            >
-              <FolderIcon className="h-3.5 w-3.5" />
-              <span>New resource folder</span>
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerState({ open: true, resource: null });
+            }}
+            className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+          >
+            <ShieldIcon className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Proxy audit</span>
+          </button>
+
+          {canManage && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setRegisterResourceError(null);
+                  setRegisterResourceOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 border border-emerald-800/70 bg-emerald-950/30 px-2.5 py-1 text-xs text-emerald-200 hover:border-emerald-600"
+              >
+                <PlusIcon className="h-3.5 w-3.5" />
+                <span>Register Resource</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setCreateRoleOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700"
+              >
+                <PlusIcon className="h-3.5 w-3.5" />
+                <span>New role</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setCreateFolderOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 hover:border-zinc-700"
+              >
+                <FolderIcon className="h-3.5 w-3.5" />
+                <span>New resource folder</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {actionError !== null && (
@@ -751,10 +898,18 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
           roles={overview.roles}
           members={overview.members}
           entries={overview.entries}
+          managedResources={managedResources}
+          budget={budgetQuery.data ?? null}
           canManage={canManage}
           isSaving={
             upsertEntryMutation.isPending || deleteEntryMutation.isPending
           }
+          onOpenResourceConsole={(res) => {
+            setDrawerState({ open: true, resource: res });
+          }}
+          onOpenShieldAudit={() => {
+            setDrawerState({ open: true, resource: null });
+          }}
           onUpsertEntry={(vars) => {
             upsertEntryMutation.mutate(vars);
           }}
@@ -1092,11 +1247,37 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
                         <span className="inline-block w-5" />
                       )}
 
-                      {node.nodeKind === "resource" ? (
-                        <ServerIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                      ) : (
-                        <FolderIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                      )}
+                      {(() => {
+                        const managed = resourceByNodePath.get(node.path);
+                        if (managed?.kind === "ssh") {
+                          return (
+                            <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          );
+                        }
+                        if (managed?.kind === "sql") {
+                          return (
+                            <DatabaseIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          );
+                        }
+                        if (managed?.kind === "container") {
+                          return (
+                            <BoxIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          );
+                        }
+                        if (managed?.kind === "http_api") {
+                          return (
+                            <GlobeIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          );
+                        }
+                        if (node.nodeKind === "resource") {
+                          return (
+                            <ServerIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          );
+                        }
+                        return (
+                          <FolderIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                        );
+                      })()}
 
                       <span className="truncate font-medium text-zinc-100">
                         {node.name}
@@ -1105,7 +1286,29 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
                         {node.path}
                       </span>
 
-                      {!node.isSystem && canManage && (
+                      {(() => {
+                        const managed = resourceByNodePath.get(node.path);
+                        if (managed === undefined) {
+                          return null;
+                        }
+                        return (
+                          <button
+                            type="button"
+                            aria-label={`Open proxy console for ${managed.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDrawerState({ open: true, resource: managed });
+                            }}
+                            className="ml-1 border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300 hover:border-emerald-600"
+                          >
+                            {managed.kind} · Proxy
+                          </button>
+                        );
+                      })()}
+
+                      {!node.isSystem &&
+                        canManage &&
+                        resourceByNodePath.get(node.path) === undefined && (
                         <button
                           type="button"
                           aria-label={`Delete folder ${node.path}`}
@@ -1691,6 +1894,38 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
         onClose={() => {
           setDeletingRole(null);
           setDeleteRoleErr(null);
+        }}
+      />
+
+      {/* Register Managed Resource Modal */}
+      <RegisterResourceModal
+        key={registerResourceOpen ? "register-open" : "register-closed"}
+        open={registerResourceOpen}
+        folderParents={resourceFolderParents}
+        isPending={createResourceMutation.isPending}
+        error={registerResourceError}
+        onSubmit={(payload) => {
+          createResourceMutation.mutate(payload);
+        }}
+        onClose={() => {
+          setRegisterResourceOpen(false);
+          setRegisterResourceError(null);
+        }}
+      />
+
+      {/* Resource Policy, Controlled Execution Console & Audit Drawer */}
+      <ResourceProxyDrawer
+        key={`drawer-${drawerState.resource?.id ?? (drawerState.open ? "audit" : "closed")}`}
+        open={drawerState.open}
+        team={team}
+        resource={drawerState.resource}
+        canManage={canManage}
+        isDeleting={deleteResourceMutation.isPending}
+        onDeleteResource={(resourceId) => {
+          deleteResourceMutation.mutate(resourceId);
+        }}
+        onClose={() => {
+          setDrawerState({ open: false, resource: null });
         }}
       />
     </div>

@@ -1736,3 +1736,424 @@ describe("App Slice 4 Tree ACL, Custom Roles & Access Resource Map", () => {
     });
   });
 });
+
+describe("App Slice 5 Zero-Secret Proxies, BudgetRing & Local LLM", () => {
+  it("registers a SQL resource, executes AST-rewritten masked SQL proxy query, renders BudgetRing, and configures Local LLM gated on local_llm", async () => {
+    let teamCaps = [
+      "team_space_core",
+      "model_auth_core",
+      "tree_acl",
+      "access_resource_map",
+      "sql_secret_proxy",
+      "ssh_secret_proxy",
+    ];
+    const baseTeam = sampleTeams[0];
+    if (baseTeam === undefined) {
+      throw new Error("missing sample team");
+    }
+    let currentTeam = {
+      ...baseTeam,
+      aclMode: "tree_acl" as const,
+      enabledCapabilities: teamCaps,
+    };
+
+    const baseNodes = [
+      {
+        id: "n-root",
+        teamId: currentTeam.id,
+        path: "/team",
+        name: "Team Space",
+        nodeKind: "root",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: "n-res",
+        teamId: currentTeam.id,
+        parentId: "n-root",
+        path: "/team/resources",
+        name: "Resources & Proxies",
+        nodeKind: "folder",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: "n-staging",
+        teamId: currentTeam.id,
+        parentId: "n-res",
+        path: "/team/resources/staging",
+        name: "Staging",
+        nodeKind: "folder",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+    const resources: Array<Record<string, unknown>> = [];
+    const auditLogs: Array<Record<string, unknown>> = [];
+    const localProviders: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (
+          init?.method ??
+          (typeof input !== "string" && !(input instanceof URL)
+            ? input.method
+            : "GET")
+        ).toUpperCase();
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return jsonResponse({
+            user: {
+              id: "99999999-9999-9999-9999-999999999999",
+              email: "alice@hymn.dev",
+              displayName: "Alice",
+              createdAt: "2026-12-04T00:00:00Z",
+            },
+            teams: [currentTeam],
+          });
+        }
+
+        if (url.endsWith("/api/v1/capabilities")) {
+          return jsonResponse({
+            items: [
+              {
+                key: "team_space_core",
+                featureId: "F1.1",
+                release: "v0.1",
+                defaultEnabled: true,
+                shipped: true,
+              },
+              {
+                key: "model_auth_core",
+                featureId: "F2.5",
+                release: "v0.1",
+                defaultEnabled: true,
+                shipped: true,
+              },
+              {
+                key: "tree_acl",
+                featureId: "F2.0",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "access_resource_map",
+                featureId: "F2.1",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "sql_secret_proxy",
+                featureId: "F2.3",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "local_llm",
+                featureId: "F10.4",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+            ],
+          });
+        }
+
+        if (url.includes("/capabilities/local_llm") && method === "PATCH") {
+          teamCaps = [...teamCaps, "local_llm"];
+          currentTeam = { ...currentTeam, enabledCapabilities: teamCaps };
+          return jsonResponse(currentTeam);
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/model-auth/budget`)) {
+          return jsonResponse({
+            teamId: currentTeam.id,
+            usedCents: 850,
+            limitCents: 1000,
+            percentUsed: 85,
+            currentRpm: 3,
+            rpmLimit: 60,
+            status: "warning",
+            monthStart: "2026-12-01T00:00:00Z",
+          });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/model-auth`)) {
+          return jsonResponse({
+            teamId: currentTeam.id,
+            modelAuthMode: "litellm_gateway",
+            byosAccountSharing: "strict_personal",
+            gatewayBaseUrl: "",
+            defaultModel: "claude-sonnet-4",
+            rpmLimit: 60,
+            monthlyBudgetCents: 1000,
+            gatewayConfigured: true,
+            workspacePolicy: {
+              credentialMountPolicy: "gateway_virtual_key_only",
+              directLoginAllowed: false,
+              staticCredentialCopyForbidden: true,
+              injectGatewayEnv: true,
+              upstreamSecretsInWorkspace: false,
+            },
+          });
+        }
+
+        if (url.includes(`/teams/${currentTeam.id}/acl/effective`)) {
+          return jsonResponse({
+            aclMode: "tree_acl",
+            memberId: currentTeam.currentMemberId,
+            items: baseNodes.map((n) => ({
+              nodeId: n.id,
+              nodePath: n.path,
+              permission: "manage",
+              sourceType: "owner",
+              sourceNodePath: "/team",
+              sourceRoleNames: [],
+              inherited: false,
+            })),
+          });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/acl/overview`)) {
+          return jsonResponse({
+            aclMode: "tree_acl",
+            canManage: true,
+            nodes: baseNodes,
+            roles: [
+              {
+                id: "r-admin",
+                teamId: currentTeam.id,
+                name: "Admin",
+                slug: "admin",
+                isPreset: true,
+                defaultLandingView: "access",
+                memberCount: 1,
+                createdAt: "2026-12-04T00:00:00Z",
+                updatedAt: "2026-12-04T00:00:00Z",
+              },
+            ],
+            members: [
+              {
+                id: currentTeam.currentMemberId,
+                teamId: currentTeam.id,
+                memberType: "human",
+                displayName: "Alice",
+                email: "alice@hymn.dev",
+                isOwner: true,
+                roleIds: ["r-admin"],
+                overrideCount: 0,
+                createdAt: "2026-12-04T00:00:00Z",
+              },
+            ],
+            entries: [],
+            callerEffective: [],
+          });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/resources`) && method === "GET") {
+          return jsonResponse({ items: resources });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/resources`) && method === "POST") {
+          const body = await readRequestJson<{
+            name: string;
+            kind: string;
+            targetHost?: string;
+          }>(input, init);
+          const createdNode = {
+            id: "n-orders-pg",
+            teamId: currentTeam.id,
+            parentId: "n-staging",
+            path: "/team/resources/staging/staging-orders-db",
+            name: body.name,
+            nodeKind: "resource",
+            isSystem: false,
+            createdAt: "2026-12-04T00:00:00Z",
+          };
+          baseNodes.push(createdNode);
+          const createdRes = {
+            id: "res-sql-1",
+            teamId: currentTeam.id,
+            permissionNodeId: createdNode.id,
+            permissionNodePath: createdNode.path,
+            name: body.name,
+            kind: body.kind,
+            targetHost: body.targetHost ?? "pg.internal",
+            targetPort: 5432,
+            targetUser: "ro",
+            targetDatabase: "orders",
+            baseUrl: "",
+            hasSecret: true,
+            hostKeyFingerprint: "",
+            policy: { maxRows: 200 },
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          resources.push(createdRes);
+          return jsonResponse(createdRes, 201);
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/resources/res-sql-1/sql/query`) &&
+          method === "POST"
+        ) {
+          auditLogs.unshift({
+            id: "aud-1",
+            teamId: currentTeam.id,
+            resourceId: "res-sql-1",
+            kind: "sql",
+            action: "SELECT",
+            requestSummary: "SELECT * FROM users",
+            decision: "allowed",
+            rewrittenSummary: "SELECT * FROM users LIMIT 200",
+            errorMessage: "",
+            durationMs: 7,
+            createdAt: "2026-12-04T00:00:01Z",
+          });
+          return jsonResponse({
+            resourceId: "res-sql-1",
+            statementKind: "SELECT",
+            isReadOnly: true,
+            originalSql: "SELECT * FROM users",
+            rewrittenSql: "SELECT * FROM users LIMIT 200",
+            columns: ["id", "user_phone"],
+            maskedColumns: ["user_phone"],
+            rows: [[1, "***"]],
+            rowCount: 1,
+            durationMs: 7,
+          });
+        }
+
+        if (url.includes(`/teams/${currentTeam.id}/proxy-audit`)) {
+          return jsonResponse({ items: auditLogs });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/local-llm`) && method === "GET") {
+          return jsonResponse({ items: localProviders });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/local-llm`) && method === "POST") {
+          const body = await readRequestJson<{
+            name: string;
+            providerType: string;
+            baseUrl: string;
+            airGappedFallback?: boolean;
+          }>(input, init);
+          const created = {
+            id: "llm-1",
+            teamId: currentTeam.id,
+            name: body.name,
+            providerType: body.providerType,
+            baseUrl: body.baseUrl,
+            modelIds: [],
+            hasApiKey: false,
+            airGappedFallback: body.airGappedFallback ?? false,
+            enabled: true,
+            lastHealthStatus: "unknown",
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          localProviders.push(created);
+          return jsonResponse(created, 201);
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/local-llm/llm-1/check`) &&
+          method === "POST"
+        ) {
+          if (localProviders[0] !== undefined) {
+            localProviders[0].lastHealthStatus = "ok";
+            localProviders[0].modelIds = ["qwen2.5-coder:14b"];
+          }
+          return jsonResponse({
+            providerId: "llm-1",
+            status: "ok",
+            message: "local LLM endpoint reachable",
+            discoveredModels: ["qwen2.5-coder:14b"],
+            checkedAt: "2026-12-04T00:00:05Z",
+          });
+        }
+
+        return jsonResponse({ items: [] });
+      }),
+    );
+
+    render(<App />);
+
+    // BudgetRing renders 85% warning badge in top header.
+    await screen.findByLabelText("Model budget 85% used");
+    expect(screen.getByText("85%")).toBeTruthy();
+
+    // Navigate to Access & Resource Map and register a SQL managed resource.
+    const accessNav = await screen.findByRole("button", {
+      name: "Access & Resource Map",
+    });
+    fireEvent.click(accessNav);
+
+    const regBtn = await screen.findByRole("button", {
+      name: "Register Resource",
+    });
+    fireEvent.click(regBtn);
+
+    fireEvent.click(screen.getByRole("button", { name: "sql" }));
+    fireEvent.change(screen.getByLabelText("Resource name"), {
+      target: { value: "Staging Orders DB" },
+    });
+    fireEvent.change(screen.getByLabelText("Target host"), {
+      target: { value: "pg-staging.internal" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Register resource" }));
+
+    // Console drawer opens automatically; run SQL query and verify rewritten LIMIT 200 + masked "***" + audit entry.
+    await screen.findByRole("dialog", {
+      name: "Resource proxy console for Staging Orders DB",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Run SQL" }));
+
+    await screen.findByText("SELECT * FROM users LIMIT 200");
+    expect(screen.getAllByText("***").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("allowed")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close resource proxy drawer" }),
+    );
+
+    // Open Settings -> Model Gateway: Local LLM section is hidden until local_llm capability is toggled on.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    await screen.findByRole("dialog", {
+      name: "Team settings and capability blocks",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Model Gateway$/i }));
+    await screen.findByText("Monthly Spend & RPM Quota");
+    expect(screen.queryByText("Local LLM Providers (F10.4)")).toBeNull();
+
+    // Enable local_llm capability and verify Local LLM UI + probe.
+    fireEvent.click(screen.getByRole("button", { name: /^Capability Blocks$/i }));
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle local_llm" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Model Gateway$/i }));
+    await screen.findByText("Local LLM Providers (F10.4)");
+
+    fireEvent.change(screen.getByLabelText("Local LLM name"), {
+      target: { value: "Lab Ollama" },
+    });
+    fireEvent.change(screen.getByLabelText("Local LLM base URL"), {
+      target: { value: "http://192.168.1.50:11434" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add Local LLM" }));
+
+    await screen.findByText("Lab Ollama");
+    fireEvent.click(screen.getByRole("button", { name: "Test Lab Ollama" }));
+    await screen.findByText(/1 models discovered/);
+  });
+});

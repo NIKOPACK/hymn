@@ -52,6 +52,10 @@ type fakeRepo struct {
 	aclRoles    map[string]store.TeamRoleRecord
 	memberRoles map[string][]string
 	aclEntries  map[string]store.ACLEntryRecord
+	resources   map[string]store.ManagedResourceRecord
+	auditLogs   []store.ProxyAuditLogRecord
+	modelUsage  []store.ModelUsageRecord
+	localLLMs   map[string]store.LocalLLMProviderRecord
 	lastArtTime time.Time
 	failAdoptDB bool
 }
@@ -81,6 +85,8 @@ func newFakeRepo() *fakeRepo {
 		aclRoles:    make(map[string]store.TeamRoleRecord),
 		memberRoles: make(map[string][]string),
 		aclEntries:  make(map[string]store.ACLEntryRecord),
+		resources:   make(map[string]store.ManagedResourceRecord),
+		localLLMs:   make(map[string]store.LocalLLMProviderRecord),
 	}
 }
 

@@ -37,6 +37,14 @@
 - `F2.0 (tree_acl)`: Opt-in PostgreSQL-backed Tree ACL schema (`00006_tree_acl.sql`: `permission_nodes`, `team_roles`, `team_member_roles`, `acl_entries`), deterministic `acl.Engine` (`Check`, `Explain`, `InvalidateTeam`, 3-second TTL per-team snapshot cache), Team Owner bypass, personal member override, multi-role union with Explicit Deny Wins (`manage > use > approve > read`), `APPROVAL_REQUIRED` mapping, last `Team Owner` protection (`409 LAST_OWNER_PROTECTED`), and transactional `tree_acl` toggle seeding 10 canonical nodes + 6 editable/deletable preset roles (`Admin`, `Lead`, `Developer`, `QA`, `Doc Writer`, `External Reviewer`).
 - `F2.1 (access_resource_map)`: Full ACL HTTP API (`GET /acl/overview`, `GET /acl/effective`, role CRUD/clone/delete-with-migration, member role bindings, owner promotion/demotion, custom `/team/resources/...` folder nodes, explicit entry upsert/restore-inherit) and dual-view `Access & Resource Map` UI (`Permission Tree` with 5-icon monochrome bar & provenance footer ↔ 3-column interactive SVG `Resource Topology` with Zero-Secret Shield and dynamic L1 navigation clipping).
 
+## Implemented Engineering Capabilities (Slice 5)
+
+- `F2.2 (ssh_secret_proxy)`: Zero-Key SSH Proxy (`internal/secretproxy/sshproxy`, `POST /api/v1/teams/{teamId}/resources/{resourceId}/ssh/exec`) with strict command tokenization, shell metacharacter/chaining/redirection/subshell rejection, destructive command blocking, read-only diagnostic allowlist (`ls`, `cat`, `head`, `tail`, `grep`, `ps`, `df`, `free`, `ss`, `systemctl status`, `docker ps`, `uptime`, `whoami`), Tree ACL `ActionView`/`ActionWrite`/`APPROVAL_REQUIRED` enforcement, `AES-256-GCM` credential unsealing at dial time, and mandatory SHA256 `host_key_fingerprint` verification (`ssh.HostKeyCallback`).
+- `F2.3 (sql_secret_proxy)`: Zero-Password SQL AST Proxy (`internal/secretproxy/sqlast` & `sqlproxy`, `POST /api/v1/teams/{teamId}/resources/{resourceId}/sql/query`) with pure-Go SQL lexer/parser (handling nested comments, dollar-quoting, single-statement enforcement, writable CTE detection, `EXPLAIN ANALYZE` DML/DDL rejection, `SELECT ... INTO` & `FOR UPDATE` rejection), automatic `LIMIT` injection/clamping (`<= 200`), deterministic sensitive column masking (`***`), and `pgx/v5` execution.
+- `F2.4 (container_action_proxy)`: Controlled Container Proxy (`internal/secretproxy/containerproxy`, `POST /api/v1/teams/{teamId}/resources/{resourceId}/container/action`) restricting operations to 4 allowlisted actions (`logs`, `inspect_health`, `restart`, `rolling_update`) scoped strictly to `allowedContainers[]` from resource policy and audited in `hymn.proxy_audit_logs`.
+- `F2.5 Full (model_auth_core)`: SSRF-safe reverse HTTP API proxy (`internal/secretproxy/httpproxy`, `POST /api/v1/teams/{teamId}/resources/{resourceId}/http/proxy`) injecting sealed upstream auth headers and stripping `Authorization`/`Cookie`/`Set-Cookie`, plus monthly AI spend & RPM quota tracking (`hymn.model_usage_ledger`, `GET /model-auth/budget`, `POST /model-auth/usage` fail-closed `429 BUDGET_EXCEEDED`), `BudgetRing` SVG threshold indicator (`>= 80%` amber, `>= 100%` red), and `+ Register Resource` / Controlled Execution Console & Proxy Audit UI drawer.
+- `F10.4 (local_llm)`: Local & LAN LLM Routing (`hymn.local_llm_providers`, `internal/secretproxy/localllm`, `GET/POST/PATCH/DELETE /local-llm`, `POST /local-llm/{providerId}/check`) supporting Ollama, vLLM, and OpenAI-compatible endpoints with cloud-metadata SSRF blocking, connectivity/model discovery probes, `Settings -> Model Gateway` management UI, and `T3CodeAdapter` workspace `air_gapped_fallback` integration with zero secret leakage.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
@@ -48,13 +56,13 @@
 | F1.5 | Workspace Sleep & Limits | `workspace_sleep_limit` | v0.1 | on | shipped | My Desk Top Bar |
 | F1.6 | Skillshare Sync | `skillshare_sync` | v0.3 | off | planned | Settings -> Capability Blocks |
 | F1.8 | Local IDE Bridge | `local_ide_bridge` | v0.2 | off | planned | My Desk Top Bar |
-| F10.4 | Local LLM Routing | `local_llm` | v0.2 | off | planned | Settings -> Model Gateway |
+| F10.4 | Local LLM Routing | `local_llm` | v0.2 | off | shipped | Settings -> Model Gateway |
 | F7.5 | AI Context Freshness Engine | `context_freshness` | v0.3 | off | planned | My Desk Doc Tab |
 | F2.0 | Tree ACL & Custom Roles | `tree_acl` | v0.2 | off | shipped | L1 Nav: Access & Resource Map |
 | F2.1 | Permission Tree & Resource Map | `access_resource_map` | v0.2 | off | shipped | L1 Nav: Access & Resource Map |
-| F2.2 | Zero-Key SSH Proxy | `ssh_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
-| F2.3 | Zero-Password SQL AST Proxy | `sql_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
-| F2.4 | Container Controlled Actions | `container_action_proxy` | v0.2 | off | planned | Access & Resource Map |
+| F2.2 | Zero-Key SSH Proxy | `ssh_secret_proxy` | v0.2 | off | shipped | Access & Resource Map |
+| F2.3 | Zero-Password SQL AST Proxy | `sql_secret_proxy` | v0.2 | off | shipped | Access & Resource Map |
+| F2.4 | Container Controlled Actions | `container_action_proxy` | v0.2 | off | shipped | Access & Resource Map |
 | F2.5 | Dual-Track Model Auth & HTTP Proxy | `model_auth_core` | v0.1 | on | shipped | Settings -> Model Gateway |
 | F2.6 | High-Risk Approval & Audit | `high_risk_approval` | v0.3 | off | planned | Real-time Approval Overlay |
 | F3.1 | Simple Task Board & Git Adapter | `simple_task_board` | v0.1 | on | shipped | L1 Nav: Branch Arena / Tasks |

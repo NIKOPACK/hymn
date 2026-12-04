@@ -566,6 +566,179 @@ type DeleteACLEntryParams struct {
 	MemberID    string
 }
 
+// ManagedResourceRecord represents a zero-secret managed target resource and its ACL tree node.
+type ManagedResourceRecord struct {
+	ID                 string
+	TeamID             string
+	PermissionNodeID   string
+	PermissionNodePath string
+	Name               string
+	Kind               string
+	TargetHost         string
+	TargetPort         int32
+	TargetUser         string
+	TargetDatabase     string
+	BaseURL            string
+	EncryptedSecret    string
+	HostKeyFingerprint string
+	PolicyJSON         string
+	CreatedByMemberID  string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// CreateManagedResourceParams captures inputs for registering a managed resource and its linked permission node.
+type CreateManagedResourceParams struct {
+	TeamID             string
+	ParentNodePath     string
+	Name               string
+	Kind               string
+	TargetHost         string
+	TargetPort         int32
+	TargetUser         string
+	TargetDatabase     string
+	BaseURL            string
+	EncryptedSecret    string
+	HostKeyFingerprint string
+	PolicyJSON         string
+	CreatedByMemberID  string
+}
+
+// UpdateManagedResourceParams captures inputs for updating a managed resource.
+type UpdateManagedResourceParams struct {
+	TeamID             string
+	ResourceID         string
+	Name               string
+	TargetHost         string
+	TargetPort         int32
+	TargetUser         string
+	TargetDatabase     string
+	BaseURL            string
+	EncryptedSecret    string
+	ReplaceSecret      bool
+	HostKeyFingerprint string
+	PolicyJSON         string
+}
+
+// ProxyAuditLogRecord represents a proxy or model budget decision audit entry.
+type ProxyAuditLogRecord struct {
+	ID               string
+	TeamID           string
+	ResourceID       string
+	MemberID         string
+	Kind             string
+	Action           string
+	RequestSummary   string
+	Decision         string
+	RewrittenSummary string
+	ErrorMessage     string
+	DurationMS       int64
+	CreatedAt        time.Time
+}
+
+// CreateProxyAuditLogParams captures inputs for recording a proxy audit log entry.
+type CreateProxyAuditLogParams struct {
+	TeamID           string
+	ResourceID       string
+	MemberID         string
+	Kind             string
+	Action           string
+	RequestSummary   string
+	Decision         string
+	RewrittenSummary string
+	ErrorMessage     string
+	DurationMS       int64
+}
+
+// ListProxyAuditLogsParams filters proxy audit log queries.
+type ListProxyAuditLogsParams struct {
+	TeamID     string
+	Kind       string
+	ResourceID string
+	Limit      int32
+}
+
+// ModelUsageRecord represents one recorded model usage ledger entry.
+type ModelUsageRecord struct {
+	ID           string
+	TeamID       string
+	MemberID     string
+	ModelName    string
+	ProviderKind string
+	InputTokens  int32
+	OutputTokens int32
+	CostCents    int32
+	CreatedAt    time.Time
+}
+
+// CreateModelUsageParams captures inputs for appending a model usage entry.
+type CreateModelUsageParams struct {
+	TeamID       string
+	MemberID     string
+	ModelName    string
+	ProviderKind string
+	InputTokens  int32
+	OutputTokens int32
+	CostCents    int32
+}
+
+// ModelBudgetSummary captures aggregated monthly cost and recent 60s RPM counts.
+type ModelBudgetSummary struct {
+	UsedCents  int64
+	CurrentRPM int64
+}
+
+// LocalLLMProviderRecord represents a configured local/LAN LLM endpoint for a team.
+type LocalLLMProviderRecord struct {
+	ID                string
+	TeamID            string
+	Name              string
+	ProviderType      string
+	BaseURL           string
+	ModelIDs          []string
+	EncryptedAPIKey   string
+	AirGappedFallback bool
+	Enabled           bool
+	LastHealthStatus  string
+	LastCheckedAt     *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// CreateLocalLLMProviderParams captures inputs for creating a local LLM provider.
+type CreateLocalLLMProviderParams struct {
+	TeamID            string
+	Name              string
+	ProviderType      string
+	BaseURL           string
+	ModelIDs          []string
+	EncryptedAPIKey   string
+	AirGappedFallback bool
+	Enabled           bool
+}
+
+// UpdateLocalLLMProviderParams captures inputs for updating a local LLM provider.
+type UpdateLocalLLMProviderParams struct {
+	TeamID            string
+	ProviderID        string
+	Name              string
+	ProviderType      string
+	BaseURL           string
+	ModelIDs          []string
+	EncryptedAPIKey   string
+	ReplaceAPIKey     bool
+	AirGappedFallback bool
+	Enabled           bool
+}
+
+// UpdateLocalLLMProviderHealthParams captures health probe outcomes for a local LLM provider.
+type UpdateLocalLLMProviderHealthParams struct {
+	TeamID           string
+	ProviderID       string
+	LastHealthStatus string
+	ModelIDs         []string
+}
+
 // Repository defines transactional persistence operations for Hymn control plane.
 type Repository interface {
 	Ping(ctx context.Context) error
@@ -657,4 +830,23 @@ type Repository interface {
 	ListACLEntries(ctx context.Context, teamID string) ([]ACLEntryRecord, error)
 	UpsertACLEntry(ctx context.Context, params UpsertACLEntryParams) (ACLEntryRecord, error)
 	DeleteACLEntry(ctx context.Context, params DeleteACLEntryParams) error
+
+	ListManagedResources(ctx context.Context, teamID string) ([]ManagedResourceRecord, error)
+	GetManagedResource(ctx context.Context, teamID, resourceID string) (ManagedResourceRecord, error)
+	CreateManagedResource(ctx context.Context, params CreateManagedResourceParams) (ManagedResourceRecord, error)
+	UpdateManagedResource(ctx context.Context, params UpdateManagedResourceParams) (ManagedResourceRecord, error)
+	DeleteManagedResource(ctx context.Context, teamID, resourceID string) error
+
+	InsertProxyAuditLog(ctx context.Context, params CreateProxyAuditLogParams) (ProxyAuditLogRecord, error)
+	ListProxyAuditLogs(ctx context.Context, params ListProxyAuditLogsParams) ([]ProxyAuditLogRecord, error)
+
+	InsertModelUsage(ctx context.Context, params CreateModelUsageParams) (ModelUsageRecord, error)
+	GetModelBudgetSummary(ctx context.Context, teamID string, monthStart, rpmWindowStart time.Time) (ModelBudgetSummary, error)
+
+	ListLocalLLMProviders(ctx context.Context, teamID string) ([]LocalLLMProviderRecord, error)
+	GetLocalLLMProvider(ctx context.Context, teamID, providerID string) (LocalLLMProviderRecord, error)
+	CreateLocalLLMProvider(ctx context.Context, params CreateLocalLLMProviderParams) (LocalLLMProviderRecord, error)
+	UpdateLocalLLMProvider(ctx context.Context, params UpdateLocalLLMProviderParams) (LocalLLMProviderRecord, error)
+	UpdateLocalLLMProviderHealth(ctx context.Context, params UpdateLocalLLMProviderHealthParams) (LocalLLMProviderRecord, error)
+	DeleteLocalLLMProvider(ctx context.Context, teamID, providerID string) error
 }

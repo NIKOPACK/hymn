@@ -16,6 +16,11 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
 	"github.com/hymn-dev/hymn/apps/server/internal/preview"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/containerproxy"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/httpproxy"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/localllm"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/sqlproxy"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/sshproxy"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
 	"github.com/hymn-dev/hymn/apps/server/internal/workspace"
@@ -39,6 +44,11 @@ type ServerOptions struct {
 	WorkspaceAdapter          workspace.Adapter
 	PreviewRuntime            preview.RuntimeAdapter
 	SleepManager              *workspace.SleepManager
+	SSHExecutor               sshproxy.Executor
+	SQLExecutor               sqlproxy.Executor
+	ContainerExecutor         containerproxy.Executor
+	HTTPProxyExecutor         httpproxy.Executor
+	LocalLLMProber            localllm.Prober
 	RegistrationMode          config.RegistrationMode
 	LiteLLMBaseURL            string
 	LiteLLMAllowedURLs        []string
@@ -69,6 +79,11 @@ type Server struct {
 	workspaceAdapter   workspace.Adapter
 	previewRuntime     preview.RuntimeAdapter
 	sleepManager       *workspace.SleepManager
+	sshExecutor        sshproxy.Executor
+	sqlExecutor        sqlproxy.Executor
+	containerExecutor  containerproxy.Executor
+	httpProxyExecutor  httpproxy.Executor
+	localLLMProber     localllm.Prober
 	arenaMu            sync.Mutex
 	adoptingTopics     map[string]struct{}
 	arenaAdoptionLease time.Duration
@@ -148,6 +163,27 @@ func NewServer(opts ServerOptions) *Server {
 		sleepManager = workspace.NewSleepManager(NewRepoSleepStore(repo), workspaceAdapter, opts.WorkspaceMaxTotalMemoryMB)
 	}
 
+	sshExecutor := opts.SSHExecutor
+	if sshExecutor == nil {
+		sshExecutor = sshproxy.NewGolangSSHExecutor(sealer)
+	}
+	sqlExecutor := opts.SQLExecutor
+	if sqlExecutor == nil {
+		sqlExecutor = sqlproxy.NewPgxExecutor(sealer)
+	}
+	containerExecutor := opts.ContainerExecutor
+	if containerExecutor == nil {
+		containerExecutor = containerproxy.NewHTTPDockerExecutor(nil)
+	}
+	httpProxyExecutor := opts.HTTPProxyExecutor
+	if httpProxyExecutor == nil {
+		httpProxyExecutor = httpproxy.NewClientExecutor(nil, sealer)
+	}
+	localLLMProber := opts.LocalLLMProber
+	if localLLMProber == nil {
+		localLLMProber = localllm.NewHTTPProber(nil)
+	}
+
 	regMode := opts.RegistrationMode
 	if regMode == "" {
 		regMode = config.RegistrationInviteOnly
@@ -175,6 +211,11 @@ func NewServer(opts ServerOptions) *Server {
 		workspaceAdapter:   workspaceAdapter,
 		previewRuntime:     previewRuntime,
 		sleepManager:       sleepManager,
+		sshExecutor:        sshExecutor,
+		sqlExecutor:        sqlExecutor,
+		containerExecutor:  containerExecutor,
+		httpProxyExecutor:  httpProxyExecutor,
+		localLLMProber:     localLLMProber,
 		adoptingTopics:     make(map[string]struct{}),
 		arenaAdoptionLease: arenaLease,
 		registrationMode:   regMode,

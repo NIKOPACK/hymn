@@ -398,3 +398,24 @@ export function ChevronRightIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function DatabaseIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <ellipse cx="10" cy="5.5" rx="5.5" ry="2" />
+      <path d="M4.5 5.5v9c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2v-9" />
+      <path d="M4.5 10c0 1.1 2.46 2 5.5 2s5.5-.9 5.5-2" />
+    </svg>
+  );
+}
+
+export function BoxIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M10 3 16.5 6.5v7L10 17l-6.5-3.5v-7L10 3Z" />
+      <path d="M10 10 16.5 6.5" />
+      <path d="M10 10v7" />
+      <path d="M10 10 3.5 6.5" />
+    </svg>
+  );
+}
