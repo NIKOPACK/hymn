@@ -305,16 +305,22 @@ func (r *PostgresRepository) CreatePreviewArtifact(ctx context.Context, params C
 	}
 
 	created, err := qtx.CreatePreviewArtifact(ctx, sqlcdb.CreatePreviewArtifactParams{
-		TeamID:             parsedTeamID,
-		CandidateID:        parsedCandID,
-		ArtifactType:       params.ArtifactType,
-		Status:             params.Status,
-		PreviewUrl:         params.PreviewURL,
-		ScreenshotUrl:      params.ScreenshotURL,
-		OpenapiDiffJson:    params.OpenAPIDiffJSON,
-		PerfMetricsJson:    params.PerfMetricsJSON,
-		SampleResponseJson: params.SampleResponseJSON,
-		CreatedByMemberID:  parsedMemberID,
+		TeamID:              parsedTeamID,
+		CandidateID:         parsedCandID,
+		ArtifactType:        params.ArtifactType,
+		Status:              params.Status,
+		PreviewUrl:          params.PreviewURL,
+		ScreenshotUrl:       params.ScreenshotURL,
+		CommitSha:           params.CommitSHA,
+		Platform:            params.Platform,
+		ScreenshotsJson:     defaultNonEmpty(params.ScreenshotsJSON, "[]"),
+		PixelDiffHeatmapUrl: params.PixelDiffHeatmapURL,
+		RecordingUrl:        params.RecordingURL,
+		InstallBinaryUrl:    params.InstallBinaryURL,
+		OpenapiDiffJson:     params.OpenAPIDiffJSON,
+		PerfMetricsJson:     params.PerfMetricsJSON,
+		SampleResponseJson:  params.SampleResponseJSON,
+		CreatedByMemberID:   parsedMemberID,
 	})
 	if err != nil {
 		return PreviewArtifactRecord{}, mapDBError(err)
@@ -397,6 +403,88 @@ func (r *PostgresRepository) ListPreviewArtifactsByTopic(ctx context.Context, te
 		out = append(out, toPreviewArtifactRecord(row))
 	}
 	return out, nil
+}
+
+// FindOpenArenaCandidatesByBranch finds non-eliminated candidates in open topics matching branchName.
+func (r *PostgresRepository) FindOpenArenaCandidatesByBranch(ctx context.Context, teamID, branchName string) ([]OpenArenaCandidateMatch, error) {
+	if r.queries == nil {
+		return nil, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return []OpenArenaCandidateMatch{}, nil
+	}
+	rows, err := r.queries.FindOpenArenaCandidatesByBranch(ctx, sqlcdb.FindOpenArenaCandidatesByBranchParams{
+		TeamID:     parsedTeamID,
+		BranchName: branchName,
+	})
+	if err != nil {
+		return nil, mapDBError(err)
+	}
+	out := make([]OpenArenaCandidateMatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, OpenArenaCandidateMatch{
+			Candidate: ArenaCandidateRecord{
+				ID:                 formatUUID(row.ID),
+				TeamID:             formatUUID(row.TeamID),
+				TopicID:            formatUUID(row.TopicID),
+				MemberID:           formatUUID(row.MemberID),
+				MemberDisplayName:  row.MemberDisplayName,
+				BranchName:         row.BranchName,
+				Label:              row.Label,
+				WorkspaceID:        formatUUID(row.WorkspaceID),
+				PreviewContainerID: row.PreviewContainerID,
+				PreviewRouteSlug:   row.PreviewRouteSlug,
+				Status:             row.Status,
+				CleanupStatus:      row.CleanupStatus,
+				CleanupError:       row.CleanupError,
+				CreatedAt:          row.CreatedAt.Time,
+				UpdatedAt:          row.UpdatedAt.Time,
+			},
+			TopicRepoID: formatUUID(row.TopicRepoID),
+		})
+	}
+	return out, nil
+}
+
+// GetArenaCandidateByTopicAndBranch retrieves a candidate within a topic by exact branchName.
+func (r *PostgresRepository) GetArenaCandidateByTopicAndBranch(ctx context.Context, teamID, topicID, branchName string) (ArenaCandidateRecord, error) {
+	if r.queries == nil {
+		return ArenaCandidateRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return ArenaCandidateRecord{}, ErrNotFound
+	}
+	parsedTopicID, err := parseUUID(topicID)
+	if err != nil {
+		return ArenaCandidateRecord{}, ErrNotFound
+	}
+	row, err := r.queries.GetArenaCandidateByTopicAndBranch(ctx, sqlcdb.GetArenaCandidateByTopicAndBranchParams{
+		TeamID:     parsedTeamID,
+		TopicID:    parsedTopicID,
+		BranchName: branchName,
+	})
+	if err != nil {
+		return ArenaCandidateRecord{}, mapDBError(err)
+	}
+	return ArenaCandidateRecord{
+		ID:                 formatUUID(row.ID),
+		TeamID:             formatUUID(row.TeamID),
+		TopicID:            formatUUID(row.TopicID),
+		MemberID:           formatUUID(row.MemberID),
+		MemberDisplayName:  row.MemberDisplayName,
+		BranchName:         row.BranchName,
+		Label:              row.Label,
+		WorkspaceID:        formatUUID(row.WorkspaceID),
+		PreviewContainerID: row.PreviewContainerID,
+		PreviewRouteSlug:   row.PreviewRouteSlug,
+		Status:             row.Status,
+		CleanupStatus:      row.CleanupStatus,
+		CleanupError:       row.CleanupError,
+		CreatedAt:          row.CreatedAt.Time,
+		UpdatedAt:          row.UpdatedAt.Time,
+	}, nil
 }
 
 // CreateArenaPinComment persists a pin comment on a candidate preview or contract path.
@@ -949,18 +1037,24 @@ func toArenaCandidateFromList(row sqlcdb.ListArenaCandidatesByTopicRow) ArenaCan
 
 func toPreviewArtifactRecord(row sqlcdb.HymnPreviewArtifact) PreviewArtifactRecord {
 	return PreviewArtifactRecord{
-		ID:                 formatUUID(row.ID),
-		TeamID:             formatUUID(row.TeamID),
-		CandidateID:        formatUUID(row.CandidateID),
-		ArtifactType:       row.ArtifactType,
-		Status:             row.Status,
-		PreviewURL:         row.PreviewUrl,
-		ScreenshotURL:      row.ScreenshotUrl,
-		OpenAPIDiffJSON:    row.OpenapiDiffJson,
-		PerfMetricsJSON:    row.PerfMetricsJson,
-		SampleResponseJSON: row.SampleResponseJson,
-		CreatedByMemberID:  formatUUID(row.CreatedByMemberID),
-		CreatedAt:          row.CreatedAt.Time,
+		ID:                  formatUUID(row.ID),
+		TeamID:              formatUUID(row.TeamID),
+		CandidateID:         formatUUID(row.CandidateID),
+		ArtifactType:        row.ArtifactType,
+		Status:              row.Status,
+		PreviewURL:          row.PreviewUrl,
+		ScreenshotURL:       row.ScreenshotUrl,
+		CommitSHA:           row.CommitSha,
+		Platform:            row.Platform,
+		ScreenshotsJSON:     defaultNonEmpty(row.ScreenshotsJson, "[]"),
+		PixelDiffHeatmapURL: row.PixelDiffHeatmapUrl,
+		RecordingURL:        row.RecordingUrl,
+		InstallBinaryURL:    row.InstallBinaryUrl,
+		OpenAPIDiffJSON:     row.OpenapiDiffJson,
+		PerfMetricsJSON:     row.PerfMetricsJson,
+		SampleResponseJSON:  row.SampleResponseJson,
+		CreatedByMemberID:   formatUUID(row.CreatedByMemberID),
+		CreatedAt:           row.CreatedAt.Time,
 	}
 }
 

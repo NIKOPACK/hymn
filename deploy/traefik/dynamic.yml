@@ -5,6 +5,11 @@ http:
         customResponseHeaders:
           X-Hymn-Preview: "true"
           X-Robots-Tag: "noindex, nofollow"
+    # Opt-in Bug Floating Ball (F5.2) integration for *.preview.<HYMN_DOMAIN>:
+    # Preview apps or an optional Traefik response-rewriter plugin can include:
+    #   <script src="http(s)://<HYMN_DOMAIN>/api/v1/bug-ball/sdk.js?teamId=<TEAM_UUID>&slug=<PREVIEW_SLUG>" defer></script>
+    # When bug_floating_ball is disabled on the team, /api/v1/bug-ball/sdk.js returns HTTP 200
+    # with only `/* hymn bug_floating_ball disabled */` (zero runtime overhead).
 
   routers:
     # Low-priority wildcard fallback for *.preview.<HYMN_DOMAIN>.

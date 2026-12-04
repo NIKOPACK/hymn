@@ -81,8 +81,8 @@ func TestSlice6BlueprintsSnapshotsRebindingAndIDEBridge(t *testing.T) {
 			}
 		}
 	}
-	if len(shippedKeys) != 19 {
-		t.Fatalf("shippedKeys len = %d (%v), want 19", len(shippedKeys), shippedKeys)
+	if len(shippedKeys) < 19 || !slices.Contains(shippedKeys, "workspace_blueprints") || !slices.Contains(shippedKeys, "workspace_snapshot_handoff") || !slices.Contains(shippedKeys, "local_ide_bridge") {
+		t.Fatalf("shippedKeys = %v, want >= 19 including Slice 6 capabilities", shippedKeys)
 	}
 
 	// 2. Register Owner (Alice), Member (Bob), and Outsider (Eve).

@@ -222,29 +222,86 @@ INSERT INTO hymn.preview_artifacts (
     status,
     preview_url,
     screenshot_url,
+    commit_sha,
+    platform,
+    screenshots_json,
+    pixel_diff_heatmap_url,
+    recording_url,
+    install_binary_url,
     openapi_diff_json,
     perf_metrics_json,
     sample_response_json,
     created_by_member_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 RETURNING id, team_id, candidate_id, artifact_type, status, preview_url, screenshot_url,
-          openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at;
+          openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at,
+          commit_sha, platform, screenshots_json, pixel_diff_heatmap_url, recording_url, install_binary_url;
 
 -- name: ListPreviewArtifactsByCandidate :many
 SELECT id, team_id, candidate_id, artifact_type, status, preview_url, screenshot_url,
-       openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at
+       openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at,
+       commit_sha, platform, screenshots_json, pixel_diff_heatmap_url, recording_url, install_binary_url
 FROM hymn.preview_artifacts
 WHERE team_id = $1 AND candidate_id = $2
 ORDER BY created_at DESC, id ASC;
 
 -- name: ListPreviewArtifactsByTopic :many
 SELECT pa.id, pa.team_id, pa.candidate_id, pa.artifact_type, pa.status, pa.preview_url, pa.screenshot_url,
-       pa.openapi_diff_json, pa.perf_metrics_json, pa.sample_response_json, pa.created_by_member_id, pa.created_at
+       pa.openapi_diff_json, pa.perf_metrics_json, pa.sample_response_json, pa.created_by_member_id, pa.created_at,
+       pa.commit_sha, pa.platform, pa.screenshots_json, pa.pixel_diff_heatmap_url, pa.recording_url, pa.install_binary_url
 FROM hymn.preview_artifacts pa
 INNER JOIN hymn.arena_candidates ac ON ac.id = pa.candidate_id
 WHERE pa.team_id = $1 AND ac.topic_id = $2
 ORDER BY pa.created_at DESC, pa.id ASC;
+
+-- name: FindOpenArenaCandidatesByBranch :many
+SELECT c.id,
+       c.team_id,
+       c.topic_id,
+       c.member_id,
+       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS member_display_name,
+       c.branch_name,
+       c.label,
+       c.workspace_id,
+       c.preview_container_id,
+       c.preview_route_slug,
+       c.status,
+       c.cleanup_status,
+       c.cleanup_error,
+       c.created_at,
+       c.updated_at,
+       t.repo_id AS topic_repo_id
+FROM hymn.arena_candidates c
+INNER JOIN hymn.arena_topics t ON t.id = c.topic_id
+LEFT JOIN hymn.team_members tm ON tm.id = c.member_id
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE c.team_id = $1
+  AND c.branch_name = $2
+  AND t.status = 'open'
+  AND c.status <> 'eliminated'
+ORDER BY c.created_at DESC, c.id ASC;
+
+-- name: GetArenaCandidateByTopicAndBranch :one
+SELECT c.id,
+       c.team_id,
+       c.topic_id,
+       c.member_id,
+       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS member_display_name,
+       c.branch_name,
+       c.label,
+       c.workspace_id,
+       c.preview_container_id,
+       c.preview_route_slug,
+       c.status,
+       c.cleanup_status,
+       c.cleanup_error,
+       c.created_at,
+       c.updated_at
+FROM hymn.arena_candidates c
+LEFT JOIN hymn.team_members tm ON tm.id = c.member_id
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE c.team_id = $1 AND c.topic_id = $2 AND c.branch_name = $3;
 
 -- name: MarkCandidatePreviewArtifactsDestroyed :exec
 UPDATE hymn.preview_artifacts

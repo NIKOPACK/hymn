@@ -702,3 +702,284 @@ func (f *fakeRepo) RevokeWorkspaceIDESession(_ context.Context, teamID, workspac
 	}
 	return s, nil
 }
+
+func defaultNonEmptyFake(val, fallback string) string {
+	if val != "" {
+		return val
+	}
+	return fallback
+}
+
+func (f *fakeRepo) GetGitRepositoryByID(_ context.Context, repoID string) (store.GitRepoRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.GitRepoRecord{}, store.ErrDatabaseUnavailable
+	}
+	r, ok := f.repos[repoID]
+	if !ok {
+		return store.GitRepoRecord{}, store.ErrNotFound
+	}
+	return r, nil
+}
+
+func (f *fakeRepo) SetGitRepositoryCIWebhookSecret(_ context.Context, teamID, repoID, encryptedSecret string) (store.GitRepoRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.GitRepoRecord{}, store.ErrDatabaseUnavailable
+	}
+	r, ok := f.repos[repoID]
+	if !ok || r.TeamID != teamID {
+		return store.GitRepoRecord{}, store.ErrNotFound
+	}
+	r.EncryptedCIWebhookSecret = encryptedSecret
+	f.repos[repoID] = r
+	return r, nil
+}
+
+func (f *fakeRepo) FindOpenArenaCandidatesByBranch(_ context.Context, teamID, branchName string) ([]store.OpenArenaCandidateMatch, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.OpenArenaCandidateMatch
+	for _, c := range f.arenaCands {
+		if c.TeamID != teamID || c.BranchName != branchName || c.Status == "eliminated" {
+			continue
+		}
+		topic, ok := f.arenaTopics[c.TopicID]
+		if !ok || topic.Status != "open" {
+			continue
+		}
+		out = append(out, store.OpenArenaCandidateMatch{
+			Candidate:   f.hydrateCandidateMember(c),
+			TopicRepoID: topic.RepoID,
+		})
+	}
+	slices.SortFunc(out, func(a, b store.OpenArenaCandidateMatch) int {
+		if cmp := b.Candidate.CreatedAt.Compare(a.Candidate.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.Candidate.ID, b.Candidate.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) GetArenaCandidateByTopicAndBranch(_ context.Context, teamID, topicID, branchName string) (store.ArenaCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ArenaCandidateRecord{}, store.ErrDatabaseUnavailable
+	}
+	for _, c := range f.arenaCands {
+		if c.TeamID == teamID && c.TopicID == topicID && c.BranchName == branchName {
+			return f.hydrateCandidateMember(c), nil
+		}
+	}
+	return store.ArenaCandidateRecord{}, store.ErrNotFound
+}
+
+func (f *fakeRepo) ListQAPreviewCandidates(_ context.Context, teamID string) ([]store.QAPreviewCandidateRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.QAPreviewCandidateRecord
+	for _, c := range f.arenaCands {
+		if c.TeamID != teamID || (c.Status != "ready" && c.Status != "exploring") {
+			continue
+		}
+		topic, ok := f.arenaTopics[c.TopicID]
+		if !ok || topic.Status != "open" {
+			continue
+		}
+		hydrated := f.hydrateCandidateMember(c)
+		wsStatus := ""
+		if c.WorkspaceID != "" {
+			if ws, wsOK := f.workspaces[c.WorkspaceID]; wsOK {
+				wsStatus = ws.Status
+			}
+		}
+		var arts []store.PreviewArtifactRecord
+		for _, a := range f.arenaArts {
+			if a.TeamID == teamID && a.CandidateID == c.ID {
+				arts = append(arts, a)
+			}
+		}
+		slices.SortFunc(arts, func(a, b store.PreviewArtifactRecord) int {
+			if b.CreatedAt.After(a.CreatedAt) {
+				return 1
+			}
+			if a.CreatedAt.After(b.CreatedAt) {
+				return -1
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
+		var openBugs int32
+		for _, bug := range f.bugReports {
+			if bug.TeamID != teamID {
+				continue
+			}
+			task, tOK := f.tasks[bug.TaskID]
+			if !tOK || task.Status == "done" {
+				continue
+			}
+			if bug.CandidateID == c.ID || (bug.CandidateID == "" && bug.BranchName != "" && bug.BranchName == c.BranchName) {
+				openBugs++
+			}
+		}
+		out = append(out, store.QAPreviewCandidateRecord{
+			CandidateID:       c.ID,
+			TeamID:            c.TeamID,
+			TopicID:           c.TopicID,
+			TopicTitle:        topic.Title,
+			RepoID:            topic.RepoID,
+			MemberID:          c.MemberID,
+			MemberDisplayName: hydrated.MemberDisplayName,
+			BranchName:        c.BranchName,
+			Label:             c.Label,
+			WorkspaceID:       c.WorkspaceID,
+			WorkspaceStatus:   wsStatus,
+			PreviewRouteSlug:  c.PreviewRouteSlug,
+			CandidateStatus:   c.Status,
+			OpenBugCount:      openBugs,
+			Artifacts:         arts,
+			CreatedAt:         c.CreatedAt,
+			UpdatedAt:         c.UpdatedAt,
+		})
+	}
+	slices.SortFunc(out, func(a, b store.QAPreviewCandidateRecord) int {
+		if cmp := b.UpdatedAt.Compare(a.UpdatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.CandidateID, b.CandidateID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateBugReportWithTask(_ context.Context, params store.CreateBugReportParams) (store.BugReportRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.BugReportRecord{}, store.ErrDatabaseUnavailable
+	}
+	if params.RepoID != "" {
+		repo, ok := f.repos[params.RepoID]
+		if !ok || repo.TeamID != params.TeamID {
+			return store.BugReportRecord{}, store.ErrNotFound
+		}
+	}
+	branchName := params.BranchName
+	if params.CandidateID != "" {
+		cand, ok := f.arenaCands[params.CandidateID]
+		if !ok || cand.TeamID != params.TeamID {
+			return store.BugReportRecord{}, store.ErrNotFound
+		}
+		if branchName == "" {
+			branchName = cand.BranchName
+		}
+	}
+
+	f.taskSeq[params.TeamID]++
+	now := time.Now().UTC()
+	task := store.TaskCardRecord{
+		ID:                f.nextUUID(),
+		TeamID:            params.TeamID,
+		RepoID:            params.RepoID,
+		SeqNumber:         f.taskSeq[params.TeamID],
+		Title:             params.Title,
+		Description:       params.Description,
+		Kind:              "bug",
+		Status:            "todo",
+		Priority:          defaultNonEmptyFake(params.Priority, "medium"),
+		BranchName:        branchName,
+		PRStatus:          "none",
+		CreatedByMemberID: params.ReporterMemberID,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	f.tasks[task.ID] = task
+
+	reporterName := ""
+	for _, m := range f.members {
+		if m.ID == params.ReporterMemberID {
+			reporterName = m.DisplayName
+			break
+		}
+	}
+
+	bug := store.BugReportRecord{
+		ID:                  f.nextUUID(),
+		TeamID:              params.TeamID,
+		TaskID:              task.ID,
+		CandidateID:         params.CandidateID,
+		ReporterMemberID:    params.ReporterMemberID,
+		ReporterDisplayName: reporterName,
+		PreviewURL:          params.PreviewURL,
+		BranchName:          branchName,
+		CommitSHA:           params.CommitSHA,
+		Viewport:            params.Viewport,
+		UserAgent:           params.UserAgent,
+		ReproSteps:          params.ReproSteps,
+		ScreenshotDataURL:   params.ScreenshotDataURL,
+		AnnotationsJSON:     defaultNonEmptyFake(params.AnnotationsJSON, "[]"),
+		ConsoleErrorsJSON:   defaultNonEmptyFake(params.ConsoleErrorsJSON, "[]"),
+		NetworkErrorsJSON:   defaultNonEmptyFake(params.NetworkErrorsJSON, "[]"),
+		CreatedAt:           now,
+		TaskSeqNumber:       task.SeqNumber,
+		TaskTitle:           task.Title,
+		TaskDescription:     task.Description,
+		TaskStatus:          task.Status,
+		TaskPriority:        task.Priority,
+		TaskRepoID:          task.RepoID,
+	}
+	f.bugReports[bug.ID] = bug
+	return bug, nil
+}
+
+func (f *fakeRepo) ListBugReports(_ context.Context, teamID string) ([]store.BugReportRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.BugReportRecord
+	for _, b := range f.bugReports {
+		if b.TeamID == teamID {
+			if t, ok := f.tasks[b.TaskID]; ok {
+				b.TaskStatus = t.Status
+				b.TaskTitle = t.Title
+				b.TaskPriority = t.Priority
+			}
+			out = append(out, b)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.BugReportRecord) int {
+		if cmp := b.CreatedAt.Compare(a.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) GetBugReport(_ context.Context, teamID, bugID string) (store.BugReportRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.BugReportRecord{}, store.ErrDatabaseUnavailable
+	}
+	b, ok := f.bugReports[bugID]
+	if !ok || b.TeamID != teamID {
+		return store.BugReportRecord{}, store.ErrNotFound
+	}
+	if t, tOK := f.tasks[b.TaskID]; tOK {
+		b.TaskStatus = t.Status
+		b.TaskTitle = t.Title
+		b.TaskPriority = t.Priority
+	}
+	return b, nil
+}

@@ -4020,6 +4020,308 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/repos/{repoId}/ci-secret:
+    post:
+      operationId: rotateRepoCIWebhookSecret
+      summary: Generate or rotate an HMAC CI artifact webhook secret for a repository (returned once)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: repoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Newly generated CI webhook secret (returned once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateCIWebhookSecretResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Repository not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Sealer or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/ci/artifacts:
+    post:
+      operationId: ingestCIArtifact
+      summary: Server-to-server HMAC-signed CI artifact ingestion for Web, API, Mobile, and Desktop builds
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IngestCIArtifactRequest"
+      responses:
+        "201":
+          description: Recorded CI preview artifact
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewArtifact"
+        "400":
+          description: Invalid payload, URL, or branch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or malformed CI webhook authentication headers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Invalid HMAC signature or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Matching candidate or open topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Matched candidate is eliminated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Sealer or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/qa/previews:
+    get:
+      operationId: listQAPreviews
+      summary: List ready and exploring preview candidates across open topics for QA Dual Desk review
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: QA preview candidates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QAPreviewListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bugs:
+    get:
+      operationId: listBugReports
+      summary: List bug reports for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: taskId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Bug report list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BugReportListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createBugReport
+      summary: Atomically create a bug TaskCard and linked BugReport with screenshot, annotations, and runtime errors
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBugReportRequest"
+      responses:
+        "201":
+          description: Created bug report and linked task card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BugReport"
+        "400":
+          description: Invalid bug report payload, screenshot, or URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Linked repository or candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bugs/{bugId}:
+    get:
+      operationId: getBugReport
+      summary: Get full detail for a BugReport
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: bugId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Bug report detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BugReport"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Bug report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/bug-ball/sdk.js:
+    get:
+      operationId: getBugBallSDK
+      summary: Serve the opt-in Bug Floating Ball vanilla JS widget when bug_floating_ball is enabled
+      parameters:
+        - name: teamId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: slug
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Vanilla JavaScript widget or harmless disabled comment
+          content:
+            application/javascript:
+              schema:
+                type: string
 components:
   schemas:
     Health:
@@ -4548,6 +4850,7 @@ components:
         - repoName
         - defaultBranch
         - hasAccessToken
+        - hasCiWebhookSecret
         - lastSyncedEventCursor
         - lastCommitSha
         - createdAt
@@ -4571,6 +4874,8 @@ components:
         defaultBranch:
           type: string
         hasAccessToken:
+          type: boolean
+        hasCiWebhookSecret:
           type: boolean
         lastSyncedEventCursor:
           type: string
@@ -4952,6 +5257,8 @@ components:
       enum:
         - web
         - api
+        - mobile
+        - desktop
     PreviewArtifactStatus:
       type: string
       enum:
@@ -5055,6 +5362,12 @@ components:
         - status
         - previewUrl
         - screenshotUrl
+        - commitSha
+        - platform
+        - screenshots
+        - pixelDiffHeatmapUrl
+        - recordingUrl
+        - installBinaryUrl
         - openapiDiffJson
         - perfMetricsJson
         - sampleResponseJson
@@ -5077,6 +5390,20 @@ components:
         previewUrl:
           type: string
         screenshotUrl:
+          type: string
+        commitSha:
+          type: string
+        platform:
+          type: string
+        screenshots:
+          type: array
+          items:
+            type: string
+        pixelDiffHeatmapUrl:
+          type: string
+        recordingUrl:
+          type: string
+        installBinaryUrl:
           type: string
         openapiDiffJson:
           type: string
@@ -5104,6 +5431,20 @@ components:
         previewUrl:
           type: string
         screenshotUrl:
+          type: string
+        commitSha:
+          type: string
+        platform:
+          type: string
+        screenshots:
+          type: array
+          items:
+            type: string
+        pixelDiffHeatmapUrl:
+          type: string
+        recordingUrl:
+          type: string
+        installBinaryUrl:
           type: string
         openapiDiffJson:
           type: string
@@ -6921,6 +7262,302 @@ components:
           type: array
           items:
             type: string
+    RotateCIWebhookSecretResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - repoId
+        - ciWebhookSecret
+        - hasCiWebhookSecret
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        ciWebhookSecret:
+          type: string
+        hasCiWebhookSecret:
+          type: boolean
+    IngestCIArtifactRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+        - artifactType
+        - status
+      properties:
+        branchName:
+          type: string
+        topicId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        artifactType:
+          $ref: "#/components/schemas/PreviewArtifactType"
+        status:
+          $ref: "#/components/schemas/PreviewArtifactStatus"
+        commitSha:
+          type: string
+        platform:
+          type: string
+        previewUrl:
+          type: string
+        screenshotUrl:
+          type: string
+        screenshots:
+          type: array
+          items:
+            type: string
+        pixelDiffHeatmapUrl:
+          type: string
+        recordingUrl:
+          type: string
+        installBinaryUrl:
+          type: string
+        openapiDiffJson:
+          type: string
+        perfMetricsJson:
+          type: string
+        sampleResponseJson:
+          type: string
+    QAPreviewCandidate:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - teamId
+        - topicId
+        - topicTitle
+        - memberId
+        - memberDisplayName
+        - branchName
+        - label
+        - workspaceStatus
+        - previewRouteSlug
+        - canonicalPreviewHost
+        - candidateStatus
+        - artifactType
+        - artifactStatus
+        - platform
+        - commitSha
+        - previewUrl
+        - screenshotUrl
+        - screenshots
+        - installBinaryUrl
+        - recordingUrl
+        - pixelDiffHeatmapUrl
+        - openBugCount
+        - artifacts
+        - createdAt
+        - updatedAt
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        topicTitle:
+          type: string
+        repoId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberDisplayName:
+          type: string
+        branchName:
+          type: string
+        label:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
+        workspaceStatus:
+          type: string
+        previewRouteSlug:
+          type: string
+        canonicalPreviewHost:
+          type: string
+        candidateStatus:
+          $ref: "#/components/schemas/ArenaCandidateStatus"
+        artifactType:
+          $ref: "#/components/schemas/PreviewArtifactType"
+        artifactStatus:
+          $ref: "#/components/schemas/PreviewArtifactStatus"
+        platform:
+          type: string
+        commitSha:
+          type: string
+        previewUrl:
+          type: string
+        screenshotUrl:
+          type: string
+        screenshots:
+          type: array
+          items:
+            type: string
+        installBinaryUrl:
+          type: string
+        recordingUrl:
+          type: string
+        pixelDiffHeatmapUrl:
+          type: string
+        openBugCount:
+          type: integer
+          format: int32
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PreviewArtifact"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    QAPreviewListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/QAPreviewCandidate"
+    BugReport:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - taskId
+        - reporterMemberId
+        - reporterDisplayName
+        - previewUrl
+        - branchName
+        - commitSha
+        - viewport
+        - userAgent
+        - reproSteps
+        - screenshotDataUrl
+        - annotationsJson
+        - consoleErrorsJson
+        - networkErrorsJson
+        - taskSeqNumber
+        - taskTitle
+        - taskDescription
+        - taskStatus
+        - taskPriority
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        reporterMemberId:
+          type: string
+          format: uuid
+        reporterDisplayName:
+          type: string
+        previewUrl:
+          type: string
+        branchName:
+          type: string
+        commitSha:
+          type: string
+        viewport:
+          type: string
+        userAgent:
+          type: string
+        reproSteps:
+          type: string
+        screenshotDataUrl:
+          type: string
+        annotationsJson:
+          type: string
+        consoleErrorsJson:
+          type: string
+        networkErrorsJson:
+          type: string
+        taskSeqNumber:
+          type: integer
+          format: int32
+        taskTitle:
+          type: string
+        taskDescription:
+          type: string
+        taskStatus:
+          $ref: "#/components/schemas/TaskStatus"
+        taskPriority:
+          $ref: "#/components/schemas/TaskPriority"
+        taskRepoId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    BugReportListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BugReport"
+    CreateBugReportRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          $ref: "#/components/schemas/TaskPriority"
+        repoId:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        previewUrl:
+          type: string
+        branchName:
+          type: string
+        commitSha:
+          type: string
+        viewport:
+          type: string
+        userAgent:
+          type: string
+        reproSteps:
+          type: string
+        screenshotDataUrl:
+          type: string
+        annotationsJson:
+          type: string
+        consoleErrorsJson:
+          type: string
+        networkErrorsJson:
+          type: string
     Error:
       type: object
       additionalProperties: false

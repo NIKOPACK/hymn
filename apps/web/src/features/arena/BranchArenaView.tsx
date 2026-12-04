@@ -18,23 +18,30 @@ import {
   type Team,
 } from "../../api/types.ts";
 import {
+  BugIcon,
   CheckIcon,
   CloseIcon,
   CodeIcon,
   ColumnsIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   GitBranchIcon,
   GlobeIcon,
+  MonitorIcon,
   PinIcon,
   PlayIcon,
   PlusIcon,
   RefreshIcon,
+  SmartphoneIcon,
   ThumbsUpIcon,
+  VideoIcon,
 } from "../../shared/ui/Icons.tsx";
+import type { BugReportContext } from "../../shared/bugs.ts";
 
 interface BranchArenaViewProps {
   team: Team;
   onOpenDeskForWorkspace: (workspaceId: string) => void;
+  onOpenReportBug?: (ctx: BugReportContext) => void;
 }
 
 const TOPIC_STATUS_STYLE: Record<ArenaTopicSummary["status"], string> = {
@@ -74,6 +81,46 @@ function formatJsonPreview(raw: string): string {
   }
 }
 
+function DeterministicQrBadge({ value }: { value: string }) {
+  const size = 7;
+  const cells: Array<{ x: number; y: number }> = [];
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const isFinder =
+        (x < 2 && y < 2) ||
+        (x >= size - 2 && y < 2) ||
+        (x < 2 && y >= size - 2);
+      const bit = ((hash >> ((x + y * size) % 24)) & 1) === 1;
+      if (isFinder || bit) {
+        cells.push({ x, y });
+      }
+    }
+  }
+  return (
+    <svg
+      viewBox="0 0 7 7"
+      aria-label="Binary install QR code"
+      className="h-9 w-9 shrink-0 border border-zinc-700 bg-zinc-950 p-0.5 text-zinc-200"
+    >
+      {cells.map((c) => (
+        <rect
+          key={`${String(c.x)}-${String(c.y)}`}
+          x={c.x}
+          y={c.y}
+          width={0.9}
+          height={0.9}
+          fill="currentColor"
+        />
+      ))}
+    </svg>
+  );
+}
+
 function PreviewCardStage({
   candidate,
   pins,
@@ -85,6 +132,11 @@ function PreviewCardStage({
   interactive: boolean;
   onStageClick?: (xPct: number, yPct: number) => void;
 }) {
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  const mobileArt = latestArtifact(candidate, "mobile");
+  const desktopArt = latestArtifact(candidate, "desktop");
   const webArt = latestArtifact(candidate, "web");
   const apiArt = latestArtifact(candidate, "api");
 
@@ -98,14 +150,255 @@ function PreviewCardStage({
     }
     const xPct = Math.min(
       100,
-      Math.max(0, Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10),
+      Math.max(
+        0,
+        Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10,
+      ),
     );
     const yPct = Math.min(
       100,
-      Math.max(0, Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10),
+      Math.max(
+        0,
+        Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10,
+      ),
     );
     onStageClick(xPct, yPct);
   };
+
+  const renderPins = () =>
+    pins.map((pin, idx) => (
+      <span
+        key={pin.id}
+        style={{
+          left: `${String(pin.xPct)}%`,
+          top: `${String(pin.yPct)}%`,
+        }}
+        title={`${pin.authorDisplayName}: ${pin.body}`}
+        className={`absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center border font-mono text-[10px] font-medium ${
+          pin.resolved
+            ? "border-zinc-600 bg-zinc-900/90 text-zinc-400"
+            : "border-emerald-400 bg-emerald-950/90 text-emerald-200"
+        }`}
+      >
+        {String(idx + 1)}
+      </span>
+    ));
+
+  if (mobileArt !== undefined) {
+    const mobileShots =
+      mobileArt.screenshots.length > 0
+        ? mobileArt.screenshots
+        : mobileArt.screenshotUrl !== ""
+          ? [mobileArt.screenshotUrl]
+          : [];
+    const activeShot =
+      showHeatmap && mobileArt.pixelDiffHeatmapUrl !== ""
+        ? mobileArt.pixelDiffHeatmapUrl
+        : (mobileShots[0] ?? "");
+    return (
+      <div className="space-y-2.5 border-t border-zinc-800/70 pt-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
+            <SmartphoneIcon className="h-3.5 w-3.5 text-zinc-400" />
+            <span>
+              Mobile {mobileArt.platform !== "" ? `(${mobileArt.platform})` : ""}
+            </span>
+          </span>
+          <div className="flex items-center gap-2">
+            {mobileArt.pixelDiffHeatmapUrl !== "" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeatmap((prev) => !prev);
+                }}
+                className={`border px-2 py-0.5 font-mono text-[10px] ${
+                  showHeatmap
+                    ? "border-emerald-700 bg-emerald-950/30 text-emerald-300"
+                    : "border-zinc-800 text-zinc-300 hover:bg-zinc-900"
+                }`}
+              >
+                {showHeatmap ? "Hide Pixel Diff" : "Show Pixel Diff"}
+              </button>
+            )}
+            <span className={ARTIFACT_STATUS_STYLE[mobileArt.status]}>
+              {mobileArt.status}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-4">
+          <div
+            onClick={handleClick}
+            role={interactive ? "button" : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            aria-label={
+              interactive
+                ? `Click mobile preview frame for ${candidate.label} to place review pin`
+                : undefined
+            }
+            onKeyDown={(e) => {
+              if (interactive && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                onStageClick?.(50, 50);
+              }
+            }}
+            className={`relative w-44 rounded-2xl border-2 border-zinc-700 bg-zinc-950 p-2 ${
+              interactive ? "cursor-crosshair" : ""
+            }`}
+          >
+            <div className="mx-auto mb-1.5 h-1.5 w-10 rounded-full bg-zinc-700" />
+            <div className="relative h-56 overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/50">
+              {activeShot !== "" ? (
+                <img
+                  src={activeShot}
+                  alt={
+                    showHeatmap
+                      ? `${candidate.label} pixel diff heatmap`
+                      : `${candidate.label} mobile preview`
+                  }
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center p-2 text-center font-mono text-[10px] text-zinc-500">
+                  <SmartphoneIcon className="mb-1.5 h-5 w-5 text-zinc-500" />
+                  <span>{mobileArt.platform || "mobile"} build</span>
+                  {mobileArt.commitSha !== "" && (
+                    <span className="mt-1 text-zinc-600">
+                      {mobileArt.commitSha.slice(0, 7)}
+                    </span>
+                  )}
+                </div>
+              )}
+              {renderPins()}
+            </div>
+            <div className="mx-auto mt-1.5 h-1 w-8 rounded-full bg-zinc-800" />
+          </div>
+
+          {mobileArt.installBinaryUrl !== "" && (
+            <div className="flex flex-col items-start gap-2 border border-zinc-800 bg-zinc-950 p-2.5">
+              <div className="flex items-center gap-2.5">
+                <DeterministicQrBadge value={mobileArt.installBinaryUrl} />
+                <div className="space-y-1">
+                  <p className="font-mono text-[10px] uppercase text-zinc-500">
+                    Mobile Build
+                  </p>
+                  <a
+                    href={mobileArt.installBinaryUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 font-mono text-[11px] text-zinc-200 hover:bg-zinc-900"
+                  >
+                    <DownloadIcon className="h-3 w-3" />
+                    <span>Install Build</span>
+                  </a>
+                </div>
+              </div>
+              {mobileArt.commitSha !== "" && (
+                <span className="font-mono text-[10px] text-zinc-500">
+                  commit: {mobileArt.commitSha.slice(0, 10)}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (desktopArt !== undefined) {
+    const desktopShots =
+      desktopArt.screenshots.length > 0
+        ? desktopArt.screenshots
+        : desktopArt.screenshotUrl !== ""
+          ? [desktopArt.screenshotUrl]
+          : [];
+    const safeIdx =
+      desktopShots.length > 0 ? slideIdx % desktopShots.length : 0;
+    const activeDesktopShot = desktopShots[safeIdx] ?? "";
+    return (
+      <div className="space-y-2.5 border-t border-zinc-800/70 pt-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-300">
+            <MonitorIcon className="h-3.5 w-3.5 text-zinc-400" />
+            <span>
+              Desktop{" "}
+              {desktopArt.platform !== "" ? `(${desktopArt.platform})` : ""}
+            </span>
+          </span>
+          <div className="flex items-center gap-2">
+            {desktopArt.installBinaryUrl !== "" && (
+              <a
+                href={desktopArt.installBinaryUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 font-mono text-[10px] text-zinc-200 hover:bg-zinc-900"
+              >
+                <DownloadIcon className="h-3 w-3" />
+                <span>Download Binary</span>
+              </a>
+            )}
+            <span className={ARTIFACT_STATUS_STYLE[desktopArt.status]}>
+              {desktopArt.status}
+            </span>
+          </div>
+        </div>
+
+        <div
+          onClick={handleClick}
+          role={interactive ? "button" : undefined}
+          tabIndex={interactive ? 0 : undefined}
+          className={`relative min-h-[180px] border border-zinc-800 bg-zinc-950 ${
+            interactive ? "cursor-crosshair" : ""
+          }`}
+        >
+          {desktopArt.recordingUrl !== "" ? (
+            <div className="space-y-1 p-2">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
+                <VideoIcon className="h-3 w-3" />
+                <span>Desktop Recording</span>
+              </div>
+              <video
+                controls
+                src={desktopArt.recordingUrl}
+                className="max-h-48 w-full bg-black"
+              />
+            </div>
+          ) : activeDesktopShot !== "" ? (
+            <img
+              src={activeDesktopShot}
+              alt={`${candidate.label} desktop screenshot ${String(safeIdx + 1)}`}
+              className="h-48 w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-44 flex-col items-center justify-center font-mono text-[11px] text-zinc-500">
+              <MonitorIcon className="mb-1.5 h-5 w-5" />
+              <span>{desktopArt.platform || "desktop"} package ready</span>
+            </div>
+          )}
+          {renderPins()}
+        </div>
+
+        {desktopShots.length > 1 && (
+          <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+            <span>
+              Screenshot {String(safeIdx + 1)} / {String(desktopShots.length)}
+            </span>
+            <input
+              type="range"
+              aria-label={`Desktop screenshot slider for ${candidate.label}`}
+              min={0}
+              max={desktopShots.length - 1}
+              value={safeIdx}
+              onChange={(e) => {
+                setSlideIdx(Number(e.target.value));
+              }}
+              className="w-36 accent-zinc-200"
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (webArt !== undefined) {
     return (
@@ -255,6 +548,7 @@ function PreviewCardStage({
 export function BranchArenaView({
   team,
   onOpenDeskForWorkspace,
+  onOpenReportBug,
 }: BranchArenaViewProps) {
   const queryClient = useQueryClient();
   const arenaEnabled = hasCapability(team, "branch_arena_core");
@@ -263,6 +557,7 @@ export function BranchArenaView({
   const comparePinsEnabled = hasCapability(team, "arena_compare_pins");
   const adoptCleanupEnabled = hasCapability(team, "arena_adopt_cleanup");
   const taskBoardEnabled = hasCapability(team, "simple_task_board");
+  const bugBallEnabled = hasCapability(team, "bug_floating_ball");
 
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
@@ -285,6 +580,12 @@ export function BranchArenaView({
     useState<PreviewArtifactStatus>("ready");
   const [artifactPreviewUrl, setArtifactPreviewUrl] = useState("");
   const [artifactScreenshotUrl, setArtifactScreenshotUrl] = useState("");
+  const [artifactPlatform, setArtifactPlatform] = useState("");
+  const [artifactCommitSha, setArtifactCommitSha] = useState("");
+  const [artifactScreenshotsRaw, setArtifactScreenshotsRaw] = useState("");
+  const [artifactHeatmapUrl, setArtifactHeatmapUrl] = useState("");
+  const [artifactRecordingUrl, setArtifactRecordingUrl] = useState("");
+  const [artifactInstallUrl, setArtifactInstallUrl] = useState("");
   const [artifactContainerId, setArtifactContainerId] = useState("");
   const [artifactOpenapiDiff, setArtifactOpenapiDiff] = useState("{}");
   const [artifactPerfMetrics, setArtifactPerfMetrics] = useState("{}");
@@ -502,6 +803,10 @@ export function BranchArenaView({
       if (artifactCandidateId === null) {
         throw new Error("Select a candidate first");
       }
+      const screenshots = artifactScreenshotsRaw
+        .split(/[\n,]/)
+        .map((s) => s.trim())
+        .filter((s) => s !== "");
       const res = await apiClient.POST(
         "/api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts",
         {
@@ -516,6 +821,22 @@ export function BranchArenaView({
               : {}),
             ...(artifactScreenshotUrl.trim() !== ""
               ? { screenshotUrl: artifactScreenshotUrl.trim() }
+              : {}),
+            ...(artifactPlatform.trim() !== ""
+              ? { platform: artifactPlatform.trim() }
+              : {}),
+            ...(artifactCommitSha.trim() !== ""
+              ? { commitSha: artifactCommitSha.trim() }
+              : {}),
+            ...(screenshots.length > 0 ? { screenshots } : {}),
+            ...(artifactHeatmapUrl.trim() !== ""
+              ? { pixelDiffHeatmapUrl: artifactHeatmapUrl.trim() }
+              : {}),
+            ...(artifactRecordingUrl.trim() !== ""
+              ? { recordingUrl: artifactRecordingUrl.trim() }
+              : {}),
+            ...(artifactInstallUrl.trim() !== ""
+              ? { installBinaryUrl: artifactInstallUrl.trim() }
               : {}),
             ...(artifactContainerId.trim() !== ""
               ? { previewContainerId: artifactContainerId.trim() }
@@ -543,6 +864,12 @@ export function BranchArenaView({
       setArtifactCandidateId(null);
       setArtifactPreviewUrl("");
       setArtifactScreenshotUrl("");
+      setArtifactPlatform("");
+      setArtifactCommitSha("");
+      setArtifactScreenshotsRaw("");
+      setArtifactHeatmapUrl("");
+      setArtifactRecordingUrl("");
+      setArtifactInstallUrl("");
       setArtifactContainerId("");
       void queryClient.invalidateQueries({
         queryKey: ["arena-topic", team.id, activeTopicId ?? ""],
@@ -1541,6 +1868,35 @@ export function BranchArenaView({
                           Add Pin
                         </button>
                       )}
+
+                      {bugBallEnabled && onOpenReportBug !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const latestArt = latestArtifact(cand);
+                            onOpenReportBug({
+                              candidateId: cand.id,
+                              branchName: cand.branchName,
+                              ...(detail.topic.repoId !== undefined
+                                ? { repoId: detail.topic.repoId }
+                                : {}),
+                              ...(latestArt?.commitSha !== undefined &&
+                              latestArt.commitSha !== ""
+                                ? { commitSha: latestArt.commitSha }
+                                : {}),
+                              ...(latestArt?.previewUrl !== undefined &&
+                              latestArt.previewUrl !== ""
+                                ? { previewUrl: latestArt.previewUrl }
+                                : {}),
+                              defaultTitle: `Issue on ${cand.label}`,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                        >
+                          <BugIcon className="h-3 w-3" />
+                          Report Bug
+                        </button>
+                      )}
                     </div>
 
                     {adoptCleanupEnabled &&
@@ -1593,7 +1949,12 @@ export function BranchArenaView({
                             value={artifactType}
                             onChange={(e) => {
                               const v = e.target.value;
-                              if (v === "web" || v === "api") {
+                              if (
+                                v === "web" ||
+                                v === "api" ||
+                                v === "mobile" ||
+                                v === "desktop"
+                              ) {
                                 setArtifactType(v);
                               }
                             }}
@@ -1601,6 +1962,8 @@ export function BranchArenaView({
                           >
                             <option value="web">web</option>
                             <option value="api">api</option>
+                            <option value="mobile">mobile</option>
+                            <option value="desktop">desktop</option>
                           </select>
                         </label>
                         <label className="space-y-1">
@@ -1627,7 +1990,98 @@ export function BranchArenaView({
                         </label>
                       </div>
 
-                      {artifactType === "web" ? (
+                      {artifactType === "api" ? (
+                        <div className="space-y-2">
+                          <textarea
+                            rows={2}
+                            value={artifactPerfMetrics}
+                            onChange={(e) => {
+                              setArtifactPerfMetrics(e.target.value);
+                            }}
+                            placeholder='Perf metrics JSON e.g. {"p95Ms": 42}'
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <textarea
+                            rows={2}
+                            value={artifactSampleResp}
+                            onChange={(e) => {
+                              setArtifactSampleResp(e.target.value);
+                            }}
+                            placeholder='Sample response JSON e.g. {"ok": true}'
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <textarea
+                            rows={2}
+                            value={artifactOpenapiDiff}
+                            onChange={(e) => {
+                              setArtifactOpenapiDiff(e.target.value);
+                            }}
+                            placeholder="OpenAPI diff JSON"
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                        </div>
+                      ) : artifactType === "mobile" ||
+                        artifactType === "desktop" ? (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              value={artifactPlatform}
+                              onChange={(e) => {
+                                setArtifactPlatform(e.target.value);
+                              }}
+                              placeholder={
+                                artifactType === "mobile"
+                                  ? "Platform (ios / android)"
+                                  : "Platform (macos / windows / linux)"
+                              }
+                              className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                            />
+                            <input
+                              value={artifactCommitSha}
+                              onChange={(e) => {
+                                setArtifactCommitSha(e.target.value);
+                              }}
+                              placeholder="Commit SHA (optional)"
+                              className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                            />
+                          </div>
+                          <input
+                            value={artifactInstallUrl}
+                            onChange={(e) => {
+                              setArtifactInstallUrl(e.target.value);
+                            }}
+                            placeholder="Install binary URL (https://...)"
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          <input
+                            value={artifactScreenshotsRaw}
+                            onChange={(e) => {
+                              setArtifactScreenshotsRaw(e.target.value);
+                            }}
+                            placeholder="Screenshots URLs (comma-separated)"
+                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                          />
+                          {artifactType === "mobile" ? (
+                            <input
+                              value={artifactHeatmapUrl}
+                              onChange={(e) => {
+                                setArtifactHeatmapUrl(e.target.value);
+                              }}
+                              placeholder="Pixel diff heatmap URL (optional)"
+                              className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                            />
+                          ) : (
+                            <input
+                              value={artifactRecordingUrl}
+                              onChange={(e) => {
+                                setArtifactRecordingUrl(e.target.value);
+                              }}
+                              placeholder="Recording video URL (optional)"
+                              className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
+                            />
+                          )}
+                        </div>
+                      ) : (
                         <div className="space-y-2">
                           <input
                             value={artifactPreviewUrl}
@@ -1666,36 +2120,6 @@ export function BranchArenaView({
                                 ))}
                             </select>
                           )}
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <textarea
-                            rows={2}
-                            value={artifactPerfMetrics}
-                            onChange={(e) => {
-                              setArtifactPerfMetrics(e.target.value);
-                            }}
-                            placeholder='Perf metrics JSON e.g. {"p95Ms": 42}'
-                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
-                          />
-                          <textarea
-                            rows={2}
-                            value={artifactSampleResp}
-                            onChange={(e) => {
-                              setArtifactSampleResp(e.target.value);
-                            }}
-                            placeholder='Sample response JSON e.g. {"ok": true}'
-                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
-                          />
-                          <textarea
-                            rows={2}
-                            value={artifactOpenapiDiff}
-                            onChange={(e) => {
-                              setArtifactOpenapiDiff(e.target.value);
-                            }}
-                            placeholder="OpenAPI diff JSON"
-                            className="w-full border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-zinc-100"
-                          />
                         </div>
                       )}
 

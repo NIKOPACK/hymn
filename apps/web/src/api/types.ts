@@ -29,6 +29,7 @@ export type AuthConfig = components["schemas"]["AuthConfig"];
 export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
 export type BlueprintAITools = components["schemas"]["BlueprintAITools"];
 export type BlueprintRolePreset = components["schemas"]["BlueprintRolePreset"];
+export type BugReport = components["schemas"]["BugReport"];
 export type ByosAccountSharing = components["schemas"]["ByosAccountSharing"];
 export type CapabilityDefinition = components["schemas"]["CapabilityDefinition"];
 export type CapabilityKey = components["schemas"]["CapabilityKey"];
@@ -73,7 +74,10 @@ export type PreviewArtifactType = components["schemas"]["PreviewArtifactType"];
 export type PreviewRouteResolution =
   components["schemas"]["PreviewRouteResolution"];
 export type ProxyAuditLog = components["schemas"]["ProxyAuditLog"];
+export type QAPreviewCandidate = components["schemas"]["QAPreviewCandidate"];
 export type RegistrationMode = components["schemas"]["RegistrationMode"];
+export type RotateCIWebhookSecretResponse =
+  components["schemas"]["RotateCIWebhookSecretResponse"];
 export type SQLProxyQueryResponse =
   components["schemas"]["SQLProxyQueryResponse"];
 export type SSHProxyExecResponse =

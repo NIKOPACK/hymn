@@ -78,6 +78,46 @@ func (r *PostgresRepository) GetGitRepository(ctx context.Context, teamID, repoI
 	return toGitRepoRecord(row), nil
 }
 
+// GetGitRepositoryByID returns a connected repository by ID (for HMAC-authenticated CI webhooks).
+func (r *PostgresRepository) GetGitRepositoryByID(ctx context.Context, repoID string) (GitRepoRecord, error) {
+	if r.queries == nil {
+		return GitRepoRecord{}, ErrDatabaseUnavailable
+	}
+	parsedRepoID, err := parseUUID(repoID)
+	if err != nil {
+		return GitRepoRecord{}, ErrNotFound
+	}
+	row, err := r.queries.GetGitRepositoryByID(ctx, parsedRepoID)
+	if err != nil {
+		return GitRepoRecord{}, mapDBError(err)
+	}
+	return toGitRepoRecord(row), nil
+}
+
+// SetGitRepositoryCIWebhookSecret stores the AES-GCM sealed CI webhook secret for a repository.
+func (r *PostgresRepository) SetGitRepositoryCIWebhookSecret(ctx context.Context, teamID, repoID, encryptedSecret string) (GitRepoRecord, error) {
+	if r.queries == nil {
+		return GitRepoRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return GitRepoRecord{}, ErrNotFound
+	}
+	parsedRepoID, err := parseUUID(repoID)
+	if err != nil {
+		return GitRepoRecord{}, ErrNotFound
+	}
+	row, err := r.queries.SetGitRepositoryCIWebhookSecret(ctx, sqlcdb.SetGitRepositoryCIWebhookSecretParams{
+		TeamID:                   parsedTeamID,
+		ID:                       parsedRepoID,
+		EncryptedCiWebhookSecret: encryptedSecret,
+	})
+	if err != nil {
+		return GitRepoRecord{}, mapDBError(err)
+	}
+	return toGitRepoRecord(row), nil
+}
+
 // ApplyRepoSync transactionally deduplicates sync events, upserts task cards, and advances the repo bookmark.
 func (r *PostgresRepository) ApplyRepoSync(ctx context.Context, params ApplyRepoSyncParams) (ApplyRepoSyncResult, error) {
 	if r.pool == nil {
@@ -708,19 +748,20 @@ func toTimePtr(ts pgtype.Timestamptz) *time.Time {
 
 func toGitRepoRecord(row sqlcdb.HymnGitRepository) GitRepoRecord {
 	return GitRepoRecord{
-		ID:                    formatUUID(row.ID),
-		TeamID:                formatUUID(row.TeamID),
-		Provider:              row.Provider,
-		Name:                  row.Name,
-		RemoteURL:             row.RemoteUrl,
-		Owner:                 row.Owner,
-		RepoName:              row.RepoName,
-		DefaultBranch:         row.DefaultBranch,
-		EncryptedAccessToken:  row.EncryptedAccessToken,
-		LastSyncedEventCursor: row.LastSyncedEventCursor,
-		LastCommitSHA:         row.LastCommitSha,
-		LastSyncedAt:          toTimePtr(row.LastSyncedAt),
-		CreatedAt:             row.CreatedAt.Time,
+		ID:                       formatUUID(row.ID),
+		TeamID:                   formatUUID(row.TeamID),
+		Provider:                 row.Provider,
+		Name:                     row.Name,
+		RemoteURL:                row.RemoteUrl,
+		Owner:                    row.Owner,
+		RepoName:                 row.RepoName,
+		DefaultBranch:            row.DefaultBranch,
+		EncryptedAccessToken:     row.EncryptedAccessToken,
+		EncryptedCIWebhookSecret: row.EncryptedCiWebhookSecret,
+		LastSyncedEventCursor:    row.LastSyncedEventCursor,
+		LastCommitSHA:            row.LastCommitSha,
+		LastSyncedAt:             toTimePtr(row.LastSyncedAt),
+		CreatedAt:                row.CreatedAt.Time,
 	}
 }
 

@@ -788,14 +788,20 @@ func (e PreviewArtifactStatus) Valid() bool {
 
 // Defines values for PreviewArtifactType.
 const (
-	Api PreviewArtifactType = "api"
-	Web PreviewArtifactType = "web"
+	Api     PreviewArtifactType = "api"
+	Desktop PreviewArtifactType = "desktop"
+	Mobile  PreviewArtifactType = "mobile"
+	Web     PreviewArtifactType = "web"
 )
 
 // Valid indicates whether the value is a known member of the PreviewArtifactType enum.
 func (e PreviewArtifactType) Valid() bool {
 	switch e {
 	case Api:
+		return true
+	case Desktop:
+		return true
+	case Mobile:
 		return true
 	case Web:
 		return true
@@ -1255,6 +1261,38 @@ type BlueprintAITools struct {
 // BlueprintRolePreset defines model for BlueprintRolePreset.
 type BlueprintRolePreset string
 
+// BugReport defines model for BugReport.
+type BugReport struct {
+	AnnotationsJson     string              `json:"annotationsJson"`
+	BranchName          string              `json:"branchName"`
+	CandidateId         *openapi_types.UUID `json:"candidateId,omitempty"`
+	CommitSha           string              `json:"commitSha"`
+	ConsoleErrorsJson   string              `json:"consoleErrorsJson"`
+	CreatedAt           time.Time           `json:"createdAt"`
+	Id                  openapi_types.UUID  `json:"id"`
+	NetworkErrorsJson   string              `json:"networkErrorsJson"`
+	PreviewUrl          string              `json:"previewUrl"`
+	ReporterDisplayName string              `json:"reporterDisplayName"`
+	ReporterMemberId    openapi_types.UUID  `json:"reporterMemberId"`
+	ReproSteps          string              `json:"reproSteps"`
+	ScreenshotDataUrl   string              `json:"screenshotDataUrl"`
+	TaskDescription     string              `json:"taskDescription"`
+	TaskId              openapi_types.UUID  `json:"taskId"`
+	TaskPriority        TaskPriority        `json:"taskPriority"`
+	TaskRepoId          *openapi_types.UUID `json:"taskRepoId,omitempty"`
+	TaskSeqNumber       int32               `json:"taskSeqNumber"`
+	TaskStatus          TaskStatus          `json:"taskStatus"`
+	TaskTitle           string              `json:"taskTitle"`
+	TeamId              openapi_types.UUID  `json:"teamId"`
+	UserAgent           string              `json:"userAgent"`
+	Viewport            string              `json:"viewport"`
+}
+
+// BugReportListResponse defines model for BugReportListResponse.
+type BugReportListResponse struct {
+	Items []BugReport `json:"items"`
+}
+
 // ByosAccountSharing defines model for ByosAccountSharing.
 type ByosAccountSharing string
 
@@ -1353,6 +1391,25 @@ type CreateArenaTopicRequest struct {
 	RepoId      *openapi_types.UUID `json:"repoId,omitempty"`
 	TaskId      *openapi_types.UUID `json:"taskId,omitempty"`
 	Title       string              `json:"title"`
+}
+
+// CreateBugReportRequest defines model for CreateBugReportRequest.
+type CreateBugReportRequest struct {
+	AnnotationsJson   *string             `json:"annotationsJson,omitempty"`
+	BranchName        *string             `json:"branchName,omitempty"`
+	CandidateId       *openapi_types.UUID `json:"candidateId,omitempty"`
+	CommitSha         *string             `json:"commitSha,omitempty"`
+	ConsoleErrorsJson *string             `json:"consoleErrorsJson,omitempty"`
+	Description       *string             `json:"description,omitempty"`
+	NetworkErrorsJson *string             `json:"networkErrorsJson,omitempty"`
+	PreviewUrl        *string             `json:"previewUrl,omitempty"`
+	Priority          *TaskPriority       `json:"priority,omitempty"`
+	RepoId            *openapi_types.UUID `json:"repoId,omitempty"`
+	ReproSteps        *string             `json:"reproSteps,omitempty"`
+	ScreenshotDataUrl *string             `json:"screenshotDataUrl,omitempty"`
+	Title             string              `json:"title"`
+	UserAgent         *string             `json:"userAgent,omitempty"`
+	Viewport          *string             `json:"viewport,omitempty"`
 }
 
 // CreateLocalLLMProviderRequest defines model for CreateLocalLLMProviderRequest.
@@ -1514,6 +1571,7 @@ type GitRepository struct {
 	CreatedAt             time.Time          `json:"createdAt"`
 	DefaultBranch         string             `json:"defaultBranch"`
 	HasAccessToken        bool               `json:"hasAccessToken"`
+	HasCiWebhookSecret    bool               `json:"hasCiWebhookSecret"`
 	Id                    openapi_types.UUID `json:"id"`
 	LastCommitSha         string             `json:"lastCommitSha"`
 	LastSyncedAt          *time.Time         `json:"lastSyncedAt,omitempty"`
@@ -1571,6 +1629,26 @@ type HealthStatus string
 
 // IDEClientKind defines model for IDEClientKind.
 type IDEClientKind string
+
+// IngestCIArtifactRequest defines model for IngestCIArtifactRequest.
+type IngestCIArtifactRequest struct {
+	ArtifactType        PreviewArtifactType   `json:"artifactType"`
+	BranchName          string                `json:"branchName"`
+	CommitSha           *string               `json:"commitSha,omitempty"`
+	InstallBinaryUrl    *string               `json:"installBinaryUrl,omitempty"`
+	Label               *string               `json:"label,omitempty"`
+	OpenapiDiffJson     *string               `json:"openapiDiffJson,omitempty"`
+	PerfMetricsJson     *string               `json:"perfMetricsJson,omitempty"`
+	PixelDiffHeatmapUrl *string               `json:"pixelDiffHeatmapUrl,omitempty"`
+	Platform            *string               `json:"platform,omitempty"`
+	PreviewUrl          *string               `json:"previewUrl,omitempty"`
+	RecordingUrl        *string               `json:"recordingUrl,omitempty"`
+	SampleResponseJson  *string               `json:"sampleResponseJson,omitempty"`
+	ScreenshotUrl       *string               `json:"screenshotUrl,omitempty"`
+	Screenshots         *[]string             `json:"screenshots,omitempty"`
+	Status              PreviewArtifactStatus `json:"status"`
+	TopicId             *openapi_types.UUID   `json:"topicId,omitempty"`
+}
 
 // JoinArenaTopicRequest defines model for JoinArenaTopicRequest.
 type JoinArenaTopicRequest struct {
@@ -1775,18 +1853,24 @@ type PersonalWorkspaceListResponse struct {
 
 // PreviewArtifact defines model for PreviewArtifact.
 type PreviewArtifact struct {
-	ArtifactType       PreviewArtifactType   `json:"artifactType"`
-	CandidateId        openapi_types.UUID    `json:"candidateId"`
-	CreatedAt          time.Time             `json:"createdAt"`
-	CreatedByMemberId  openapi_types.UUID    `json:"createdByMemberId"`
-	Id                 openapi_types.UUID    `json:"id"`
-	OpenapiDiffJson    string                `json:"openapiDiffJson"`
-	PerfMetricsJson    string                `json:"perfMetricsJson"`
-	PreviewUrl         string                `json:"previewUrl"`
-	SampleResponseJson string                `json:"sampleResponseJson"`
-	ScreenshotUrl      string                `json:"screenshotUrl"`
-	Status             PreviewArtifactStatus `json:"status"`
-	TeamId             openapi_types.UUID    `json:"teamId"`
+	ArtifactType        PreviewArtifactType   `json:"artifactType"`
+	CandidateId         openapi_types.UUID    `json:"candidateId"`
+	CommitSha           string                `json:"commitSha"`
+	CreatedAt           time.Time             `json:"createdAt"`
+	CreatedByMemberId   openapi_types.UUID    `json:"createdByMemberId"`
+	Id                  openapi_types.UUID    `json:"id"`
+	InstallBinaryUrl    string                `json:"installBinaryUrl"`
+	OpenapiDiffJson     string                `json:"openapiDiffJson"`
+	PerfMetricsJson     string                `json:"perfMetricsJson"`
+	PixelDiffHeatmapUrl string                `json:"pixelDiffHeatmapUrl"`
+	Platform            string                `json:"platform"`
+	PreviewUrl          string                `json:"previewUrl"`
+	RecordingUrl        string                `json:"recordingUrl"`
+	SampleResponseJson  string                `json:"sampleResponseJson"`
+	ScreenshotUrl       string                `json:"screenshotUrl"`
+	Screenshots         []string              `json:"screenshots"`
+	Status              PreviewArtifactStatus `json:"status"`
+	TeamId              openapi_types.UUID    `json:"teamId"`
 }
 
 // PreviewArtifactStatus defines model for PreviewArtifactStatus.
@@ -1849,6 +1933,43 @@ type ProxyAuditLogListResponse struct {
 	Items []ProxyAuditLog `json:"items"`
 }
 
+// QAPreviewCandidate defines model for QAPreviewCandidate.
+type QAPreviewCandidate struct {
+	ArtifactStatus       PreviewArtifactStatus `json:"artifactStatus"`
+	ArtifactType         PreviewArtifactType   `json:"artifactType"`
+	Artifacts            []PreviewArtifact     `json:"artifacts"`
+	BranchName           string                `json:"branchName"`
+	CandidateId          openapi_types.UUID    `json:"candidateId"`
+	CandidateStatus      ArenaCandidateStatus  `json:"candidateStatus"`
+	CanonicalPreviewHost string                `json:"canonicalPreviewHost"`
+	CommitSha            string                `json:"commitSha"`
+	CreatedAt            time.Time             `json:"createdAt"`
+	InstallBinaryUrl     string                `json:"installBinaryUrl"`
+	Label                string                `json:"label"`
+	MemberDisplayName    string                `json:"memberDisplayName"`
+	MemberId             openapi_types.UUID    `json:"memberId"`
+	OpenBugCount         int32                 `json:"openBugCount"`
+	PixelDiffHeatmapUrl  string                `json:"pixelDiffHeatmapUrl"`
+	Platform             string                `json:"platform"`
+	PreviewRouteSlug     string                `json:"previewRouteSlug"`
+	PreviewUrl           string                `json:"previewUrl"`
+	RecordingUrl         string                `json:"recordingUrl"`
+	RepoId               *openapi_types.UUID   `json:"repoId,omitempty"`
+	ScreenshotUrl        string                `json:"screenshotUrl"`
+	Screenshots          []string              `json:"screenshots"`
+	TeamId               openapi_types.UUID    `json:"teamId"`
+	TopicId              openapi_types.UUID    `json:"topicId"`
+	TopicTitle           string                `json:"topicTitle"`
+	UpdatedAt            time.Time             `json:"updatedAt"`
+	WorkspaceId          *openapi_types.UUID   `json:"workspaceId,omitempty"`
+	WorkspaceStatus      string                `json:"workspaceStatus"`
+}
+
+// QAPreviewListResponse defines model for QAPreviewListResponse.
+type QAPreviewListResponse struct {
+	Items []QAPreviewCandidate `json:"items"`
+}
+
 // RecordModelUsageRequest defines model for RecordModelUsageRequest.
 type RecordModelUsageRequest struct {
 	CostCents    int32                  `json:"costCents"`
@@ -1871,14 +1992,27 @@ type RegistrationMode string
 
 // ReportPreviewArtifactRequest defines model for ReportPreviewArtifactRequest.
 type ReportPreviewArtifactRequest struct {
-	ArtifactType       PreviewArtifactType   `json:"artifactType"`
-	OpenapiDiffJson    *string               `json:"openapiDiffJson,omitempty"`
-	PerfMetricsJson    *string               `json:"perfMetricsJson,omitempty"`
-	PreviewContainerId *string               `json:"previewContainerId,omitempty"`
-	PreviewUrl         *string               `json:"previewUrl,omitempty"`
-	SampleResponseJson *string               `json:"sampleResponseJson,omitempty"`
-	ScreenshotUrl      *string               `json:"screenshotUrl,omitempty"`
-	Status             PreviewArtifactStatus `json:"status"`
+	ArtifactType        PreviewArtifactType   `json:"artifactType"`
+	CommitSha           *string               `json:"commitSha,omitempty"`
+	InstallBinaryUrl    *string               `json:"installBinaryUrl,omitempty"`
+	OpenapiDiffJson     *string               `json:"openapiDiffJson,omitempty"`
+	PerfMetricsJson     *string               `json:"perfMetricsJson,omitempty"`
+	PixelDiffHeatmapUrl *string               `json:"pixelDiffHeatmapUrl,omitempty"`
+	Platform            *string               `json:"platform,omitempty"`
+	PreviewContainerId  *string               `json:"previewContainerId,omitempty"`
+	PreviewUrl          *string               `json:"previewUrl,omitempty"`
+	RecordingUrl        *string               `json:"recordingUrl,omitempty"`
+	SampleResponseJson  *string               `json:"sampleResponseJson,omitempty"`
+	ScreenshotUrl       *string               `json:"screenshotUrl,omitempty"`
+	Screenshots         *[]string             `json:"screenshots,omitempty"`
+	Status              PreviewArtifactStatus `json:"status"`
+}
+
+// RotateCIWebhookSecretResponse defines model for RotateCIWebhookSecretResponse.
+type RotateCIWebhookSecretResponse struct {
+	CiWebhookSecret    string             `json:"ciWebhookSecret"`
+	HasCiWebhookSecret bool               `json:"hasCiWebhookSecret"`
+	RepoId             openapi_types.UUID `json:"repoId"`
 }
 
 // SQLProxyQueryRequest defines model for SQLProxyQueryRequest.
@@ -2255,6 +2389,12 @@ type WorkspaceSnapshotStatus string
 // WorkspaceStatus defines model for WorkspaceStatus.
 type WorkspaceStatus string
 
+// GetBugBallSDKParams defines parameters for GetBugBallSDK.
+type GetBugBallSDKParams struct {
+	TeamId *string `form:"teamId,omitempty" json:"teamId,omitempty"`
+	Slug   *string `form:"slug,omitempty" json:"slug,omitempty"`
+}
+
 // GetACLEffectiveParams defines parameters for GetACLEffective.
 type GetACLEffectiveParams struct {
 	MemberId *openapi_types.UUID `form:"memberId,omitempty" json:"memberId,omitempty"`
@@ -2266,6 +2406,11 @@ type DeleteACLEntryParams struct {
 	SubjectType AclSubjectType      `form:"subjectType" json:"subjectType"`
 	RoleId      *openapi_types.UUID `form:"roleId,omitempty" json:"roleId,omitempty"`
 	MemberId    *openapi_types.UUID `form:"memberId,omitempty" json:"memberId,omitempty"`
+}
+
+// ListBugReportsParams defines parameters for ListBugReports.
+type ListBugReportsParams struct {
+	TaskId *openapi_types.UUID `form:"taskId,omitempty" json:"taskId,omitempty"`
 }
 
 // ListProxyAuditLogsParams defines parameters for ListProxyAuditLogs.
@@ -2280,6 +2425,9 @@ type LoginJSONRequestBody = LoginRequest
 
 // RegisterJSONRequestBody defines body for Register for application/json ContentType.
 type RegisterJSONRequestBody = RegisterRequest
+
+// IngestCIArtifactJSONRequestBody defines body for IngestCIArtifact for application/json ContentType.
+type IngestCIArtifactJSONRequestBody = IngestCIArtifactRequest
 
 // CreateTeamJSONRequestBody defines body for CreateTeam for application/json ContentType.
 type CreateTeamJSONRequestBody = CreateTeamRequest
@@ -2334,6 +2482,9 @@ type CreateWorkspaceBlueprintJSONRequestBody = CreateWorkspaceBlueprintRequest
 
 // UpdateWorkspaceBlueprintJSONRequestBody defines body for UpdateWorkspaceBlueprint for application/json ContentType.
 type UpdateWorkspaceBlueprintJSONRequestBody = UpdateWorkspaceBlueprintRequest
+
+// CreateBugReportJSONRequestBody defines body for CreateBugReport for application/json ContentType.
+type CreateBugReportJSONRequestBody = CreateBugReportRequest
 
 // SetTeamCapabilityJSONRequestBody defines body for SetTeamCapability for application/json ContentType.
 type SetTeamCapabilityJSONRequestBody = SetTeamCapabilityRequest
@@ -2421,9 +2572,15 @@ type ServerInterface interface {
 	// Register Register a new platform user account
 	// (POST /api/v1/auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
+	// GetBugBallSDK Serve the opt-in Bug Floating Ball vanilla JS widget when bug_floating_ball is enabled
+	// (GET /api/v1/bug-ball/sdk.js)
+	GetBugBallSDK(w http.ResponseWriter, r *http.Request, params GetBugBallSDKParams)
 	// ListCapabilities List all locked capability definitions
 	// (GET /api/v1/capabilities)
 	ListCapabilities(w http.ResponseWriter, r *http.Request)
+	// IngestCIArtifact Server-to-server HMAC-signed CI artifact ingestion for Web, API, Mobile, and Desktop builds
+	// (POST /api/v1/ci/artifacts)
+	IngestCIArtifact(w http.ResponseWriter, r *http.Request)
 	// GetHealthz Service health check
 	// (GET /api/v1/healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
@@ -2514,6 +2671,15 @@ type ServerInterface interface {
 	// UpdateWorkspaceBlueprint Update a workspace blueprint template
 	// (PATCH /api/v1/teams/{teamId}/blueprints/{blueprintId})
 	UpdateWorkspaceBlueprint(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, blueprintId openapi_types.UUID)
+	// ListBugReports List bug reports for a team space
+	// (GET /api/v1/teams/{teamId}/bugs)
+	ListBugReports(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params ListBugReportsParams)
+	// CreateBugReport Atomically create a bug TaskCard and linked BugReport with screenshot, annotations, and runtime errors
+	// (POST /api/v1/teams/{teamId}/bugs)
+	CreateBugReport(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// GetBugReport Get full detail for a BugReport
+	// (GET /api/v1/teams/{teamId}/bugs/{bugId})
+	GetBugReport(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, bugId openapi_types.UUID)
 	// SetTeamCapability Enable or disable a v0.1 capability block for a team space
 	// (PATCH /api/v1/teams/{teamId}/capabilities/{capabilityKey})
 	SetTeamCapability(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, capabilityKey CapabilityKey)
@@ -2565,12 +2731,18 @@ type ServerInterface interface {
 	// ListProxyAuditLogs List proxy execution and policy audit logs for a team
 	// (GET /api/v1/teams/{teamId}/proxy-audit)
 	ListProxyAuditLogs(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params ListProxyAuditLogsParams)
+	// ListQAPreviews List ready and exploring preview candidates across open topics for QA Dual Desk review
+	// (GET /api/v1/teams/{teamId}/qa/previews)
+	ListQAPreviews(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
 	// ListTeamRepos List connected git repositories for a team space
 	// (GET /api/v1/teams/{teamId}/repos)
 	ListTeamRepos(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
 	// ConnectTeamRepo Connect an existing GitHub/GitLab repository or Forgejo repository
 	// (POST /api/v1/teams/{teamId}/repos)
 	ConnectTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// RotateRepoCIWebhookSecret Generate or rotate an HMAC CI artifact webhook secret for a repository (returned once)
+	// (POST /api/v1/teams/{teamId}/repos/{repoId}/ci-secret)
+	RotateRepoCIWebhookSecret(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, repoId openapi_types.UUID)
 	// SyncTeamRepo Incrementally sync issues and PR events using the repository cursor bookmark
 	// (POST /api/v1/teams/{teamId}/repos/{repoId}/sync)
 	SyncTeamRepo(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, repoId openapi_types.UUID)
@@ -2733,11 +2905,71 @@ func (siw *ServerInterfaceWrapper) Register(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// GetBugBallSDK operation middleware
+func (siw *ServerInterfaceWrapper) GetBugBallSDK(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBugBallSDKParams
+
+	// ------------- Optional query parameter "teamId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "teamId", r.URL.Query(), &params.TeamId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "teamId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "slug" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "slug", r.URL.Query(), &params.Slug, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "slug"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "slug", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBugBallSDK(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListCapabilities operation middleware
 func (siw *ServerInterfaceWrapper) ListCapabilities(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCapabilities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// IngestCIArtifact operation middleware
+func (siw *ServerInterfaceWrapper) IngestCIArtifact(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.IngestCIArtifact(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3685,6 +3917,109 @@ func (siw *ServerInterfaceWrapper) UpdateWorkspaceBlueprint(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// ListBugReports operation middleware
+func (siw *ServerInterfaceWrapper) ListBugReports(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBugReportsParams
+
+	// ------------- Optional query parameter "taskId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "taskId", r.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "taskId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBugReports(w, r, teamId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateBugReport operation middleware
+func (siw *ServerInterfaceWrapper) CreateBugReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateBugReport(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBugReport operation middleware
+func (siw *ServerInterfaceWrapper) GetBugReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "bugId" -------------
+	var bugId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "bugId", r.PathValue("bugId"), &bugId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bugId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBugReport(w, r, teamId, bugId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetTeamCapability operation middleware
 func (siw *ServerInterfaceWrapper) SetTeamCapability(w http.ResponseWriter, r *http.Request) {
 
@@ -4223,6 +4558,32 @@ func (siw *ServerInterfaceWrapper) ListProxyAuditLogs(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListQAPreviews operation middleware
+func (siw *ServerInterfaceWrapper) ListQAPreviews(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListQAPreviews(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTeamRepos operation middleware
 func (siw *ServerInterfaceWrapper) ListTeamRepos(w http.ResponseWriter, r *http.Request) {
 
@@ -4266,6 +4627,41 @@ func (siw *ServerInterfaceWrapper) ConnectTeamRepo(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ConnectTeamRepo(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RotateRepoCIWebhookSecret operation middleware
+func (siw *ServerInterfaceWrapper) RotateRepoCIWebhookSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "repoId" -------------
+	var repoId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repoId", r.PathValue("repoId"), &repoId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "repoId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RotateRepoCIWebhookSecret(w, r, teamId, repoId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5359,6 +5755,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge", wrapper.ListWorkspaceIDESessions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge", wrapper.CreateWorkspaceIDESession)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge/{sessionId}", wrapper.RevokeWorkspaceIDESession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/repos/{repoId}/ci-secret", wrapper.RotateRepoCIWebhookSecret)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/ci/artifacts", wrapper.IngestCIArtifact)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/qa/previews", wrapper.ListQAPreviews)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/bugs", wrapper.ListBugReports)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/bugs", wrapper.CreateBugReport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/bugs/{bugId}", wrapper.GetBugReport)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bug-ball/sdk.js", wrapper.GetBugBallSDK)
 
 	return m
 }
@@ -5644,6 +6047,34 @@ func (response Register503JSONResponse) VisitRegisterResponse(w http.ResponseWri
 	return err
 }
 
+type GetBugBallSDKRequestObject struct {
+	Params GetBugBallSDKParams
+}
+
+type GetBugBallSDKResponseObject interface {
+	VisitGetBugBallSDKResponse(w http.ResponseWriter) error
+}
+
+type GetBugBallSDK200ApplicationjavascriptResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetBugBallSDK200ApplicationjavascriptResponse) VisitGetBugBallSDKResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/javascript")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
 type ListCapabilitiesRequestObject struct {
 }
 
@@ -5661,6 +6092,112 @@ func (response ListCapabilities200JSONResponse) VisitListCapabilitiesResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifactRequestObject struct {
+	Body *IngestCIArtifactJSONRequestBody
+}
+
+type IngestCIArtifactResponseObject interface {
+	VisitIngestCIArtifactResponse(w http.ResponseWriter) error
+}
+
+type IngestCIArtifact201JSONResponse PreviewArtifact
+
+func (response IngestCIArtifact201JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifact400JSONResponse Error
+
+func (response IngestCIArtifact400JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifact401JSONResponse Error
+
+func (response IngestCIArtifact401JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifact403JSONResponse Error
+
+func (response IngestCIArtifact403JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifact404JSONResponse Error
+
+func (response IngestCIArtifact404JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifact409JSONResponse Error
+
+func (response IngestCIArtifact409JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestCIArtifact503JSONResponse Error
+
+func (response IngestCIArtifact503JSONResponse) VisitIngestCIArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8264,6 +8801,243 @@ func (response UpdateWorkspaceBlueprint503JSONResponse) VisitUpdateWorkspaceBlue
 	return err
 }
 
+type ListBugReportsRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Params ListBugReportsParams
+}
+
+type ListBugReportsResponseObject interface {
+	VisitListBugReportsResponse(w http.ResponseWriter) error
+}
+
+type ListBugReports200JSONResponse BugReportListResponse
+
+func (response ListBugReports200JSONResponse) VisitListBugReportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBugReports401JSONResponse Error
+
+func (response ListBugReports401JSONResponse) VisitListBugReportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBugReports403JSONResponse Error
+
+func (response ListBugReports403JSONResponse) VisitListBugReportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBugReports503JSONResponse Error
+
+func (response ListBugReports503JSONResponse) VisitListBugReportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBugReportRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateBugReportJSONRequestBody
+}
+
+type CreateBugReportResponseObject interface {
+	VisitCreateBugReportResponse(w http.ResponseWriter) error
+}
+
+type CreateBugReport201JSONResponse BugReport
+
+func (response CreateBugReport201JSONResponse) VisitCreateBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBugReport400JSONResponse Error
+
+func (response CreateBugReport400JSONResponse) VisitCreateBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBugReport401JSONResponse Error
+
+func (response CreateBugReport401JSONResponse) VisitCreateBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBugReport403JSONResponse Error
+
+func (response CreateBugReport403JSONResponse) VisitCreateBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBugReport404JSONResponse Error
+
+func (response CreateBugReport404JSONResponse) VisitCreateBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateBugReport503JSONResponse Error
+
+func (response CreateBugReport503JSONResponse) VisitCreateBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBugReportRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	BugId  openapi_types.UUID `json:"bugId"`
+}
+
+type GetBugReportResponseObject interface {
+	VisitGetBugReportResponse(w http.ResponseWriter) error
+}
+
+type GetBugReport200JSONResponse BugReport
+
+func (response GetBugReport200JSONResponse) VisitGetBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBugReport401JSONResponse Error
+
+func (response GetBugReport401JSONResponse) VisitGetBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBugReport403JSONResponse Error
+
+func (response GetBugReport403JSONResponse) VisitGetBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBugReport404JSONResponse Error
+
+func (response GetBugReport404JSONResponse) VisitGetBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBugReport503JSONResponse Error
+
+func (response GetBugReport503JSONResponse) VisitGetBugReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetTeamCapabilityRequestObject struct {
 	TeamId        openapi_types.UUID `json:"teamId"`
 	CapabilityKey CapabilityKey      `json:"capabilityKey"`
@@ -9606,6 +10380,70 @@ func (response ListProxyAuditLogs503JSONResponse) VisitListProxyAuditLogsRespons
 	return err
 }
 
+type ListQAPreviewsRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListQAPreviewsResponseObject interface {
+	VisitListQAPreviewsResponse(w http.ResponseWriter) error
+}
+
+type ListQAPreviews200JSONResponse QAPreviewListResponse
+
+func (response ListQAPreviews200JSONResponse) VisitListQAPreviewsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListQAPreviews401JSONResponse Error
+
+func (response ListQAPreviews401JSONResponse) VisitListQAPreviewsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListQAPreviews403JSONResponse Error
+
+func (response ListQAPreviews403JSONResponse) VisitListQAPreviewsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListQAPreviews503JSONResponse Error
+
+func (response ListQAPreviews503JSONResponse) VisitListQAPreviewsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTeamReposRequestObject struct {
 	TeamId openapi_types.UUID `json:"teamId"`
 }
@@ -9752,6 +10590,85 @@ func (response ConnectTeamRepo409JSONResponse) VisitConnectTeamRepoResponse(w ht
 type ConnectTeamRepo503JSONResponse Error
 
 func (response ConnectTeamRepo503JSONResponse) VisitConnectTeamRepoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateRepoCIWebhookSecretRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	RepoId openapi_types.UUID `json:"repoId"`
+}
+
+type RotateRepoCIWebhookSecretResponseObject interface {
+	VisitRotateRepoCIWebhookSecretResponse(w http.ResponseWriter) error
+}
+
+type RotateRepoCIWebhookSecret200JSONResponse RotateCIWebhookSecretResponse
+
+func (response RotateRepoCIWebhookSecret200JSONResponse) VisitRotateRepoCIWebhookSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateRepoCIWebhookSecret401JSONResponse Error
+
+func (response RotateRepoCIWebhookSecret401JSONResponse) VisitRotateRepoCIWebhookSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateRepoCIWebhookSecret403JSONResponse Error
+
+func (response RotateRepoCIWebhookSecret403JSONResponse) VisitRotateRepoCIWebhookSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateRepoCIWebhookSecret404JSONResponse Error
+
+func (response RotateRepoCIWebhookSecret404JSONResponse) VisitRotateRepoCIWebhookSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateRepoCIWebhookSecret503JSONResponse Error
+
+func (response RotateRepoCIWebhookSecret503JSONResponse) VisitRotateRepoCIWebhookSecretResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -12139,9 +13056,15 @@ type StrictServerInterface interface {
 	// Register Register a new platform user account
 	// (POST /api/v1/auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
+	// GetBugBallSDK Serve the opt-in Bug Floating Ball vanilla JS widget when bug_floating_ball is enabled
+	// (GET /api/v1/bug-ball/sdk.js)
+	GetBugBallSDK(ctx context.Context, request GetBugBallSDKRequestObject) (GetBugBallSDKResponseObject, error)
 	// ListCapabilities List all locked capability definitions
 	// (GET /api/v1/capabilities)
 	ListCapabilities(ctx context.Context, request ListCapabilitiesRequestObject) (ListCapabilitiesResponseObject, error)
+	// IngestCIArtifact Server-to-server HMAC-signed CI artifact ingestion for Web, API, Mobile, and Desktop builds
+	// (POST /api/v1/ci/artifacts)
+	IngestCIArtifact(ctx context.Context, request IngestCIArtifactRequestObject) (IngestCIArtifactResponseObject, error)
 	// GetHealthz Service health check
 	// (GET /api/v1/healthz)
 	GetHealthz(ctx context.Context, request GetHealthzRequestObject) (GetHealthzResponseObject, error)
@@ -12232,6 +13155,15 @@ type StrictServerInterface interface {
 	// UpdateWorkspaceBlueprint Update a workspace blueprint template
 	// (PATCH /api/v1/teams/{teamId}/blueprints/{blueprintId})
 	UpdateWorkspaceBlueprint(ctx context.Context, request UpdateWorkspaceBlueprintRequestObject) (UpdateWorkspaceBlueprintResponseObject, error)
+	// ListBugReports List bug reports for a team space
+	// (GET /api/v1/teams/{teamId}/bugs)
+	ListBugReports(ctx context.Context, request ListBugReportsRequestObject) (ListBugReportsResponseObject, error)
+	// CreateBugReport Atomically create a bug TaskCard and linked BugReport with screenshot, annotations, and runtime errors
+	// (POST /api/v1/teams/{teamId}/bugs)
+	CreateBugReport(ctx context.Context, request CreateBugReportRequestObject) (CreateBugReportResponseObject, error)
+	// GetBugReport Get full detail for a BugReport
+	// (GET /api/v1/teams/{teamId}/bugs/{bugId})
+	GetBugReport(ctx context.Context, request GetBugReportRequestObject) (GetBugReportResponseObject, error)
 	// SetTeamCapability Enable or disable a v0.1 capability block for a team space
 	// (PATCH /api/v1/teams/{teamId}/capabilities/{capabilityKey})
 	SetTeamCapability(ctx context.Context, request SetTeamCapabilityRequestObject) (SetTeamCapabilityResponseObject, error)
@@ -12283,12 +13215,18 @@ type StrictServerInterface interface {
 	// ListProxyAuditLogs List proxy execution and policy audit logs for a team
 	// (GET /api/v1/teams/{teamId}/proxy-audit)
 	ListProxyAuditLogs(ctx context.Context, request ListProxyAuditLogsRequestObject) (ListProxyAuditLogsResponseObject, error)
+	// ListQAPreviews List ready and exploring preview candidates across open topics for QA Dual Desk review
+	// (GET /api/v1/teams/{teamId}/qa/previews)
+	ListQAPreviews(ctx context.Context, request ListQAPreviewsRequestObject) (ListQAPreviewsResponseObject, error)
 	// ListTeamRepos List connected git repositories for a team space
 	// (GET /api/v1/teams/{teamId}/repos)
 	ListTeamRepos(ctx context.Context, request ListTeamReposRequestObject) (ListTeamReposResponseObject, error)
 	// ConnectTeamRepo Connect an existing GitHub/GitLab repository or Forgejo repository
 	// (POST /api/v1/teams/{teamId}/repos)
 	ConnectTeamRepo(ctx context.Context, request ConnectTeamRepoRequestObject) (ConnectTeamRepoResponseObject, error)
+	// RotateRepoCIWebhookSecret Generate or rotate an HMAC CI artifact webhook secret for a repository (returned once)
+	// (POST /api/v1/teams/{teamId}/repos/{repoId}/ci-secret)
+	RotateRepoCIWebhookSecret(ctx context.Context, request RotateRepoCIWebhookSecretRequestObject) (RotateRepoCIWebhookSecretResponseObject, error)
 	// SyncTeamRepo Incrementally sync issues and PR events using the repository cursor bookmark
 	// (POST /api/v1/teams/{teamId}/repos/{repoId}/sync)
 	SyncTeamRepo(ctx context.Context, request SyncTeamRepoRequestObject) (SyncTeamRepoResponseObject, error)
@@ -12548,6 +13486,32 @@ func (sh *strictHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetBugBallSDK operation middleware
+func (sh *strictHandler) GetBugBallSDK(w http.ResponseWriter, r *http.Request, params GetBugBallSDKParams) {
+	var request GetBugBallSDKRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBugBallSDK(ctx, request.(GetBugBallSDKRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBugBallSDK")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBugBallSDKResponseObject); ok {
+		if err := validResponse.VisitGetBugBallSDKResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListCapabilities operation middleware
 func (sh *strictHandler) ListCapabilities(w http.ResponseWriter, r *http.Request) {
 	var request ListCapabilitiesRequestObject
@@ -12565,6 +13529,37 @@ func (sh *strictHandler) ListCapabilities(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListCapabilitiesResponseObject); ok {
 		if err := validResponse.VisitListCapabilitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// IngestCIArtifact operation middleware
+func (sh *strictHandler) IngestCIArtifact(w http.ResponseWriter, r *http.Request) {
+	var request IngestCIArtifactRequestObject
+
+	var body IngestCIArtifactJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.IngestCIArtifact(ctx, request.(IngestCIArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "IngestCIArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(IngestCIArtifactResponseObject); ok {
+		if err := validResponse.VisitIngestCIArtifactResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -13490,6 +14485,93 @@ func (sh *strictHandler) UpdateWorkspaceBlueprint(w http.ResponseWriter, r *http
 	}
 }
 
+// ListBugReports operation middleware
+func (sh *strictHandler) ListBugReports(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params ListBugReportsParams) {
+	var request ListBugReportsRequestObject
+
+	request.TeamId = teamId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListBugReports(ctx, request.(ListBugReportsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBugReports")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBugReportsResponseObject); ok {
+		if err := validResponse.VisitListBugReportsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateBugReport operation middleware
+func (sh *strictHandler) CreateBugReport(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateBugReportRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateBugReportJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateBugReport(ctx, request.(CreateBugReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateBugReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateBugReportResponseObject); ok {
+		if err := validResponse.VisitCreateBugReportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBugReport operation middleware
+func (sh *strictHandler) GetBugReport(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, bugId openapi_types.UUID) {
+	var request GetBugReportRequestObject
+
+	request.TeamId = teamId
+	request.BugId = bugId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBugReport(ctx, request.(GetBugReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBugReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBugReportResponseObject); ok {
+		if err := validResponse.VisitGetBugReportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetTeamCapability operation middleware
 func (sh *strictHandler) SetTeamCapability(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, capabilityKey CapabilityKey) {
 	var request SetTeamCapabilityRequestObject
@@ -13988,6 +15070,32 @@ func (sh *strictHandler) ListProxyAuditLogs(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// ListQAPreviews operation middleware
+func (sh *strictHandler) ListQAPreviews(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListQAPreviewsRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListQAPreviews(ctx, request.(ListQAPreviewsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListQAPreviews")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListQAPreviewsResponseObject); ok {
+		if err := validResponse.VisitListQAPreviewsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListTeamRepos operation middleware
 func (sh *strictHandler) ListTeamRepos(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
 	var request ListTeamReposRequestObject
@@ -14040,6 +15148,33 @@ func (sh *strictHandler) ConnectTeamRepo(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ConnectTeamRepoResponseObject); ok {
 		if err := validResponse.VisitConnectTeamRepoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RotateRepoCIWebhookSecret operation middleware
+func (sh *strictHandler) RotateRepoCIWebhookSecret(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, repoId openapi_types.UUID) {
+	var request RotateRepoCIWebhookSecretRequestObject
+
+	request.TeamId = teamId
+	request.RepoId = repoId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RotateRepoCIWebhookSecret(ctx, request.(RotateRepoCIWebhookSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RotateRepoCIWebhookSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RotateRepoCIWebhookSecretResponseObject); ok {
+		if err := validResponse.VisitRotateRepoCIWebhookSecretResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -17,7 +17,7 @@ func CSRFMiddleware(trustedOrigins []string) func(http.Handler) http.Handler {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) {
+			if isSafeMethod(r.Method) || isCIWebhookRequest(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -92,6 +92,10 @@ func isSafeMethod(method string) bool {
 	default:
 		return false
 	}
+}
+
+func isCIWebhookRequest(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/api/v1/ci/artifacts"
 }
 
 func isSafeFetchSite(sfs string) bool {

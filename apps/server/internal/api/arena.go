@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
@@ -347,46 +348,21 @@ func (s *Server) ReportPreviewArtifact(ctx context.Context, request ReportPrevie
 		return ReportPreviewArtifact409JSONResponse{Code: CONFLICT, Message: "cannot report artifacts for an eliminated candidate"}, nil
 	}
 
-	previewURL := ""
-	if request.Body.PreviewUrl != nil {
-		cleanURL, urlErr := preview.ValidateArtifactURL(*request.Body.PreviewUrl)
-		if urlErr != nil {
-			return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: urlErr.Error()}, nil
-		}
-		previewURL = cleanURL
-	}
-	screenshotURL := ""
-	if request.Body.ScreenshotUrl != nil {
-		cleanURL, urlErr := preview.ValidateArtifactURL(*request.Body.ScreenshotUrl)
-		if urlErr != nil {
-			return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: urlErr.Error()}, nil
-		}
-		screenshotURL = cleanURL
-	}
-
-	openapiDiff := ""
-	if request.Body.OpenapiDiffJson != nil {
-		cleanJSON, jsonErr := preview.ValidateJSONPayload(*request.Body.OpenapiDiffJson, preview.MaxArtifactJSONBytes)
-		if jsonErr != nil {
-			return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid openapiDiffJson: " + jsonErr.Error()}, nil
-		}
-		openapiDiff = cleanJSON
-	}
-	perfMetrics := ""
-	if request.Body.PerfMetricsJson != nil {
-		cleanJSON, jsonErr := preview.ValidateJSONPayload(*request.Body.PerfMetricsJson, preview.MaxArtifactJSONBytes)
-		if jsonErr != nil {
-			return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid perfMetricsJson: " + jsonErr.Error()}, nil
-		}
-		perfMetrics = cleanJSON
-	}
-	sampleResp := ""
-	if request.Body.SampleResponseJson != nil {
-		cleanJSON, jsonErr := preview.ValidateJSONPayload(*request.Body.SampleResponseJson, preview.MaxArtifactJSONBytes)
-		if jsonErr != nil {
-			return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid sampleResponseJson: " + jsonErr.Error()}, nil
-		}
-		sampleResp = cleanJSON
+	validated, valErr := validateArtifactFields(artifactFieldInput{
+		PreviewURL:          request.Body.PreviewUrl,
+		ScreenshotURL:       request.Body.ScreenshotUrl,
+		CommitSHA:           request.Body.CommitSha,
+		Platform:            request.Body.Platform,
+		Screenshots:         request.Body.Screenshots,
+		PixelDiffHeatmapURL: request.Body.PixelDiffHeatmapUrl,
+		RecordingURL:        request.Body.RecordingUrl,
+		InstallBinaryURL:    request.Body.InstallBinaryUrl,
+		OpenAPIDiffJSON:     request.Body.OpenapiDiffJson,
+		PerfMetricsJSON:     request.Body.PerfMetricsJson,
+		SampleResponseJSON:  request.Body.SampleResponseJson,
+	})
+	if valErr != "" {
+		return ReportPreviewArtifact400JSONResponse{Code: INVALIDARGUMENT, Message: valErr}, nil
 	}
 
 	containerID := ""
@@ -436,17 +412,23 @@ func (s *Server) ReportPreviewArtifact(ctx context.Context, request ReportPrevie
 	}
 
 	created, err := s.repo.CreatePreviewArtifact(ctx, store.CreatePreviewArtifactParams{
-		TeamID:             teamID,
-		CandidateID:        cand.ID,
-		ArtifactType:       string(request.Body.ArtifactType),
-		Status:             string(request.Body.Status),
-		PreviewURL:         previewURL,
-		ScreenshotURL:      screenshotURL,
-		OpenAPIDiffJSON:    openapiDiff,
-		PerfMetricsJSON:    perfMetrics,
-		SampleResponseJSON: sampleResp,
-		PreviewContainerID: containerID,
-		CreatedByMemberID:  member.ID,
+		TeamID:              teamID,
+		CandidateID:         cand.ID,
+		ArtifactType:        string(request.Body.ArtifactType),
+		Status:              string(request.Body.Status),
+		PreviewURL:          validated.PreviewURL,
+		ScreenshotURL:       validated.ScreenshotURL,
+		CommitSHA:           validated.CommitSHA,
+		Platform:            validated.Platform,
+		ScreenshotsJSON:     validated.ScreenshotsJSON,
+		PixelDiffHeatmapURL: validated.PixelDiffHeatmapURL,
+		RecordingURL:        validated.RecordingURL,
+		InstallBinaryURL:    validated.InstallBinaryURL,
+		OpenAPIDiffJSON:     validated.OpenAPIDiffJSON,
+		PerfMetricsJSON:     validated.PerfMetricsJSON,
+		SampleResponseJSON:  validated.SampleResponseJSON,
+		PreviewContainerID:  containerID,
+		CreatedByMemberID:   member.ID,
 	})
 	if err != nil {
 		return ReportPreviewArtifact503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
@@ -1070,20 +1052,37 @@ func toAPIArenaTopicSummary(t store.ArenaTopicRecord) ArenaTopicSummary {
 	}
 }
 
+func decodeScreenshotsJSON(raw string) []string {
+	var out []string
+	if strings.TrimSpace(raw) != "" {
+		_ = json.Unmarshal([]byte(raw), &out)
+	}
+	if out == nil {
+		return []string{}
+	}
+	return out
+}
+
 func toAPIPreviewArtifact(a store.PreviewArtifactRecord) PreviewArtifact {
 	return PreviewArtifact{
-		Id:                 parseOpenAPIUUID(a.ID),
-		TeamId:             parseOpenAPIUUID(a.TeamID),
-		CandidateId:        parseOpenAPIUUID(a.CandidateID),
-		ArtifactType:       PreviewArtifactType(a.ArtifactType),
-		Status:             PreviewArtifactStatus(a.Status),
-		PreviewUrl:         a.PreviewURL,
-		ScreenshotUrl:      a.ScreenshotURL,
-		OpenapiDiffJson:    a.OpenAPIDiffJSON,
-		PerfMetricsJson:    a.PerfMetricsJSON,
-		SampleResponseJson: a.SampleResponseJSON,
-		CreatedByMemberId:  parseOpenAPIUUID(a.CreatedByMemberID),
-		CreatedAt:          a.CreatedAt,
+		Id:                  parseOpenAPIUUID(a.ID),
+		TeamId:              parseOpenAPIUUID(a.TeamID),
+		CandidateId:         parseOpenAPIUUID(a.CandidateID),
+		ArtifactType:        PreviewArtifactType(a.ArtifactType),
+		Status:              PreviewArtifactStatus(a.Status),
+		PreviewUrl:          a.PreviewURL,
+		ScreenshotUrl:       a.ScreenshotURL,
+		CommitSha:           a.CommitSHA,
+		Platform:            a.Platform,
+		Screenshots:         decodeScreenshotsJSON(a.ScreenshotsJSON),
+		PixelDiffHeatmapUrl: a.PixelDiffHeatmapURL,
+		RecordingUrl:        a.RecordingURL,
+		InstallBinaryUrl:    a.InstallBinaryURL,
+		OpenapiDiffJson:     a.OpenAPIDiffJSON,
+		PerfMetricsJson:     a.PerfMetricsJSON,
+		SampleResponseJson:  a.SampleResponseJSON,
+		CreatedByMemberId:   parseOpenAPIUUID(a.CreatedByMemberID),
+		CreatedAt:           a.CreatedAt,
 	}
 }
 

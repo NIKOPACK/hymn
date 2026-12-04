@@ -59,6 +59,7 @@ type fakeRepo struct {
 	blueprints  map[string]store.WorkspaceBlueprintRecord
 	snapshots   map[string]store.WorkspaceSnapshotRecord
 	ideSessions map[string]store.WorkspaceIDESessionRecord
+	bugReports  map[string]store.BugReportRecord
 	lastArtTime time.Time
 	failAdoptDB bool
 }
@@ -93,6 +94,7 @@ func newFakeRepo() *fakeRepo {
 		blueprints:  make(map[string]store.WorkspaceBlueprintRecord),
 		snapshots:   make(map[string]store.WorkspaceSnapshotRecord),
 		ideSessions: make(map[string]store.WorkspaceIDESessionRecord),
+		bugReports:  make(map[string]store.BugReportRecord),
 	}
 }
 
@@ -1250,18 +1252,24 @@ func (f *fakeRepo) CreatePreviewArtifact(_ context.Context, params store.CreateP
 	}
 	f.lastArtTime = now
 	art := store.PreviewArtifactRecord{
-		ID:                 f.nextUUID(),
-		TeamID:             params.TeamID,
-		CandidateID:        params.CandidateID,
-		ArtifactType:       params.ArtifactType,
-		Status:             params.Status,
-		PreviewURL:         params.PreviewURL,
-		ScreenshotURL:      params.ScreenshotURL,
-		OpenAPIDiffJSON:    params.OpenAPIDiffJSON,
-		PerfMetricsJSON:    params.PerfMetricsJSON,
-		SampleResponseJSON: params.SampleResponseJSON,
-		CreatedByMemberID:  params.CreatedByMemberID,
-		CreatedAt:          now,
+		ID:                  f.nextUUID(),
+		TeamID:              params.TeamID,
+		CandidateID:         params.CandidateID,
+		ArtifactType:        params.ArtifactType,
+		Status:              params.Status,
+		PreviewURL:          params.PreviewURL,
+		ScreenshotURL:       params.ScreenshotURL,
+		CommitSHA:           params.CommitSHA,
+		Platform:            params.Platform,
+		ScreenshotsJSON:     defaultNonEmptyFake(params.ScreenshotsJSON, "[]"),
+		PixelDiffHeatmapURL: params.PixelDiffHeatmapURL,
+		RecordingURL:        params.RecordingURL,
+		InstallBinaryURL:    params.InstallBinaryURL,
+		OpenAPIDiffJSON:     params.OpenAPIDiffJSON,
+		PerfMetricsJSON:     params.PerfMetricsJSON,
+		SampleResponseJSON:  params.SampleResponseJSON,
+		CreatedByMemberID:   params.CreatedByMemberID,
+		CreatedAt:           now,
 	}
 	f.arenaArts[art.ID] = art
 	if params.Status == "ready" && c.Status == "exploring" {

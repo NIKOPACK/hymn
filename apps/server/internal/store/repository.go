@@ -126,19 +126,20 @@ type UpdateTeamModelAuthParams struct {
 
 // GitRepoRecord represents a connected team git repository and its sync bookmark.
 type GitRepoRecord struct {
-	ID                    string
-	TeamID                string
-	Provider              string
-	Name                  string
-	RemoteURL             string
-	Owner                 string
-	RepoName              string
-	DefaultBranch         string
-	EncryptedAccessToken  string
-	LastSyncedEventCursor string
-	LastCommitSHA         string
-	LastSyncedAt          *time.Time
-	CreatedAt             time.Time
+	ID                       string
+	TeamID                   string
+	Provider                 string
+	Name                     string
+	RemoteURL                string
+	Owner                    string
+	RepoName                 string
+	DefaultBranch            string
+	EncryptedAccessToken     string
+	EncryptedCIWebhookSecret string
+	LastSyncedEventCursor    string
+	LastCommitSHA            string
+	LastSyncedAt             *time.Time
+	CreatedAt                time.Time
 }
 
 // CreateRepoParams captures inputs for connecting a git repository to a team.
@@ -377,35 +378,122 @@ type CreateArenaCandidateParams struct {
 	Status             string
 }
 
-// PreviewArtifactRecord represents a Web or API preview artifact for a candidate branch.
+// PreviewArtifactRecord represents a Web, API, Mobile, or Desktop preview artifact for a candidate branch.
 type PreviewArtifactRecord struct {
-	ID                 string
-	TeamID             string
-	CandidateID        string
-	ArtifactType       string
-	Status             string
-	PreviewURL         string
-	ScreenshotURL      string
-	OpenAPIDiffJSON    string
-	PerfMetricsJSON    string
-	SampleResponseJSON string
-	CreatedByMemberID  string
-	CreatedAt          time.Time
+	ID                  string
+	TeamID              string
+	CandidateID         string
+	ArtifactType        string
+	Status              string
+	PreviewURL          string
+	ScreenshotURL       string
+	CommitSHA           string
+	Platform            string
+	ScreenshotsJSON     string
+	PixelDiffHeatmapURL string
+	RecordingURL        string
+	InstallBinaryURL    string
+	OpenAPIDiffJSON     string
+	PerfMetricsJSON     string
+	SampleResponseJSON  string
+	CreatedByMemberID   string
+	CreatedAt           time.Time
 }
 
 // CreatePreviewArtifactParams captures inputs for recording a PreviewArtifact.
 type CreatePreviewArtifactParams struct {
-	TeamID             string
-	CandidateID        string
-	ArtifactType       string
-	Status             string
-	PreviewURL         string
-	ScreenshotURL      string
-	OpenAPIDiffJSON    string
-	PerfMetricsJSON    string
-	SampleResponseJSON string
-	PreviewContainerID string
-	CreatedByMemberID  string
+	TeamID              string
+	CandidateID         string
+	ArtifactType        string
+	Status              string
+	PreviewURL          string
+	ScreenshotURL       string
+	CommitSHA           string
+	Platform            string
+	ScreenshotsJSON     string
+	PixelDiffHeatmapURL string
+	RecordingURL        string
+	InstallBinaryURL    string
+	OpenAPIDiffJSON     string
+	PerfMetricsJSON     string
+	SampleResponseJSON  string
+	PreviewContainerID  string
+	CreatedByMemberID   string
+}
+
+// OpenArenaCandidateMatch binds a candidate in an open topic to its topic repo ID.
+type OpenArenaCandidateMatch struct {
+	Candidate   ArenaCandidateRecord
+	TopicRepoID string
+}
+
+// QAPreviewCandidateRecord summarizes an open exploration candidate for QA Dual Desk review.
+type QAPreviewCandidateRecord struct {
+	CandidateID       string
+	TeamID            string
+	TopicID           string
+	TopicTitle        string
+	RepoID            string
+	MemberID          string
+	MemberDisplayName string
+	BranchName        string
+	Label             string
+	WorkspaceID       string
+	WorkspaceStatus   string
+	PreviewRouteSlug  string
+	CandidateStatus   string
+	OpenBugCount      int32
+	Artifacts         []PreviewArtifactRecord
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// BugReportRecord represents a QA/Bug Ball defect report linked atomically to a task card.
+type BugReportRecord struct {
+	ID                  string
+	TeamID              string
+	TaskID              string
+	CandidateID         string
+	ReporterMemberID    string
+	ReporterDisplayName string
+	PreviewURL          string
+	BranchName          string
+	CommitSHA           string
+	Viewport            string
+	UserAgent           string
+	ReproSteps          string
+	ScreenshotDataURL   string
+	AnnotationsJSON     string
+	ConsoleErrorsJSON   string
+	NetworkErrorsJSON   string
+	CreatedAt           time.Time
+	TaskSeqNumber       int32
+	TaskTitle           string
+	TaskDescription     string
+	TaskStatus          string
+	TaskPriority        string
+	TaskRepoID          string
+}
+
+// CreateBugReportParams captures inputs for atomically creating a bug task card and bug report.
+type CreateBugReportParams struct {
+	TeamID            string
+	ReporterMemberID  string
+	RepoID            string
+	CandidateID       string
+	Title             string
+	Description       string
+	Priority          string
+	PreviewURL        string
+	BranchName        string
+	CommitSHA         string
+	Viewport          string
+	UserAgent         string
+	ReproSteps        string
+	ScreenshotDataURL string
+	AnnotationsJSON   string
+	ConsoleErrorsJSON string
+	NetworkErrorsJSON string
 }
 
 // ArenaPinCommentRecord represents a coordinate or API path pin comment on a preview.
@@ -883,6 +971,8 @@ type Repository interface {
 	ListTeamRepos(ctx context.Context, teamID string) ([]GitRepoRecord, error)
 	CreateGitRepository(ctx context.Context, params CreateRepoParams) (GitRepoRecord, error)
 	GetGitRepository(ctx context.Context, teamID, repoID string) (GitRepoRecord, error)
+	GetGitRepositoryByID(ctx context.Context, repoID string) (GitRepoRecord, error)
+	SetGitRepositoryCIWebhookSecret(ctx context.Context, teamID, repoID, encryptedSecret string) (GitRepoRecord, error)
 	ApplyRepoSync(ctx context.Context, params ApplyRepoSyncParams) (ApplyRepoSyncResult, error)
 
 	ListTeamTasks(ctx context.Context, teamID string) ([]TaskCardRecord, error)
@@ -915,6 +1005,8 @@ type Repository interface {
 	CreatePreviewArtifact(ctx context.Context, params CreatePreviewArtifactParams) (PreviewArtifactRecord, error)
 	ListPreviewArtifactsByCandidate(ctx context.Context, teamID, candidateID string) ([]PreviewArtifactRecord, error)
 	ListPreviewArtifactsByTopic(ctx context.Context, teamID, topicID string) ([]PreviewArtifactRecord, error)
+	FindOpenArenaCandidatesByBranch(ctx context.Context, teamID, branchName string) ([]OpenArenaCandidateMatch, error)
+	GetArenaCandidateByTopicAndBranch(ctx context.Context, teamID, topicID, branchName string) (ArenaCandidateRecord, error)
 
 	CreateArenaPinComment(ctx context.Context, params CreateArenaPinParams) (ArenaPinCommentRecord, error)
 	GetArenaPinComment(ctx context.Context, teamID, pinID string) (ArenaPinCommentRecord, error)
@@ -979,4 +1071,9 @@ type Repository interface {
 	ListWorkspaceIDESessions(ctx context.Context, teamID, workspaceID string) ([]WorkspaceIDESessionRecord, error)
 	CreateWorkspaceIDESession(ctx context.Context, params CreateWorkspaceIDESessionParams) (WorkspaceIDESessionRecord, error)
 	RevokeWorkspaceIDESession(ctx context.Context, teamID, workspaceID, sessionID string) (WorkspaceIDESessionRecord, error)
+
+	ListQAPreviewCandidates(ctx context.Context, teamID string) ([]QAPreviewCandidateRecord, error)
+	CreateBugReportWithTask(ctx context.Context, params CreateBugReportParams) (BugReportRecord, error)
+	ListBugReports(ctx context.Context, teamID string) ([]BugReportRecord, error)
+	GetBugReport(ctx context.Context, teamID, bugID string) (BugReportRecord, error)
 }

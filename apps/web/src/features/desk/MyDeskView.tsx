@@ -8,31 +8,39 @@ import {
   type CreateWorkspaceIDESessionResponse,
   type IDEClientKind,
   type PersonalWorkspace,
+  type QAPreviewCandidate,
   type TaskCard,
   type Team,
   type WorkspaceSnapshot,
   type WorkspaceStatus,
 } from "../../api/types.ts";
+import type { BugReportContext } from "../../shared/bugs.ts";
 import {
+  BugIcon,
   CameraIcon,
   CheckIcon,
   CloseIcon,
   CopyIcon,
   CpuIcon,
+  DownloadIcon,
   ExternalLinkIcon,
   GitBranchIcon,
   LaptopIcon,
   LayersIcon,
+  MonitorIcon,
   MoonIcon,
   PlayIcon,
   PlusIcon,
   ShieldIcon,
   SlidersIcon,
+  SmartphoneIcon,
   SquareIcon,
   TerminalIcon,
+  VideoIcon,
 } from "../../shared/ui/Icons.tsx";
 
 type RightTab = "diff" | "preview" | "docs";
+type DeskMode = "workbench" | "qa_previews";
 
 const STATUS_DOT: Record<WorkspaceStatus, string> = {
   running: "bg-emerald-400",
@@ -58,6 +66,8 @@ interface MyDeskViewProps {
   selectedWorkspaceId: string | null;
   onSelectWorkspace: (workspaceId: string | null) => void;
   onOpenTasks: () => void;
+  onOpenReportBug?: (ctx: BugReportContext) => void;
+  onOpenBugDetail?: (target: { bugId?: string; taskId?: string }) => void;
 }
 
 export function MyDeskView({
@@ -65,8 +75,15 @@ export function MyDeskView({
   selectedWorkspaceId,
   onSelectWorkspace,
   onOpenTasks,
+  onOpenReportBug,
+  onOpenBugDetail,
 }: MyDeskViewProps) {
   const queryClient = useQueryClient();
+  const [deskMode, setDeskMode] = useState<DeskMode>("workbench");
+  const [selectedQaCandidateId, setSelectedQaCandidateId] = useState<
+    string | null
+  >(null);
+  const [qaHeatmap, setQaHeatmap] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>("diff");
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -106,6 +123,39 @@ export function MyDeskView({
   const blueprintsEnabled = hasCapability(team, "workspace_blueprints");
   const snapshotHandoffEnabled = hasCapability(team, "workspace_snapshot_handoff");
   const ideBridgeEnabled = hasCapability(team, "local_ide_bridge");
+  const qaDeskEnabled = hasCapability(team, "qa_desk_view");
+
+  const qaPreviewsQuery = useQuery({
+    queryKey: ["qa-previews", team.id],
+    enabled: qaDeskEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/qa/previews", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load QA previews"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const qaBugsQuery = useQuery({
+    queryKey: ["team-bugs", team.id],
+    enabled: qaDeskEnabled && deskMode === "qa_previews",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/bugs", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load bug reports"),
+        );
+      }
+      return res.data.items;
+    },
+  });
 
   const workspacesQuery = useQuery({
     queryKey: ["team-workspaces", team.id],
@@ -601,6 +651,77 @@ export function MyDeskView({
     },
   });
 
+  const launchQaDeskMutation = useMutation({
+    mutationFn: async (cand: QAPreviewCandidate) => {
+      const existing = workspaces.find(
+        (ws) =>
+          ws.memberId === team.currentMemberId &&
+          ws.branchName === cand.branchName,
+      );
+      if (existing !== undefined) {
+        if (existing.status !== "running") {
+          const wakeRes = await apiClient.POST(
+            "/api/v1/teams/{teamId}/workspaces/{workspaceId}/start",
+            { params: { path: { teamId: team.id, workspaceId: existing.id } } },
+          );
+          if (!wakeRes.response.ok || wakeRes.data === undefined) {
+            throw new Error(
+              extractApiErrorMessage(
+                wakeRes.error,
+                "Failed to wake QA workspace",
+              ),
+            );
+          }
+          return wakeRes.data;
+        }
+        return { workspace: existing, sleptWorkspaceIds: [] as string[] };
+      }
+
+      const qaBlueprint = (blueprintsQuery.data ?? []).find(
+        (bp) => bp.rolePreset === "qa",
+      );
+      const rawSlug =
+        cand.previewRouteSlug !== ""
+          ? cand.previewRouteSlug
+          : cand.branchName.replace(/[^a-zA-Z0-9-]/g, "-");
+      const qaName = `qa-${rawSlug}`.slice(0, 48);
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/workspaces", {
+        params: { path: { teamId: team.id } },
+        body: {
+          name: qaName,
+          branchName: cand.branchName,
+          ...(qaBlueprint !== undefined
+            ? { blueprintId: qaBlueprint.id }
+            : {}),
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to launch QA desk"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["team-workspaces", team.id],
+      });
+      onSelectWorkspace(result.workspace.id);
+      setDeskMode("workbench");
+      setActionError(null);
+      if (result.sleptWorkspaceIds.length > 0) {
+        setSleptNotice(
+          `LRU slept ${String(result.sleptWorkspaceIds.length)} idle workspace(s) to fit RAM budget.`,
+        );
+      }
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to launch QA desk",
+      );
+    },
+  });
+
   const handleCreateSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (newName.trim() === "" || newBranch.trim() === "") {
@@ -628,10 +749,65 @@ export function MyDeskView({
     .filter((t) => t.status === "in_progress" || t.status === "todo")
     .slice(0, 4);
 
+  const qaPreviews = qaPreviewsQuery.data ?? [];
+  const selectedQaCandidate =
+    qaPreviews.find((c) => c.candidateId === selectedQaCandidateId) ??
+    qaPreviews[0];
+  const candidateBugs = (qaBugsQuery.data ?? []).filter((b) => {
+    if (selectedQaCandidate === undefined) {
+      return false;
+    }
+    if (b.candidateId !== undefined && b.candidateId !== "") {
+      return b.candidateId === selectedQaCandidate.candidateId;
+    }
+    return (
+      b.branchName !== "" && b.branchName === selectedQaCandidate.branchName
+    );
+  });
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border border-zinc-800/80 bg-zinc-900/20 px-3.5 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
+          {qaDeskEnabled && (
+            <div
+              role="tablist"
+              aria-label="My Desk mode"
+              className="inline-flex border border-zinc-800 bg-zinc-950 p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deskMode === "workbench"}
+                onClick={() => {
+                  setDeskMode("workbench");
+                }}
+                className={`px-2.5 py-1 ${
+                  deskMode === "workbench"
+                    ? "bg-zinc-800 text-zinc-100"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Workbench
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={deskMode === "qa_previews"}
+                onClick={() => {
+                  setDeskMode("qa_previews");
+                }}
+                className={`px-2.5 py-1 ${
+                  deskMode === "qa_previews"
+                    ? "bg-zinc-800 text-zinc-100"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                QA Previews ({String(qaPreviews.length)})
+              </button>
+            </div>
+          )}
+
           {workspaces.length > 0 && activeWorkspace !== undefined && (
             <>
               <span
@@ -979,7 +1155,272 @@ export function MyDeskView({
         </p>
       )}
 
-      {workspacesQuery.isPending ? (
+      {qaDeskEnabled && deskMode === "qa_previews" ? (
+        <section
+          aria-label="QA Dual Desk Previews"
+          className="space-y-3 border border-zinc-800/80 bg-zinc-900/20 p-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/70 pb-2.5">
+            <div>
+              <h2 className="text-[14px] font-semibold text-zinc-100">
+                QA Dual Desk Previews (F5.1)
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                Active preview builds across open exploration topics · launch a
+                QA desk or capture annotated bugs directly
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-zinc-500">
+              {String(qaPreviews.length)} candidate(s)
+            </span>
+          </div>
+
+          {qaPreviewsQuery.isError ? (
+            <p role="alert" className="text-red-400">
+              {extractApiErrorMessage(
+                qaPreviewsQuery.error,
+                "Failed to load QA previews",
+              )}
+            </p>
+          ) : qaPreviewsQuery.isPending ? (
+            <p className="py-6 text-zinc-500">Loading QA previews...</p>
+          ) : qaPreviews.length === 0 ? (
+            <p className="py-6 text-zinc-500">
+              No ready or exploring candidates across open topics yet.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+              <div className="space-y-1.5 lg:col-span-5">
+                {qaPreviews.map((cand) => {
+                  const selected =
+                    selectedQaCandidate?.candidateId === cand.candidateId;
+                  return (
+                    <button
+                      key={cand.candidateId}
+                      type="button"
+                      onClick={() => {
+                        setSelectedQaCandidateId(cand.candidateId);
+                        setQaHeatmap(false);
+                      }}
+                      className={`w-full space-y-1 border p-3 text-left transition-colors ${
+                        selected
+                          ? "border-zinc-500 bg-zinc-900 text-zinc-100"
+                          : "border-zinc-800/80 bg-zinc-950 text-zinc-300 hover:border-zinc-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-zinc-100">
+                          {cand.label}
+                        </span>
+                        <span className="border border-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
+                          {cand.artifactType} · {cand.artifactStatus}
+                        </span>
+                      </div>
+                      <p className="truncate font-mono text-[11px] text-zinc-400">
+                        {cand.topicTitle} · {cand.branchName}
+                      </p>
+                      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                        <span>by {cand.memberDisplayName || "teammate"}</span>
+                        <span className="font-mono">
+                          {String(cand.openBugCount)} open bug(s)
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {selectedQaCandidate !== undefined && (
+                <div className="space-y-3 border border-zinc-800 bg-zinc-950 p-3.5 lg:col-span-7">
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        {selectedQaCandidate.artifactType === "mobile" ? (
+                          <SmartphoneIcon className="h-4 w-4 text-zinc-300" />
+                        ) : selectedQaCandidate.artifactType === "desktop" ? (
+                          <MonitorIcon className="h-4 w-4 text-zinc-300" />
+                        ) : (
+                          <TerminalIcon className="h-4 w-4 text-zinc-300" />
+                        )}
+                        <h3 className="text-sm font-medium text-zinc-100">
+                          {selectedQaCandidate.label}
+                        </h3>
+                      </div>
+                      <p className="font-mono text-[11px] text-zinc-400">
+                        {selectedQaCandidate.branchName}
+                        {selectedQaCandidate.platform !== ""
+                          ? ` · ${selectedQaCandidate.platform}`
+                          : ""}
+                        {selectedQaCandidate.commitSha !== ""
+                          ? ` · ${selectedQaCandidate.commitSha.slice(0, 8)}`
+                          : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(selectedQaCandidate.previewUrl.startsWith("https://") ||
+                        selectedQaCandidate.previewUrl.startsWith("http://") ||
+                        selectedQaCandidate.installBinaryUrl.startsWith(
+                          "https://",
+                        ) ||
+                        selectedQaCandidate.installBinaryUrl.startsWith(
+                          "http://",
+                        )) && (
+                        <a
+                          href={
+                            selectedQaCandidate.previewUrl !== ""
+                              ? selectedQaCandidate.previewUrl
+                              : selectedQaCandidate.installBinaryUrl
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 border border-zinc-700 px-2.5 py-1 text-zinc-200 hover:bg-zinc-900"
+                        >
+                          {selectedQaCandidate.installBinaryUrl !== "" &&
+                          selectedQaCandidate.previewUrl === "" ? (
+                            <DownloadIcon className="h-3 w-3" />
+                          ) : (
+                            <ExternalLinkIcon className="h-3 w-3" />
+                          )}
+                          <span>Open Preview</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        disabled={launchQaDeskMutation.isPending}
+                        onClick={() => {
+                          launchQaDeskMutation.mutate(selectedQaCandidate);
+                        }}
+                        className="inline-flex items-center gap-1 border border-zinc-300 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                      >
+                        <PlayIcon className="h-3 w-3" />
+                        <span>Launch QA Desk</span>
+                      </button>
+                      {onOpenReportBug !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenReportBug({
+                                candidateId: selectedQaCandidate.candidateId,
+                                branchName: selectedQaCandidate.branchName,
+                                ...(selectedQaCandidate.repoId !== undefined
+                                  ? { repoId: selectedQaCandidate.repoId }
+                                  : {}),
+                                ...(selectedQaCandidate.commitSha !== ""
+                                  ? { commitSha: selectedQaCandidate.commitSha }
+                                  : {}),
+                                ...(selectedQaCandidate.previewUrl !== ""
+                                  ? {
+                                      previewUrl:
+                                        selectedQaCandidate.previewUrl,
+                                    }
+                                  : {}),
+                                defaultTitle: `Bug on ${selectedQaCandidate.label}`,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 border border-zinc-700 px-2.5 py-1 text-zinc-200 hover:bg-zinc-900"
+                          >
+                            <BugIcon className="h-3 w-3" />
+                            <span>Report Bug</span>
+                          </button>
+                        )}
+                    </div>
+                  </div>
+
+                  {selectedQaCandidate.pixelDiffHeatmapUrl !== "" && (
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQaHeatmap((prev) => !prev);
+                        }}
+                        className="border border-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-900"
+                      >
+                        {qaHeatmap ? "Hide Pixel Diff" : "Show Pixel Diff"}
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedQaCandidate.recordingUrl !== "" ? (
+                    <div className="space-y-1 border border-zinc-800 bg-black p-2">
+                      <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
+                        <VideoIcon className="h-3 w-3" />
+                        <span>Recording Playback</span>
+                      </div>
+                      <video
+                        controls
+                        src={selectedQaCandidate.recordingUrl}
+                        className="max-h-48 w-full"
+                      />
+                    </div>
+                  ) : (qaHeatmap &&
+                      selectedQaCandidate.pixelDiffHeatmapUrl !== "") ||
+                    selectedQaCandidate.screenshots.length > 0 ||
+                    selectedQaCandidate.screenshotUrl !== "" ? (
+                    <img
+                      src={
+                        qaHeatmap &&
+                        selectedQaCandidate.pixelDiffHeatmapUrl !== ""
+                          ? selectedQaCandidate.pixelDiffHeatmapUrl
+                          : (selectedQaCandidate.screenshots[0] ??
+                            selectedQaCandidate.screenshotUrl)
+                      }
+                      alt={`${selectedQaCandidate.label} QA preview`}
+                      className="max-h-56 w-full border border-zinc-800 bg-zinc-900 object-contain"
+                    />
+                  ) : (
+                    <div className="border border-zinc-800/80 bg-zinc-900/30 p-3 font-mono text-[11px] text-zinc-400">
+                      Host: {selectedQaCandidate.canonicalPreviewHost || "n/a"} ·
+                      Workspace status: {selectedQaCandidate.workspaceStatus}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 border-t border-zinc-800/80 pt-2.5">
+                    <div className="flex items-center justify-between text-zinc-400">
+                      <span>Linked Bug Reports</span>
+                      <span className="font-mono">
+                        {String(candidateBugs.length)}
+                      </span>
+                    </div>
+                    {candidateBugs.length === 0 ? (
+                      <p className="text-zinc-500">
+                        No bugs recorded for this candidate yet.
+                      </p>
+                    ) : (
+                      <ul className="divide-y divide-zinc-800/70 border border-zinc-800/70">
+                        {candidateBugs.map((bug) => (
+                          <li
+                            key={bug.id}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                          >
+                            <span className="min-w-0 truncate text-zinc-200">
+                              <span className="mr-1.5 font-mono text-zinc-500">
+                                #{String(bug.taskSeqNumber)}
+                              </span>
+                              {bug.taskTitle}
+                            </span>
+                            {onOpenBugDetail !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onOpenBugDetail({ bugId: bug.id });
+                                }}
+                                className="shrink-0 border border-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-900"
+                              >
+                                Inspect
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      ) : workspacesQuery.isPending ? (
         <p className="py-8 text-xs text-zinc-500">Loading My Desk...</p>
       ) : activeWorkspace === undefined ? (
         <div className="border border-zinc-800/80 bg-zinc-900/20 p-6 text-xs text-zinc-400">
@@ -1153,10 +1594,23 @@ export function MyDeskView({
                 </p>
               )}
               {rightTab === "preview" && (
-                <p>
-                  Preview artifacts and route checks arrive in Slice 3 (Branch
-                  Arena).
-                </p>
+                <div className="space-y-2">
+                  <p>
+                    Preview artifacts and side-by-side comparison live in Branch
+                    Arena.
+                  </p>
+                  {qaDeskEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeskMode("qa_previews");
+                      }}
+                      className="border border-zinc-700 px-2.5 py-1 text-zinc-200 hover:bg-zinc-900"
+                    >
+                      Open QA Previews ({String(qaPreviews.length)})
+                    </button>
+                  )}
+                </div>
               )}
               {rightTab === "docs" && (
                 <p>

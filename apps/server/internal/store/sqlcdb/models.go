@@ -78,20 +78,40 @@ type HymnArenaVote struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type HymnBugReport struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	TaskID            pgtype.UUID        `json:"task_id"`
+	CandidateID       pgtype.UUID        `json:"candidate_id"`
+	ReporterMemberID  pgtype.UUID        `json:"reporter_member_id"`
+	PreviewUrl        string             `json:"preview_url"`
+	BranchName        string             `json:"branch_name"`
+	CommitSha         string             `json:"commit_sha"`
+	Viewport          string             `json:"viewport"`
+	UserAgent         string             `json:"user_agent"`
+	ReproSteps        string             `json:"repro_steps"`
+	ScreenshotDataUrl string             `json:"screenshot_data_url"`
+	AnnotationsJson   string             `json:"annotations_json"`
+	ConsoleErrorsJson string             `json:"console_errors_json"`
+	NetworkErrorsJson string             `json:"network_errors_json"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
 type HymnGitRepository struct {
-	ID                    pgtype.UUID        `json:"id"`
-	TeamID                pgtype.UUID        `json:"team_id"`
-	Provider              string             `json:"provider"`
-	Name                  string             `json:"name"`
-	RemoteUrl             string             `json:"remote_url"`
-	Owner                 string             `json:"owner"`
-	RepoName              string             `json:"repo_name"`
-	DefaultBranch         string             `json:"default_branch"`
-	EncryptedAccessToken  string             `json:"encrypted_access_token"`
-	LastSyncedEventCursor string             `json:"last_synced_event_cursor"`
-	LastCommitSha         string             `json:"last_commit_sha"`
-	LastSyncedAt          pgtype.Timestamptz `json:"last_synced_at"`
-	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	ID                       pgtype.UUID        `json:"id"`
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	Provider                 string             `json:"provider"`
+	Name                     string             `json:"name"`
+	RemoteUrl                string             `json:"remote_url"`
+	Owner                    string             `json:"owner"`
+	RepoName                 string             `json:"repo_name"`
+	DefaultBranch            string             `json:"default_branch"`
+	EncryptedAccessToken     string             `json:"encrypted_access_token"`
+	LastSyncedEventCursor    string             `json:"last_synced_event_cursor"`
+	LastCommitSha            string             `json:"last_commit_sha"`
+	LastSyncedAt             pgtype.Timestamptz `json:"last_synced_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	EncryptedCiWebhookSecret string             `json:"encrypted_ci_webhook_secret"`
 }
 
 type HymnGitSyncEvent struct {
@@ -188,18 +208,24 @@ type HymnPersonalWorkspace struct {
 }
 
 type HymnPreviewArtifact struct {
-	ID                 pgtype.UUID        `json:"id"`
-	TeamID             pgtype.UUID        `json:"team_id"`
-	CandidateID        pgtype.UUID        `json:"candidate_id"`
-	ArtifactType       string             `json:"artifact_type"`
-	Status             string             `json:"status"`
-	PreviewUrl         string             `json:"preview_url"`
-	ScreenshotUrl      string             `json:"screenshot_url"`
-	OpenapiDiffJson    string             `json:"openapi_diff_json"`
-	PerfMetricsJson    string             `json:"perf_metrics_json"`
-	SampleResponseJson string             `json:"sample_response_json"`
-	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	TeamID              pgtype.UUID        `json:"team_id"`
+	CandidateID         pgtype.UUID        `json:"candidate_id"`
+	ArtifactType        string             `json:"artifact_type"`
+	Status              string             `json:"status"`
+	PreviewUrl          string             `json:"preview_url"`
+	ScreenshotUrl       string             `json:"screenshot_url"`
+	OpenapiDiffJson     string             `json:"openapi_diff_json"`
+	PerfMetricsJson     string             `json:"perf_metrics_json"`
+	SampleResponseJson  string             `json:"sample_response_json"`
+	CreatedByMemberID   pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	CommitSha           string             `json:"commit_sha"`
+	Platform            string             `json:"platform"`
+	ScreenshotsJson     string             `json:"screenshots_json"`
+	PixelDiffHeatmapUrl string             `json:"pixel_diff_heatmap_url"`
+	RecordingUrl        string             `json:"recording_url"`
+	InstallBinaryUrl    string             `json:"install_binary_url"`
 }
 
 type HymnProxyAuditLog struct {

@@ -48,8 +48,33 @@ func TestValidateArtifactURLAndJSON(t *testing.T) {
 	if _, err := preview.ValidateArtifactURL("http://169.254.169.254/latest/meta-data"); !errors.Is(err, preview.ErrInvalidPreviewURL) {
 		t.Fatalf("ValidateArtifactURL(metadata) err = %v, want ErrInvalidPreviewURL", err)
 	}
+	if _, err := preview.ValidateArtifactURL("http://127.0.0.1:8080/secret"); !errors.Is(err, preview.ErrInvalidPreviewURL) {
+		t.Fatalf("ValidateArtifactURL(loopback) err = %v, want ErrInvalidPreviewURL", err)
+	}
+	if _, err := preview.ValidateArtifactURL("http://10.0.0.5/internal"); !errors.Is(err, preview.ErrInvalidPreviewURL) {
+		t.Fatalf("ValidateArtifactURL(private) err = %v, want ErrInvalidPreviewURL", err)
+	}
+	if _, err := preview.ValidateArtifactURL("http://localhost/admin"); !errors.Is(err, preview.ErrInvalidPreviewURL) {
+		t.Fatalf("ValidateArtifactURL(localhost) err = %v, want ErrInvalidPreviewURL", err)
+	}
 	if _, err := preview.ValidateArtifactURL("javascript:alert(1)"); !errors.Is(err, preview.ErrInvalidPreviewURL) {
 		t.Fatalf("ValidateArtifactURL(js) err = %v, want ErrInvalidPreviewURL", err)
+	}
+	if _, err := preview.ValidateArtifactURL("data:text/html,<script>alert(1)</script>"); !errors.Is(err, preview.ErrInvalidPreviewURL) {
+		t.Fatalf("ValidateArtifactURL(data) err = %v, want ErrInvalidPreviewURL", err)
+	}
+
+	if got, err := preview.ValidateScreenshotDataURL("data:image/png;base64,iVBORw0KGgo="); err != nil || got == "" {
+		t.Fatalf("ValidateScreenshotDataURL(png) = %q, err = %v", got, err)
+	}
+	if _, err := preview.ValidateScreenshotDataURL("data:image/svg+xml;base64,PHN2Zz4="); !errors.Is(err, preview.ErrInvalidScreenshotData) {
+		t.Fatalf("ValidateScreenshotDataURL(svg) err = %v, want ErrInvalidScreenshotData", err)
+	}
+	if got, err := preview.ValidateJSONArrayPayload("", preview.MaxBugJSONArrayBytes); err != nil || got != "[]" {
+		t.Fatalf("ValidateJSONArrayPayload(empty) = %q, err = %v", got, err)
+	}
+	if _, err := preview.ValidateJSONArrayPayload("{}", preview.MaxBugJSONArrayBytes); !errors.Is(err, preview.ErrInvalidArtifactJSON) {
+		t.Fatalf("ValidateJSONArrayPayload(object) err = %v, want ErrInvalidArtifactJSON", err)
 	}
 
 	if got, err := preview.ValidateJSONPayload(`{"qps":1420,"p99_ms":18}`, preview.MaxArtifactJSONBytes); err != nil || got == "" {

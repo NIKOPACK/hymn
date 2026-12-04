@@ -24,7 +24,7 @@ INSERT INTO hymn.git_repositories (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, team_id, provider, name, remote_url, owner, repo_name, default_branch,
-          encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at
+          encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at, encrypted_ci_webhook_secret
 `
 
 type CreateGitRepositoryParams struct {
@@ -64,13 +64,14 @@ func (q *Queries) CreateGitRepository(ctx context.Context, arg CreateGitReposito
 		&i.LastCommitSha,
 		&i.LastSyncedAt,
 		&i.CreatedAt,
+		&i.EncryptedCiWebhookSecret,
 	)
 	return i, err
 }
 
 const getGitRepository = `-- name: GetGitRepository :one
 SELECT id, team_id, provider, name, remote_url, owner, repo_name, default_branch,
-       encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at
+       encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at, encrypted_ci_webhook_secret
 FROM hymn.git_repositories
 WHERE team_id = $1 AND id = $2
 `
@@ -97,6 +98,36 @@ func (q *Queries) GetGitRepository(ctx context.Context, arg GetGitRepositoryPara
 		&i.LastCommitSha,
 		&i.LastSyncedAt,
 		&i.CreatedAt,
+		&i.EncryptedCiWebhookSecret,
+	)
+	return i, err
+}
+
+const getGitRepositoryByID = `-- name: GetGitRepositoryByID :one
+SELECT id, team_id, provider, name, remote_url, owner, repo_name, default_branch,
+       encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at, encrypted_ci_webhook_secret
+FROM hymn.git_repositories
+WHERE id = $1
+`
+
+func (q *Queries) GetGitRepositoryByID(ctx context.Context, id pgtype.UUID) (HymnGitRepository, error) {
+	row := q.db.QueryRow(ctx, getGitRepositoryByID, id)
+	var i HymnGitRepository
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.Provider,
+		&i.Name,
+		&i.RemoteUrl,
+		&i.Owner,
+		&i.RepoName,
+		&i.DefaultBranch,
+		&i.EncryptedAccessToken,
+		&i.LastSyncedEventCursor,
+		&i.LastCommitSha,
+		&i.LastSyncedAt,
+		&i.CreatedAt,
+		&i.EncryptedCiWebhookSecret,
 	)
 	return i, err
 }
@@ -131,7 +162,7 @@ func (q *Queries) InsertGitSyncEvent(ctx context.Context, arg InsertGitSyncEvent
 
 const listGitRepositories = `-- name: ListGitRepositories :many
 SELECT id, team_id, provider, name, remote_url, owner, repo_name, default_branch,
-       encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at
+       encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at, encrypted_ci_webhook_secret
 FROM hymn.git_repositories
 WHERE team_id = $1
 ORDER BY created_at ASC, id ASC
@@ -160,6 +191,7 @@ func (q *Queries) ListGitRepositories(ctx context.Context, teamID pgtype.UUID) (
 			&i.LastCommitSha,
 			&i.LastSyncedAt,
 			&i.CreatedAt,
+			&i.EncryptedCiWebhookSecret,
 		); err != nil {
 			return nil, err
 		}
@@ -206,6 +238,42 @@ func (q *Queries) ListGitSyncEvents(ctx context.Context, repoID pgtype.UUID) ([]
 	return items, nil
 }
 
+const setGitRepositoryCIWebhookSecret = `-- name: SetGitRepositoryCIWebhookSecret :one
+UPDATE hymn.git_repositories
+SET encrypted_ci_webhook_secret = $3
+WHERE team_id = $1 AND id = $2
+RETURNING id, team_id, provider, name, remote_url, owner, repo_name, default_branch,
+          encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at, encrypted_ci_webhook_secret
+`
+
+type SetGitRepositoryCIWebhookSecretParams struct {
+	TeamID                   pgtype.UUID `json:"team_id"`
+	ID                       pgtype.UUID `json:"id"`
+	EncryptedCiWebhookSecret string      `json:"encrypted_ci_webhook_secret"`
+}
+
+func (q *Queries) SetGitRepositoryCIWebhookSecret(ctx context.Context, arg SetGitRepositoryCIWebhookSecretParams) (HymnGitRepository, error) {
+	row := q.db.QueryRow(ctx, setGitRepositoryCIWebhookSecret, arg.TeamID, arg.ID, arg.EncryptedCiWebhookSecret)
+	var i HymnGitRepository
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.Provider,
+		&i.Name,
+		&i.RemoteUrl,
+		&i.Owner,
+		&i.RepoName,
+		&i.DefaultBranch,
+		&i.EncryptedAccessToken,
+		&i.LastSyncedEventCursor,
+		&i.LastCommitSha,
+		&i.LastSyncedAt,
+		&i.CreatedAt,
+		&i.EncryptedCiWebhookSecret,
+	)
+	return i, err
+}
+
 const updateGitRepositoryBookmark = `-- name: UpdateGitRepositoryBookmark :one
 UPDATE hymn.git_repositories
 SET last_synced_event_cursor = $2,
@@ -213,7 +281,7 @@ SET last_synced_event_cursor = $2,
     last_synced_at = now()
 WHERE id = $1
 RETURNING id, team_id, provider, name, remote_url, owner, repo_name, default_branch,
-          encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at
+          encrypted_access_token, last_synced_event_cursor, last_commit_sha, last_synced_at, created_at, encrypted_ci_webhook_secret
 `
 
 type UpdateGitRepositoryBookmarkParams struct {
@@ -239,6 +307,7 @@ func (q *Queries) UpdateGitRepositoryBookmark(ctx context.Context, arg UpdateGit
 		&i.LastCommitSha,
 		&i.LastSyncedAt,
 		&i.CreatedAt,
+		&i.EncryptedCiWebhookSecret,
 	)
 	return i, err
 }

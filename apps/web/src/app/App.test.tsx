@@ -2547,3 +2547,536 @@ describe("App Slice 6 Blueprints, Snapshot Relay & Local IDE Bridge", () => {
     expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
   });
 });
+describe("App Slice 7 Hybrid Artifacts, QA Dual Desk & Bug Floating Ball", () => {
+  it("renders mobile/desktop Arena frames, QA Previews gated on qa_desk_view, Bug Capture modal & Bug Detail drawer gated on bug_floating_ball", async () => {
+    const baseTeam = sampleTeams[0];
+    if (baseTeam === undefined) {
+      throw new Error("missing sample team");
+    }
+    let currentTeam = {
+      ...baseTeam,
+      enabledCapabilities: [
+        "team_space_core",
+        "model_auth_core",
+        "simple_task_board",
+        "task_branch_launch",
+        "my_desk_cli",
+        "branch_arena_core",
+        "preview_artifacts",
+      ],
+    };
+
+    const topicId = "77777777-7777-4777-8777-777777777771";
+    const mobileCandId = "77777777-7777-4777-8777-777777777772";
+    const desktopCandId = "77777777-7777-4777-8777-777777777773";
+    const repoId = "77777777-7777-4777-8777-777777777774";
+
+    const repos = [
+      {
+        id: repoId,
+        teamId: currentTeam.id,
+        provider: "github",
+        name: "acme/hybrid-app",
+        remoteUrl: "https://github.com/acme/hybrid-app",
+        owner: "acme",
+        repoName: "hybrid-app",
+        defaultBranch: "main",
+        hasAccessToken: true,
+        hasCiWebhookSecret: false,
+        lastSyncedEventCursor: "",
+        lastCommitSha: "abc1234",
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    const topics = [
+      {
+        id: topicId,
+        teamId: currentTeam.id,
+        repoId,
+        title: "Mobile & Desktop Checkout Refresh",
+        description: "Verify iOS and macOS builds",
+        baseBranch: "main",
+        baseCommitSha: "abc1234",
+        status: "open",
+        candidateCount: 2,
+        voteCount: 0,
+        createdByMemberId: currentTeam.currentMemberId,
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    const candidates = [
+      {
+        id: mobileCandId,
+        teamId: currentTeam.id,
+        topicId,
+        memberId: currentTeam.currentMemberId,
+        memberDisplayName: "Alice",
+        branchName: "arena/ios-checkout",
+        label: "iOS Checkout",
+        previewContainerId: "",
+        previewRouteSlug: "arena-ios01",
+        canonicalPreviewHost: "arena-ios01.preview.localhost",
+        status: "ready",
+        cleanupStatus: "none",
+        cleanupError: "",
+        voteCount: 0,
+        callerVoted: false,
+        artifacts: [
+          {
+            id: "art-mob-1",
+            teamId: currentTeam.id,
+            candidateId: mobileCandId,
+            artifactType: "mobile",
+            status: "ready",
+            previewUrl: "https://arena-ios01.preview.hymn.test",
+            screenshotUrl: "",
+            commitSha: "deadbeef1234",
+            platform: "ios",
+            screenshots: ["https://cdn.example.com/ios-1.png"],
+            pixelDiffHeatmapUrl: "https://cdn.example.com/ios-diff.png",
+            recordingUrl: "",
+            installBinaryUrl: "https://cdn.example.com/app.ipa",
+            openapiDiffJson: "",
+            perfMetricsJson: "",
+            sampleResponseJson: "",
+            createdByMemberId: currentTeam.currentMemberId,
+            createdAt: "2026-12-04T00:00:00Z",
+          },
+        ],
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: desktopCandId,
+        teamId: currentTeam.id,
+        topicId,
+        memberId: currentTeam.currentMemberId,
+        memberDisplayName: "Alice",
+        branchName: "arena/macos-checkout",
+        label: "macOS Electron",
+        previewContainerId: "",
+        previewRouteSlug: "arena-mac01",
+        canonicalPreviewHost: "arena-mac01.preview.localhost",
+        status: "ready",
+        cleanupStatus: "none",
+        cleanupError: "",
+        voteCount: 0,
+        callerVoted: false,
+        artifacts: [
+          {
+            id: "art-desk-1",
+            teamId: currentTeam.id,
+            candidateId: desktopCandId,
+            artifactType: "desktop",
+            status: "ready",
+            previewUrl: "",
+            screenshotUrl: "",
+            commitSha: "cafe9876",
+            platform: "macos",
+            screenshots: [
+              "https://cdn.example.com/mac-1.png",
+              "https://cdn.example.com/mac-2.png",
+            ],
+            pixelDiffHeatmapUrl: "",
+            recordingUrl: "",
+            installBinaryUrl: "https://cdn.example.com/app.dmg",
+            openapiDiffJson: "",
+            perfMetricsJson: "",
+            sampleResponseJson: "",
+            createdByMemberId: currentTeam.currentMemberId,
+            createdAt: "2026-12-04T00:00:00Z",
+          },
+        ],
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    const tasks: Array<Record<string, unknown>> = [
+      {
+        id: "task-regular-1",
+        teamId: currentTeam.id,
+        seqNumber: 1,
+        externalIssueId: "",
+        title: "Refactor checkout reducer",
+        description: "",
+        kind: "task",
+        status: "todo",
+        priority: "medium",
+        branchName: "",
+        prUrl: "",
+        prStatus: "none",
+        createdByMemberId: currentTeam.currentMemberId,
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    const bugs: Array<Record<string, unknown>> = [];
+    const workspaces: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (
+          init?.method ??
+          (typeof input !== "string" && !(input instanceof URL)
+            ? input.method
+            : "GET")
+        ).toUpperCase();
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return jsonResponse({
+            user: {
+              id: "99999999-9999-9999-9999-999999999999",
+              email: "alice@hymn.dev",
+              displayName: "Alice",
+              createdAt: "2026-12-04T00:00:00Z",
+            },
+            teams: [currentTeam],
+          });
+        }
+
+        if (url.endsWith("/api/v1/capabilities")) {
+          return jsonResponse({
+            items: [
+              {
+                key: "team_space_core",
+                featureId: "F1.1",
+                release: "v0.1",
+                defaultEnabled: true,
+                shipped: true,
+              },
+              {
+                key: "qa_desk_view",
+                featureId: "F5.1",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "bug_floating_ball",
+                featureId: "F5.2",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+            ],
+          });
+        }
+
+        for (const capKey of ["qa_desk_view", "bug_floating_ball"]) {
+          if (
+            url.endsWith(`/teams/${currentTeam.id}/capabilities/${capKey}`) &&
+            method === "PATCH"
+          ) {
+            currentTeam = {
+              ...currentTeam,
+              enabledCapabilities: [...currentTeam.enabledCapabilities, capKey],
+            };
+            return jsonResponse(currentTeam);
+          }
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/repos`) && method === "GET") {
+          return jsonResponse({ items: repos });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/repos/${repoId}/ci-secret`) &&
+          method === "POST"
+        ) {
+          return jsonResponse({
+            repoId,
+            ciWebhookSecret: "hmac-secret-once-1234",
+            hasCiWebhookSecret: true,
+          });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/tasks`) && method === "GET") {
+          return jsonResponse({ items: tasks });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/workspaces`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({ items: workspaces });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/workspaces`) &&
+          method === "POST"
+        ) {
+          const body = await readRequestJson<{
+            name: string;
+            branchName: string;
+          }>(input, init);
+          const created = {
+            id: "ws-qa-1111",
+            teamId: currentTeam.id,
+            memberId: currentTeam.currentMemberId,
+            name: body.name,
+            branchName: body.branchName,
+            status: "running",
+            harnessType: "t3_code",
+            harnessUrl: "https://coder.test/@me/qa-ws",
+            credentialMountPolicy: "per_member_volume",
+            directLoginAllowed: true,
+            upstreamSecretsInWorkspace: false,
+            cpuMillicores: 2000,
+            memoryMb: 2048,
+            idleTimeoutMinutes: 30,
+            lastActiveAt: "2026-12-04T00:00:00Z",
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          workspaces.push(created);
+          return jsonResponse(
+            { workspace: created, sleptWorkspaceIds: [] },
+            201,
+          );
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/arena/topics`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({ items: topics });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/arena/topics/${topicId}`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({
+            topic: topics[0],
+            candidates,
+            pins: [],
+          });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/qa/previews`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({
+            items: [
+              {
+                candidateId: mobileCandId,
+                teamId: currentTeam.id,
+                topicId,
+                topicTitle: topics[0]?.title ?? "",
+                repoId,
+                memberId: currentTeam.currentMemberId,
+                memberDisplayName: "Alice",
+                branchName: "arena/ios-checkout",
+                label: "iOS Checkout",
+                workspaceStatus: "none",
+                previewRouteSlug: "arena-ios01",
+                canonicalPreviewHost: "arena-ios01.preview.localhost",
+                candidateStatus: "ready",
+                artifactType: "mobile",
+                artifactStatus: "ready",
+                platform: "ios",
+                commitSha: "deadbeef1234",
+                previewUrl: "https://arena-ios01.preview.hymn.test",
+                screenshotUrl: "",
+                screenshots: ["https://cdn.example.com/ios-1.png"],
+                installBinaryUrl: "https://cdn.example.com/app.ipa",
+                recordingUrl: "",
+                pixelDiffHeatmapUrl: "https://cdn.example.com/ios-diff.png",
+                openBugCount: bugs.length,
+                artifacts: candidates[0]?.artifacts ?? [],
+                createdAt: "2026-12-04T00:00:00Z",
+                updatedAt: "2026-12-04T00:00:00Z",
+              },
+            ],
+          });
+        }
+
+        if (url.includes(`/teams/${currentTeam.id}/bugs`) && method === "GET") {
+          if (url.includes("taskId=")) {
+            return jsonResponse({ items: bugs });
+          }
+          const firstBugId =
+            typeof bugs[0]?.id === "string" ? bugs[0].id : "";
+          if (firstBugId !== "" && url.endsWith(`/bugs/${firstBugId}`)) {
+            return jsonResponse(bugs[0]);
+          }
+          return jsonResponse({ items: bugs });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/bugs`) && method === "POST") {
+          const body = await readRequestJson<{
+            title: string;
+            priority?: string;
+            branchName?: string;
+            commitSha?: string;
+            previewUrl?: string;
+            reproSteps?: string;
+            annotationsJson?: string;
+          }>(input, init);
+          const newTaskId = "task-bug-2";
+          const bugTask = {
+            id: newTaskId,
+            teamId: currentTeam.id,
+            repoId,
+            seqNumber: 2,
+            externalIssueId: "",
+            title: body.title,
+            description: body.reproSteps ?? "",
+            kind: "bug",
+            status: "todo",
+            priority: body.priority ?? "high",
+            branchName: body.branchName ?? "arena/ios-checkout",
+            prUrl: "",
+            prStatus: "none",
+            createdByMemberId: currentTeam.currentMemberId,
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          tasks.push(bugTask);
+          const createdBug = {
+            id: "bug-11111111-1111-4111-8111-111111111111",
+            teamId: currentTeam.id,
+            taskId: newTaskId,
+            candidateId: mobileCandId,
+            reporterMemberId: currentTeam.currentMemberId,
+            reporterDisplayName: "Alice",
+            previewUrl: body.previewUrl ?? "",
+            branchName: body.branchName ?? "arena/ios-checkout",
+            commitSha: body.commitSha ?? "deadbeef1234",
+            viewport: "1024x768",
+            userAgent: "Vitest",
+            reproSteps: body.reproSteps ?? "",
+            screenshotDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+            annotationsJson: body.annotationsJson ?? "[]",
+            consoleErrorsJson: `[{"message":"TypeError: Cannot read properties of null"}]`,
+            networkErrorsJson: `[{"url":"/api/checkout","status":500}]`,
+            taskSeqNumber: 2,
+            taskTitle: body.title,
+            taskDescription: body.reproSteps ?? "",
+            taskStatus: "todo",
+            taskPriority: body.priority ?? "high",
+            taskRepoId: repoId,
+            createdAt: "2026-12-04T00:00:00Z",
+          };
+          bugs.push(createdBug);
+          return jsonResponse(createdBug, 201);
+        }
+
+        return jsonResponse({ items: [] });
+      }),
+    );
+
+    const { container } = render(<App />);
+    await screen.findByText("No personal workspace running yet.");
+
+    // Day-0: QA Previews tab is hidden when qa_desk_view is disabled.
+    expect(screen.queryByRole("tab", { name: /QA Previews/i })).toBeNull();
+
+    // Navigate to Branch Arena -> Arena gallery: Report Bug is hidden when bug_floating_ball is off,
+    // while hybrid mobile/desktop artifacts still render cleanly.
+    fireEvent.click(screen.getByRole("button", { name: "Branch Arena" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Arena" }));
+    await screen.findByText("iOS Checkout");
+    expect(screen.queryByRole("button", { name: "Report Bug" })).toBeNull();
+    expect(screen.getByText(/Mobile \(ios\)/)).toBeTruthy();
+    expect(screen.getByText(/Desktop \(macos\)/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Install Build" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Download Binary" })).toBeTruthy();
+
+    // Toggle mobile pixel-diff heatmap + desktop screenshot slider.
+    fireEvent.click(screen.getByRole("button", { name: "Show Pixel Diff" }));
+    expect(screen.getByRole("button", { name: "Hide Pixel Diff" })).toBeTruthy();
+    const slider = screen.getByLabelText(
+      "Desktop screenshot slider for macOS Electron",
+    );
+    fireEvent.change(slider, { target: { value: "1" } });
+    expect(screen.getByText("Screenshot 2 / 2")).toBeTruthy();
+
+    // Enable qa_desk_view and bug_floating_ball in Capability Blocks Settings.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle qa_desk_view" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle bug_floating_ball" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close settings drawer" }),
+    );
+
+    // Report Bug button now appears in Branch Arena -> open BugCaptureModal and submit a bug.
+    const reportBtns = await screen.findAllByRole("button", {
+      name: "Report Bug",
+    });
+    const firstReportBtn = reportBtns[0];
+    expect(firstReportBtn).toBeTruthy();
+    if (firstReportBtn !== undefined) {
+      fireEvent.click(firstReportBtn);
+    }
+    await screen.findByRole("dialog", { name: "Report bug with annotation" });
+    fireEvent.change(screen.getByLabelText("Summary"), {
+      target: { value: "Checkout Pay button clipped on 390px" },
+    });
+    fireEvent.change(screen.getByLabelText("Repro steps"), {
+      target: { value: "1. Open /checkout on iOS" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Submit Bug" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Report bug with annotation" }),
+      ).toBeNull();
+    });
+
+    // Switch to Tasks tab: test Bugs filter, Bug Detail drawer, and CI Secret rotation.
+    fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
+    await screen.findByText("Refactor checkout reducer");
+    await screen.findByText("Checkout Pay button clipped on 390px");
+
+    fireEvent.click(screen.getByRole("button", { name: /Bugs \(1\)/i }));
+    expect(screen.queryByText("Refactor checkout reducer")).toBeNull();
+    expect(
+      screen.getByText("Checkout Pay button clipped on 390px"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Bug Detail" }));
+    const drawer = await screen.findByRole("dialog", {
+      name: "Bug report detail",
+    });
+    await screen.findByText(/TypeError: Cannot read properties/);
+    expect(drawer.textContent).toContain("500 · /api/checkout");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close bug detail drawer" }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Rotate CI secret for acme/hybrid-app",
+      }),
+    );
+    await screen.findByText("hmac-secret-once-1234");
+
+    // Switch to My Desk -> QA Previews tab -> verify Open Preview, Report Bug, and Launch QA Desk.
+    fireEvent.click(screen.getByRole("button", { name: "My Desk" }));
+    const qaTab = await screen.findByRole("tab", { name: /QA Previews/i });
+    fireEvent.click(qaTab);
+    await screen.findByText("QA Dual Desk Previews (F5.1)");
+    expect(screen.getByRole("link", { name: "Open Preview" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Report Bug" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Launch QA Desk" }));
+    await screen.findByText(/Connected to Coder workspace/);
+
+    // Zero native emoji in rendered DOM.
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
+  });
+});

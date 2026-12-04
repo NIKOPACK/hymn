@@ -409,6 +409,7 @@ func toAPIGitRepo(r store.GitRepoRecord) GitRepository {
 		RepoName:              r.RepoName,
 		DefaultBranch:         r.DefaultBranch,
 		HasAccessToken:        r.EncryptedAccessToken != "",
+		HasCiWebhookSecret:    r.EncryptedCIWebhookSecret != "",
 		LastSyncedEventCursor: r.LastSyncedEventCursor,
 		LastCommitSha:         r.LastCommitSHA,
 		LastSyncedAt:          r.LastSyncedAt,
@@ -496,7 +497,7 @@ func strictServerHandlerOptions() StrictHTTPServerOptions {
 	}
 }
 
-// NewHTTPHandler builds the configured OpenAPI HTTP handler with session and CSRF middleware.
+// NewHTTPHandler builds the configured OpenAPI HTTP handler with session, CI HMAC, and CSRF middleware.
 func NewHTTPHandler(srv *Server) http.Handler {
 	strictHandler := NewStrictHandlerWithOptions(
 		srv,
@@ -506,5 +507,5 @@ func NewHTTPHandler(srv *Server) http.Handler {
 	baseHandler := HandlerWithOptions(strictHandler, StdHTTPServerOptions{
 		ErrorHandlerFunc: JSONStdErrorHandler,
 	})
-	return CSRFMiddleware(srv.trustedOrigins)(baseHandler)
+	return CSRFMiddleware(srv.trustedOrigins)(ciWebhookAuthMiddleware(srv)(baseHandler))
 }

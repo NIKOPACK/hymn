@@ -16,6 +16,10 @@ import {
 import { AccessResourceMapView } from "../features/access/AccessResourceMapView.tsx";
 import { AuthScreen } from "../features/auth/AuthScreen.tsx";
 import { BranchArenaView } from "../features/arena/BranchArenaView.tsx";
+import {
+  BugCaptureModal,
+  BugDetailDrawer,
+} from "../features/bugs/BugModals.tsx";
 import { MyDeskView } from "../features/desk/MyDeskView.tsx";
 import { HealthStatusCard } from "../features/health/HealthStatusCard.tsx";
 import {
@@ -32,6 +36,7 @@ import {
   TaskBoardView,
 } from "../features/tasks/TaskBoardView.tsx";
 import { TeamSwitcher } from "../features/teams/TeamSwitcher.tsx";
+import type { BugReportContext } from "../shared/bugs.ts";
 import { useKeyboardShortcuts } from "../shared/hooks/useKeyboardShortcuts.ts";
 import { BudgetRing } from "../shared/ui/BudgetRing.tsx";
 import {
@@ -133,6 +138,13 @@ function AuthenticatedShell({
   const [teamModal, setTeamModal] = useState<TeamModalMode>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [bugCaptureCtx, setBugCaptureCtx] = useState<BugReportContext | null>(
+    null,
+  );
+  const [bugDetailTarget, setBugDetailTarget] = useState<{
+    bugId: string | null;
+    taskId: string | null;
+  } | null>(null);
 
   const activeTeam: Team | undefined = useMemo(() => {
     if (session.teams.length === 0) {
@@ -289,6 +301,8 @@ function AuthenticatedShell({
     (teamId: string) => {
       setSelectedTeamId(teamId);
       setSelectedWorkspaceId(null);
+      setBugCaptureCtx(null);
+      setBugDetailTarget(null);
       writeStoredTeamId(session.user.id, teamId);
       void queryClient.invalidateQueries({ queryKey: ["team-members"] });
       void queryClient.invalidateQueries({ queryKey: ["team-invites"] });
@@ -307,6 +321,10 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["team-blueprints"] });
       void queryClient.invalidateQueries({ queryKey: ["team-snapshots"] });
       void queryClient.invalidateQueries({ queryKey: ["ide-sessions"] });
+      void queryClient.invalidateQueries({ queryKey: ["qa-previews"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-bugs"] });
+      void queryClient.invalidateQueries({ queryKey: ["bug-detail"] });
+      void queryClient.invalidateQueries({ queryKey: ["bug-by-task"] });
     },
     [queryClient, session.user.id],
   );
@@ -353,6 +371,8 @@ function AuthenticatedShell({
     setCreateTaskOpen(false);
     setTeamModal(null);
     setSettingsOpen(false);
+    setBugCaptureCtx(null);
+    setBugDetailTarget(null);
   }, []);
 
   const toggleCommandPalette = useCallback(() => {
@@ -387,7 +407,12 @@ function AuthenticatedShell({
   );
 
   const modalOpen =
-    settingsOpen || commandOpen || teamModal !== null || createTaskOpen;
+    settingsOpen ||
+    commandOpen ||
+    teamModal !== null ||
+    createTaskOpen ||
+    bugCaptureCtx !== null ||
+    bugDetailTarget !== null;
 
   const shortcutOptions = useMemo(
     () => ({
@@ -428,11 +453,21 @@ function AuthenticatedShell({
         }
         if (settingsOpen) {
           setSettingsOpen(false);
+          return;
+        }
+        if (bugCaptureCtx !== null) {
+          setBugCaptureCtx(null);
+          return;
+        }
+        if (bugDetailTarget !== null) {
+          setBugDetailTarget(null);
         }
       },
     }),
     [
       activeTeam,
+      bugCaptureCtx,
+      bugDetailTarget,
       canSeeAccess,
       canSeeArena,
       canSeeDesk,
@@ -823,6 +858,17 @@ function AuthenticatedShell({
                   setActiveView("arena");
                   setArenaSubView("tasks");
                 }}
+                onOpenReportBug={(ctx) => {
+                  closeAllModals();
+                  setBugCaptureCtx(ctx);
+                }}
+                onOpenBugDetail={(target) => {
+                  closeAllModals();
+                  setBugDetailTarget({
+                    bugId: target.bugId ?? null,
+                    taskId: target.taskId ?? null,
+                  });
+                }}
               />
             ) : effectiveView === "arena" ? (
               effectiveArenaTab === "tasks" ? (
@@ -834,6 +880,10 @@ function AuthenticatedShell({
                     setSelectedWorkspaceId(workspaceId);
                     setActiveView("desk");
                   }}
+                  onOpenBugDetail={(taskId) => {
+                    closeAllModals();
+                    setBugDetailTarget({ bugId: null, taskId });
+                  }}
                 />
               ) : (
                 <BranchArenaView
@@ -842,6 +892,10 @@ function AuthenticatedShell({
                   onOpenDeskForWorkspace={(workspaceId) => {
                     setSelectedWorkspaceId(workspaceId);
                     setActiveView("desk");
+                  }}
+                  onOpenReportBug={(ctx) => {
+                    closeAllModals();
+                    setBugCaptureCtx(ctx);
                   }}
                 />
               )
@@ -910,6 +964,29 @@ function AuthenticatedShell({
         items={commands}
         onClose={() => {
           setCommandOpen(false);
+        }}
+      />
+
+      {bugCaptureCtx !== null && (
+        <BugCaptureModal
+          key={`${activeTeam.id}-${bugCaptureCtx.candidateId ?? ""}-${bugCaptureCtx.branchName ?? ""}-${bugCaptureCtx.defaultTitle ?? ""}`}
+          open
+          teamId={activeTeam.id}
+          initialContext={bugCaptureCtx}
+          onClose={() => {
+            setBugCaptureCtx(null);
+          }}
+        />
+      )}
+
+      <BugDetailDrawer
+        key={`bug-drawer-${activeTeam.id}`}
+        open={bugDetailTarget !== null}
+        teamId={activeTeam.id}
+        bugId={bugDetailTarget?.bugId ?? null}
+        taskId={bugDetailTarget?.taskId ?? null}
+        onClose={() => {
+          setBugDetailTarget(null);
         }}
       />
 

@@ -11,6 +11,7 @@ import {
   type Team,
 } from "../../api/types.ts";
 import {
+  BugIcon,
   CloseIcon,
   ExternalLinkIcon,
   FolderGitIcon,
@@ -274,12 +275,14 @@ interface TaskBoardViewProps {
   team: Team;
   onOpenCreateTask: () => void;
   onOpenDeskForWorkspace: (workspaceId: string) => void;
+  onOpenBugDetail?: (taskId: string) => void;
 }
 
 export function TaskBoardView({
   team,
   onOpenCreateTask,
   onOpenDeskForWorkspace,
+  onOpenBugDetail,
 }: TaskBoardViewProps) {
   const queryClient = useQueryClient();
   const [connectOpen, setConnectOpen] = useState(false);
@@ -290,11 +293,20 @@ export function TaskBoardView({
   const [repoToken, setRepoToken] = useState("");
   const [boardError, setBoardError] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [ciSecretNotice, setCiSecretNotice] = useState<{
+    repoLabel: string;
+    secret: string;
+  } | null>(null);
+  const [kindFilter, setKindFilter] = useState<"all" | "bug">("all");
   const [launchingTaskId, setLaunchingTaskId] = useState<string | null>(null);
 
   const launchAllowed =
     hasCapability(team, "task_branch_launch") &&
     hasCapability(team, "my_desk_cli");
+  const bugDetailsAllowed =
+    hasCapability(team, "bug_floating_ball") ||
+    hasCapability(team, "qa_desk_view");
+  const previewArtifactsEnabled = hasCapability(team, "preview_artifacts");
 
   const reposQuery = useQuery({
     queryKey: ["team-repos", team.id],
@@ -480,6 +492,42 @@ export function TaskBoardView({
     },
   });
 
+  const rotateCISecretMutation = useMutation({
+    mutationFn: async (repo: GitRepository) => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/repos/{repoId}/ci-secret",
+        { params: { path: { teamId: team.id, repoId: repo.id } } },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to rotate CI secret"),
+        );
+      }
+      return { repo, data: res.data };
+    },
+    onSuccess: ({ repo, data }) => {
+      queryClient.setQueryData<GitRepository[]>(
+        ["team-repos", team.id],
+        (prev) =>
+          prev?.map((r) =>
+            r.id === repo.id
+              ? { ...r, hasCiWebhookSecret: data.hasCiWebhookSecret }
+              : r,
+          ),
+      );
+      setCiSecretNotice({
+        repoLabel: `${repo.owner}/${repo.repoName}`,
+        secret: data.ciWebhookSecret,
+      });
+      setBoardError(null);
+    },
+    onError: (err) => {
+      setBoardError(
+        err instanceof Error ? err.message : "Failed to rotate CI secret",
+      );
+    },
+  });
+
   const handleConnectSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (
@@ -496,6 +544,9 @@ export function TaskBoardView({
 
   const repos = reposQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
+  const bugCount = tasks.filter((t) => t.kind === "bug").length;
+  const visibleTasks =
+    kindFilter === "bug" ? tasks.filter((t) => t.kind === "bug") : tasks;
 
   return (
     <div className="space-y-4">
@@ -535,12 +586,60 @@ export function TaskBoardView({
                   <RefreshIcon className="h-3 w-3" />
                   <span>Sync</span>
                 </button>
+                {previewArtifactsEnabled && (
+                  <button
+                    type="button"
+                    aria-label={`Rotate CI secret for ${r.owner}/${r.repoName}`}
+                    disabled={rotateCISecretMutation.isPending}
+                    onClick={() => {
+                      rotateCISecretMutation.mutate(r);
+                    }}
+                    className="border-l border-zinc-800 pl-2 font-mono text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-50"
+                  >
+                    CI Secret
+                  </button>
+                )}
               </div>
             ))
           )}
         </div>
 
         <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Filter task kind"
+            className="inline-flex border border-zinc-800 bg-zinc-950 p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={kindFilter === "all"}
+              onClick={() => {
+                setKindFilter("all");
+              }}
+              className={`px-2 py-0.5 ${
+                kindFilter === "all"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              All ({String(tasks.length)})
+            </button>
+            <button
+              type="button"
+              aria-pressed={kindFilter === "bug"}
+              onClick={() => {
+                setKindFilter("bug");
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 ${
+                kindFilter === "bug"
+                  ? "bg-zinc-800 text-zinc-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <BugIcon className="h-3 w-3" />
+              <span>Bugs ({String(bugCount)})</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -625,6 +724,25 @@ export function TaskBoardView({
         </form>
       )}
 
+      {ciSecretNotice !== null && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-emerald-900/70 bg-emerald-950/20 px-3 py-2 font-mono text-xs text-emerald-300">
+          <span>
+            CI HMAC secret for {ciSecretNotice.repoLabel} (shown once):{" "}
+            <strong className="text-white">{ciSecretNotice.secret}</strong>
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss CI secret notice"
+            onClick={() => {
+              setCiSecretNotice(null);
+            }}
+            className="text-emerald-300 hover:text-white"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {syncNotice !== null && (
         <p className="border border-zinc-800 bg-zinc-900/40 px-3 py-1.5 font-mono text-xs text-zinc-300">
           {syncNotice}
@@ -655,7 +773,7 @@ export function TaskBoardView({
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {COLUMNS.map((col) => {
-            const colTasks = tasks.filter((t) => t.status === col.key);
+            const colTasks = visibleTasks.filter((t) => t.status === col.key);
             return (
               <section
                 key={col.key}
@@ -733,26 +851,43 @@ export function TaskBoardView({
                             ))}
                           </select>
 
-                          {launchAllowed && (
-                            <button
-                              type="button"
-                              disabled={
-                                launchMutation.isPending &&
-                                launchingTaskId === task.id
-                              }
-                              onClick={() => {
-                                launchMutation.mutate(task.id);
-                              }}
-                              className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-900 disabled:opacity-50"
-                            >
-                              <PlayIcon className="h-3 w-3" />
-                              <span>
-                                {task.workspaceId !== undefined
-                                  ? "Open Desk"
-                                  : "Launch Desk"}
-                              </span>
-                            </button>
-                          )}
+                          <div className="flex items-center gap-1.5">
+                            {task.kind === "bug" &&
+                              bugDetailsAllowed &&
+                              onOpenBugDetail !== undefined && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onOpenBugDetail(task.id);
+                                  }}
+                                  className="inline-flex items-center gap-1 border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                                >
+                                  <BugIcon className="h-3 w-3" />
+                                  <span>Bug Detail</span>
+                                </button>
+                              )}
+
+                            {launchAllowed && (
+                              <button
+                                type="button"
+                                disabled={
+                                  launchMutation.isPending &&
+                                  launchingTaskId === task.id
+                                }
+                                onClick={() => {
+                                  launchMutation.mutate(task.id);
+                                }}
+                                className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-900 disabled:opacity-50"
+                              >
+                                <PlayIcon className="h-3 w-3" />
+                                <span>
+                                  {task.workspaceId !== undefined
+                                    ? "Open Desk"
+                                    : "Launch Desk"}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </article>
                     ))

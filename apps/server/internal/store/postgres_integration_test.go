@@ -959,4 +959,132 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if err := repo.DeleteWorkspaceBlueprint(ctx, team.ID, bpUpdated.ID); err != nil {
 		t.Fatalf("DeleteWorkspaceBlueprint() error = %v", err)
 	}
+
+	// Slice 7 PG roundtrips: encrypted_ci_webhook_secret, mobile/desktop preview_artifacts, ListQAPreviewCandidates, and bug_reports.
+	updatedRepo, err := repo.SetGitRepositoryCIWebhookSecret(ctx, team.ID, repoRec.ID, "v1:sealed-ci-secret")
+	if err != nil || updatedRepo.EncryptedCIWebhookSecret != "v1:sealed-ci-secret" {
+		t.Fatalf("SetGitRepositoryCIWebhookSecret() = %+v, err = %v", updatedRepo, err)
+	}
+	byIDRepo, err := repo.GetGitRepositoryByID(ctx, repoRec.ID)
+	if err != nil || byIDRepo.EncryptedCIWebhookSecret != "v1:sealed-ci-secret" {
+		t.Fatalf("GetGitRepositoryByID() = %+v, err = %v", byIDRepo, err)
+	}
+
+	qaTopic, err := repo.CreateArenaTopic(ctx, store.CreateArenaTopicParams{
+		TeamID:            team.ID,
+		RepoID:            repoRec.ID,
+		Title:             "Slice 7 Mobile & Desktop PG Topic",
+		BaseBranch:        "main",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaTopic(slice7) error = %v", err)
+	}
+	mobCand, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID:           team.ID,
+		TopicID:          qaTopic.ID,
+		MemberID:         team.CurrentMemberID,
+		BranchName:       "arena/pg-ios",
+		Label:            "PG iOS",
+		PreviewRouteSlug: "pg-ios-01",
+		Status:           "exploring",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(mob) error = %v", err)
+	}
+	deskCand, err := repo.CreateArenaCandidate(ctx, store.CreateArenaCandidateParams{
+		TeamID:           team.ID,
+		TopicID:          qaTopic.ID,
+		MemberID:         memberRec.ID,
+		BranchName:       "arena/pg-macos",
+		Label:            "PG macOS",
+		PreviewRouteSlug: "pg-mac-01",
+		Status:           "exploring",
+	})
+	if err != nil {
+		t.Fatalf("CreateArenaCandidate(desk) error = %v", err)
+	}
+
+	if _, err := repo.CreatePreviewArtifact(ctx, store.CreatePreviewArtifactParams{
+		TeamID:              team.ID,
+		CandidateID:         mobCand.ID,
+		ArtifactType:        "mobile",
+		Status:              "ready",
+		CommitSHA:           "abcd1234",
+		Platform:            "ios",
+		ScreenshotsJSON:     `["https://cdn.example.com/ios.png"]`,
+		PixelDiffHeatmapURL: "https://cdn.example.com/ios-diff.png",
+		InstallBinaryURL:    "https://cdn.example.com/app.ipa",
+		CreatedByMemberID:   team.CurrentMemberID,
+	}); err != nil {
+		t.Fatalf("CreatePreviewArtifact(mobile) error = %v", err)
+	}
+	if _, err := repo.CreatePreviewArtifact(ctx, store.CreatePreviewArtifactParams{
+		TeamID:            team.ID,
+		CandidateID:       deskCand.ID,
+		ArtifactType:      "desktop",
+		Status:            "ready",
+		CommitSHA:         "efgh5678",
+		Platform:          "macos",
+		ScreenshotsJSON:   `["https://cdn.example.com/mac-1.png","https://cdn.example.com/mac-2.png"]`,
+		RecordingURL:      "https://cdn.example.com/mac.mp4",
+		InstallBinaryURL:  "https://cdn.example.com/app.dmg",
+		CreatedByMemberID: memberRec.ID,
+	}); err != nil {
+		t.Fatalf("CreatePreviewArtifact(desktop) error = %v", err)
+	}
+
+	branchMatches, err := repo.FindOpenArenaCandidatesByBranch(ctx, team.ID, "arena/pg-ios")
+	if err != nil || len(branchMatches) != 1 || branchMatches[0].Candidate.ID != mobCand.ID {
+		t.Fatalf("FindOpenArenaCandidatesByBranch() = %+v, err = %v", branchMatches, err)
+	}
+	byTopicBranch, err := repo.GetArenaCandidateByTopicAndBranch(ctx, team.ID, qaTopic.ID, "arena/pg-macos")
+	if err != nil || byTopicBranch.ID != deskCand.ID {
+		t.Fatalf("GetArenaCandidateByTopicAndBranch() = %+v, err = %v", byTopicBranch, err)
+	}
+
+	bugRec, err := repo.CreateBugReportWithTask(ctx, store.CreateBugReportParams{
+		TeamID:            team.ID,
+		ReporterMemberID:  team.CurrentMemberID,
+		RepoID:            repoRec.ID,
+		CandidateID:       mobCand.ID,
+		Title:             "PG iOS checkout layout clip",
+		Description:       "Clips at 390px",
+		Priority:          "high",
+		PreviewURL:        "https://pg-ios-01.preview.localhost",
+		CommitSHA:         "abcd1234",
+		Viewport:          "390x844",
+		UserAgent:         "HymnPG/1.0",
+		ReproSteps:        "Open checkout",
+		ScreenshotDataURL: "data:image/png;base64,iVBORw0KGgo=",
+		AnnotationsJSON:   `[{"type":"rect","x":5,"y":5,"w":20,"h":20}]`,
+		ConsoleErrorsJSON: `[{"message":"err"}]`,
+		NetworkErrorsJSON: `[{"url":"/api/pay","status":500}]`,
+	})
+	if err != nil || bugRec.TaskSeqNumber == 0 || bugRec.BranchName != "arena/pg-ios" {
+		t.Fatalf("CreateBugReportWithTask() = %+v, err = %v", bugRec, err)
+	}
+
+	bugsList, err := repo.ListBugReports(ctx, team.ID)
+	if err != nil || len(bugsList) != 1 || bugsList[0].ID != bugRec.ID {
+		t.Fatalf("ListBugReports() = %+v, err = %v", bugsList, err)
+	}
+	gotBug, err := repo.GetBugReport(ctx, team.ID, bugRec.ID)
+	if err != nil || gotBug.TaskID != bugRec.TaskID {
+		t.Fatalf("GetBugReport() = %+v, err = %v", gotBug, err)
+	}
+
+	qaPreviews, err := repo.ListQAPreviewCandidates(ctx, team.ID)
+	if err != nil || len(qaPreviews) < 2 {
+		t.Fatalf("ListQAPreviewCandidates() = %+v, err = %v", qaPreviews, err)
+	}
+	var foundMobPreview bool
+	for _, qp := range qaPreviews {
+		if qp.CandidateID == mobCand.ID && qp.OpenBugCount == 1 && len(qp.Artifacts) == 1 && qp.Artifacts[0].ArtifactType == "mobile" {
+			foundMobPreview = true
+		}
+	}
+	if !foundMobPreview {
+		t.Fatalf("ListQAPreviewCandidates() missing mobile candidate with openBugCount=1: %+v", qaPreviews)
+	}
 }

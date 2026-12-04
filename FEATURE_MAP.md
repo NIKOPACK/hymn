@@ -51,6 +51,12 @@
 - `F1.4 (workspace_snapshot_handoff)`: Zero-secret workspace snapshot freeze & relay (`hymn.workspace_snapshots`, `workspace.SanitizeSnapshotPayload` enforcing `<= 2 GB` budget and recursively stripping `~/.claude`, `~/.codex`, `~/.ssh`, `.env*`, `.netrc`, `id_rsa`/`id_ed25519`, `*_KEY`/`*_SECRET`/`*_TOKEN`/`*_PASSWORD`/`*_CREDENTIAL`, `DATABASE_URL`, `LITELLM_VIRTUAL_KEY`, `CODER_SESSION_TOKEN`, PEM keys, and creator privilege metadata while logging key/path names only in `strippedSecretPaths`), 1-click `POST /snapshots/{snapshotId}/clone` with **strict caller privilege & credential rebinding** (recomputing caller's own Tree ACL `authorizedResourcePaths`, `per_member_volume` / `team_shared_locked_volume` with `staticCredentialCopyForbidden=true` or fresh caller-scoped `LITELLM_VIRTUAL_KEY` + `local_llm`), `POST /snapshots/{snapshotId}/promote` to blueprint, and `My Desk` Snapshot Relay UI.
 - `F1.8 (local_ide_bridge)`: Ephemeral Local IDE & SSH Bridge (`hymn.workspace_ide_sessions`, `GET/POST /workspaces/{workspaceId}/ide-bridge`, `DELETE .../ide-bridge/{sessionId}`) issuing short-lived SHA-256 hashed bridge sessions for `vscode`, `cursor`, `jetbrains`, and `ssh_cli` with zero server SSH keys/DB secrets mounted (`zeroSecretVerified: true`, `mountedSecretPaths: []`), workspace ownership enforcement, and `My Desk -> IDE / SSH` modal.
 
+## Implemented Engineering Capabilities (Slice 7)
+
+- `F4.2 Full (preview_artifacts)`: Hybrid Mobile & Desktop CI Artifact ingestion (`00009_hybrid_artifacts_qa_bugs.sql`: `preview_artifacts` extended for `web|api|mobile|desktop` with `commit_sha`, `platform`, `screenshots_json`, `pixel_diff_heatmap_url`, `recording_url`, `install_binary_url`; `git_repositories.encrypted_ci_webhook_secret`), `POST /api/v1/teams/{teamId}/repos/{repoId}/ci-secret` (ACL `/team/code` or `/team/governance` `ActionManage`, AES-256-GCM sealed storage, one-time plaintext return), CSRF-exempt HMAC-SHA256 `POST /api/v1/ci/artifacts` (`X-Hymn-Repo-Id` + `X-Hymn-Signature-256` constant-time `hmac.Equal` verification + strict SSRF URL rejection across all URL fields), and `BranchArenaView` mobile device frames with pixel-diff heatmap toggle & deterministic install QR badge + desktop screenshot slider, recording playback, and binary downloads.
+- `F5.1 (qa_desk_view)`: Opt-in QA Dual Desk & Preview View (`GET /api/v1/teams/{teamId}/qa/previews` gated on `qa_desk_view` + `/team/qa` `ActionView`), surfacing ready/exploring preview candidates across open topics with open bug counts, 1-click `[Launch QA Desk]`, `[Open Preview]`, `[Report Bug]`, and linked bug inspection in `MyDeskView -> QA Previews`.
+- `F5.2 (bug_floating_ball)`: Opt-in Bug Floating Ball & Annotated Bug Capture (`hymn.bug_reports`, `GET/POST /api/v1/teams/{teamId}/bugs`, `GET /api/v1/teams/{teamId}/bugs/{bugId}` atomically creating `kind='bug'` `task_cards` + `bug_reports` with `<= 2 MiB` data URL/SSRF validation & JSON array checks), zero-dependency safe-DOM vanilla JS widget (`GET /api/v1/bug-ball/sdk.js` gated on `bug_floating_ball`, Traefik preview integration comments in `deploy/traefik/dynamic.yml`), `BugCaptureModal` canvas annotation + `BugDetailDrawer` in `App`, `Report Bug` action in `BranchArenaView` / `MyDeskView`, and `Bugs` filter + `Bug Detail` action in `TaskBoardView`.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
@@ -80,8 +86,8 @@
 | F4.4 | One-Click Adopt & Cleanup | `arena_adopt_cleanup` | v0.1 | on | shipped | Branch Arena Card |
 | F4.6 | Hybrid Synthesis | `hybrid_synthesis` | v0.3 | off | planned | Branch Arena Comparator |
 | F4.7 | Shareable Review Link | `shareable_review_link` | v0.3 | off | planned | Branch Arena Top Bar |
-| F5.1 | QA Dual Desk & Preview View | `qa_desk_view` | v0.2 | off | planned | My Desk / Arena Filter |
-| F5.2 | Bug Floating Ball | `bug_floating_ball` | v0.2 | off | planned | Preview Page Overlay |
+| F5.1 | QA Dual Desk & Preview View | `qa_desk_view` | v0.2 | off | shipped | My Desk -> QA Previews |
+| F5.2 | Bug Floating Ball | `bug_floating_ball` | v0.2 | off | shipped | Preview Page Overlay / Bug Capture |
 | F5.3 | rrweb 60s Replay & Logs | `rrweb_replay` | v0.3 | off | planned | Bug Card Drawer |
 | F5.4 | Bug-to-AI Fix Handoff | `bug_to_ai_fix` | v0.3 | off | planned | Bug Card Action |
 | F8.1 | Team Bots as Members | `team_bots` | v0.3 | off | planned | Settings -> Team Members |

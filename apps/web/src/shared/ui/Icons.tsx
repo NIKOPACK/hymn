@@ -457,3 +457,51 @@ export function FileTextIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function SmartphoneIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="6" y="2.75" width="8" height="14.5" rx="1.5" />
+      <path d="M8.75 5h2.5" />
+      <path d="M9.5 14.75h1" />
+    </svg>
+  );
+}
+
+export function MonitorIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="2.75" y="3.5" width="14.5" height="9.5" rx="1.25" />
+      <path d="M7 16.5h6M10 13v3.5" />
+    </svg>
+  );
+}
+
+export function BugIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <circle cx="10" cy="6.25" r="2" />
+      <rect x="6.5" y="8" width="7" height="7.5" rx="3.25" />
+      <path d="M6.5 10.5H3.5M16.5 10.5h-3M6.5 13.25l-2.5 1.5M13.5 13.25l2.5 1.5M10 8v7.5" />
+    </svg>
+  );
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M10 3.5v8.5" />
+      <path d="m6.75 9 3.25 3.25L13.25 9" />
+      <path d="M4 15.5h12" />
+    </svg>
+  );
+}
+
+export function VideoIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="2.75" y="5.5" width="9.75" height="9" rx="1.25" />
+      <path d="m12.5 8.5 4.75-2.25v7.5L12.5 11.5" />
+    </svg>
+  );
+}

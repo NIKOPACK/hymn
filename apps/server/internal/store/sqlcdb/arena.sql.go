@@ -293,27 +293,40 @@ INSERT INTO hymn.preview_artifacts (
     status,
     preview_url,
     screenshot_url,
+    commit_sha,
+    platform,
+    screenshots_json,
+    pixel_diff_heatmap_url,
+    recording_url,
+    install_binary_url,
     openapi_diff_json,
     perf_metrics_json,
     sample_response_json,
     created_by_member_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 RETURNING id, team_id, candidate_id, artifact_type, status, preview_url, screenshot_url,
-          openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at
+          openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at,
+          commit_sha, platform, screenshots_json, pixel_diff_heatmap_url, recording_url, install_binary_url
 `
 
 type CreatePreviewArtifactParams struct {
-	TeamID             pgtype.UUID `json:"team_id"`
-	CandidateID        pgtype.UUID `json:"candidate_id"`
-	ArtifactType       string      `json:"artifact_type"`
-	Status             string      `json:"status"`
-	PreviewUrl         string      `json:"preview_url"`
-	ScreenshotUrl      string      `json:"screenshot_url"`
-	OpenapiDiffJson    string      `json:"openapi_diff_json"`
-	PerfMetricsJson    string      `json:"perf_metrics_json"`
-	SampleResponseJson string      `json:"sample_response_json"`
-	CreatedByMemberID  pgtype.UUID `json:"created_by_member_id"`
+	TeamID              pgtype.UUID `json:"team_id"`
+	CandidateID         pgtype.UUID `json:"candidate_id"`
+	ArtifactType        string      `json:"artifact_type"`
+	Status              string      `json:"status"`
+	PreviewUrl          string      `json:"preview_url"`
+	ScreenshotUrl       string      `json:"screenshot_url"`
+	CommitSha           string      `json:"commit_sha"`
+	Platform            string      `json:"platform"`
+	ScreenshotsJson     string      `json:"screenshots_json"`
+	PixelDiffHeatmapUrl string      `json:"pixel_diff_heatmap_url"`
+	RecordingUrl        string      `json:"recording_url"`
+	InstallBinaryUrl    string      `json:"install_binary_url"`
+	OpenapiDiffJson     string      `json:"openapi_diff_json"`
+	PerfMetricsJson     string      `json:"perf_metrics_json"`
+	SampleResponseJson  string      `json:"sample_response_json"`
+	CreatedByMemberID   pgtype.UUID `json:"created_by_member_id"`
 }
 
 func (q *Queries) CreatePreviewArtifact(ctx context.Context, arg CreatePreviewArtifactParams) (HymnPreviewArtifact, error) {
@@ -324,6 +337,12 @@ func (q *Queries) CreatePreviewArtifact(ctx context.Context, arg CreatePreviewAr
 		arg.Status,
 		arg.PreviewUrl,
 		arg.ScreenshotUrl,
+		arg.CommitSha,
+		arg.Platform,
+		arg.ScreenshotsJson,
+		arg.PixelDiffHeatmapUrl,
+		arg.RecordingUrl,
+		arg.InstallBinaryUrl,
 		arg.OpenapiDiffJson,
 		arg.PerfMetricsJson,
 		arg.SampleResponseJson,
@@ -343,6 +362,12 @@ func (q *Queries) CreatePreviewArtifact(ctx context.Context, arg CreatePreviewAr
 		&i.SampleResponseJson,
 		&i.CreatedByMemberID,
 		&i.CreatedAt,
+		&i.CommitSha,
+		&i.Platform,
+		&i.ScreenshotsJson,
+		&i.PixelDiffHeatmapUrl,
+		&i.RecordingUrl,
+		&i.InstallBinaryUrl,
 	)
 	return i, err
 }
@@ -361,6 +386,95 @@ type DeleteArenaVoteParams struct {
 func (q *Queries) DeleteArenaVote(ctx context.Context, arg DeleteArenaVoteParams) error {
 	_, err := q.db.Exec(ctx, deleteArenaVote, arg.TeamID, arg.CandidateID, arg.MemberID)
 	return err
+}
+
+const findOpenArenaCandidatesByBranch = `-- name: FindOpenArenaCandidatesByBranch :many
+SELECT c.id,
+       c.team_id,
+       c.topic_id,
+       c.member_id,
+       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS member_display_name,
+       c.branch_name,
+       c.label,
+       c.workspace_id,
+       c.preview_container_id,
+       c.preview_route_slug,
+       c.status,
+       c.cleanup_status,
+       c.cleanup_error,
+       c.created_at,
+       c.updated_at,
+       t.repo_id AS topic_repo_id
+FROM hymn.arena_candidates c
+INNER JOIN hymn.arena_topics t ON t.id = c.topic_id
+LEFT JOIN hymn.team_members tm ON tm.id = c.member_id
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE c.team_id = $1
+  AND c.branch_name = $2
+  AND t.status = 'open'
+  AND c.status <> 'eliminated'
+ORDER BY c.created_at DESC, c.id ASC
+`
+
+type FindOpenArenaCandidatesByBranchParams struct {
+	TeamID     pgtype.UUID `json:"team_id"`
+	BranchName string      `json:"branch_name"`
+}
+
+type FindOpenArenaCandidatesByBranchRow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	TopicID            pgtype.UUID        `json:"topic_id"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	MemberDisplayName  string             `json:"member_display_name"`
+	BranchName         string             `json:"branch_name"`
+	Label              string             `json:"label"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	PreviewContainerID string             `json:"preview_container_id"`
+	PreviewRouteSlug   string             `json:"preview_route_slug"`
+	Status             string             `json:"status"`
+	CleanupStatus      string             `json:"cleanup_status"`
+	CleanupError       string             `json:"cleanup_error"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	TopicRepoID        pgtype.UUID        `json:"topic_repo_id"`
+}
+
+func (q *Queries) FindOpenArenaCandidatesByBranch(ctx context.Context, arg FindOpenArenaCandidatesByBranchParams) ([]FindOpenArenaCandidatesByBranchRow, error) {
+	rows, err := q.db.Query(ctx, findOpenArenaCandidatesByBranch, arg.TeamID, arg.BranchName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindOpenArenaCandidatesByBranchRow
+	for rows.Next() {
+		var i FindOpenArenaCandidatesByBranchRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.TopicID,
+			&i.MemberID,
+			&i.MemberDisplayName,
+			&i.BranchName,
+			&i.Label,
+			&i.WorkspaceID,
+			&i.PreviewContainerID,
+			&i.PreviewRouteSlug,
+			&i.Status,
+			&i.CleanupStatus,
+			&i.CleanupError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.TopicRepoID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getArenaCandidate = `-- name: GetArenaCandidate :one
@@ -479,6 +593,75 @@ type GetArenaCandidateByPreviewSlugRow struct {
 func (q *Queries) GetArenaCandidateByPreviewSlug(ctx context.Context, arg GetArenaCandidateByPreviewSlugParams) (GetArenaCandidateByPreviewSlugRow, error) {
 	row := q.db.QueryRow(ctx, getArenaCandidateByPreviewSlug, arg.TeamID, arg.PreviewRouteSlug)
 	var i GetArenaCandidateByPreviewSlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.TopicID,
+		&i.MemberID,
+		&i.MemberDisplayName,
+		&i.BranchName,
+		&i.Label,
+		&i.WorkspaceID,
+		&i.PreviewContainerID,
+		&i.PreviewRouteSlug,
+		&i.Status,
+		&i.CleanupStatus,
+		&i.CleanupError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getArenaCandidateByTopicAndBranch = `-- name: GetArenaCandidateByTopicAndBranch :one
+SELECT c.id,
+       c.team_id,
+       c.topic_id,
+       c.member_id,
+       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS member_display_name,
+       c.branch_name,
+       c.label,
+       c.workspace_id,
+       c.preview_container_id,
+       c.preview_route_slug,
+       c.status,
+       c.cleanup_status,
+       c.cleanup_error,
+       c.created_at,
+       c.updated_at
+FROM hymn.arena_candidates c
+LEFT JOIN hymn.team_members tm ON tm.id = c.member_id
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE c.team_id = $1 AND c.topic_id = $2 AND c.branch_name = $3
+`
+
+type GetArenaCandidateByTopicAndBranchParams struct {
+	TeamID     pgtype.UUID `json:"team_id"`
+	TopicID    pgtype.UUID `json:"topic_id"`
+	BranchName string      `json:"branch_name"`
+}
+
+type GetArenaCandidateByTopicAndBranchRow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	TopicID            pgtype.UUID        `json:"topic_id"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	MemberDisplayName  string             `json:"member_display_name"`
+	BranchName         string             `json:"branch_name"`
+	Label              string             `json:"label"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	PreviewContainerID string             `json:"preview_container_id"`
+	PreviewRouteSlug   string             `json:"preview_route_slug"`
+	Status             string             `json:"status"`
+	CleanupStatus      string             `json:"cleanup_status"`
+	CleanupError       string             `json:"cleanup_error"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetArenaCandidateByTopicAndBranch(ctx context.Context, arg GetArenaCandidateByTopicAndBranchParams) (GetArenaCandidateByTopicAndBranchRow, error) {
+	row := q.db.QueryRow(ctx, getArenaCandidateByTopicAndBranch, arg.TeamID, arg.TopicID, arg.BranchName)
+	var i GetArenaCandidateByTopicAndBranchRow
 	err := row.Scan(
 		&i.ID,
 		&i.TeamID,
@@ -952,7 +1135,8 @@ func (q *Queries) ListArenaVotesByTopic(ctx context.Context, arg ListArenaVotesB
 
 const listPreviewArtifactsByCandidate = `-- name: ListPreviewArtifactsByCandidate :many
 SELECT id, team_id, candidate_id, artifact_type, status, preview_url, screenshot_url,
-       openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at
+       openapi_diff_json, perf_metrics_json, sample_response_json, created_by_member_id, created_at,
+       commit_sha, platform, screenshots_json, pixel_diff_heatmap_url, recording_url, install_binary_url
 FROM hymn.preview_artifacts
 WHERE team_id = $1 AND candidate_id = $2
 ORDER BY created_at DESC, id ASC
@@ -985,6 +1169,12 @@ func (q *Queries) ListPreviewArtifactsByCandidate(ctx context.Context, arg ListP
 			&i.SampleResponseJson,
 			&i.CreatedByMemberID,
 			&i.CreatedAt,
+			&i.CommitSha,
+			&i.Platform,
+			&i.ScreenshotsJson,
+			&i.PixelDiffHeatmapUrl,
+			&i.RecordingUrl,
+			&i.InstallBinaryUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -998,7 +1188,8 @@ func (q *Queries) ListPreviewArtifactsByCandidate(ctx context.Context, arg ListP
 
 const listPreviewArtifactsByTopic = `-- name: ListPreviewArtifactsByTopic :many
 SELECT pa.id, pa.team_id, pa.candidate_id, pa.artifact_type, pa.status, pa.preview_url, pa.screenshot_url,
-       pa.openapi_diff_json, pa.perf_metrics_json, pa.sample_response_json, pa.created_by_member_id, pa.created_at
+       pa.openapi_diff_json, pa.perf_metrics_json, pa.sample_response_json, pa.created_by_member_id, pa.created_at,
+       pa.commit_sha, pa.platform, pa.screenshots_json, pa.pixel_diff_heatmap_url, pa.recording_url, pa.install_binary_url
 FROM hymn.preview_artifacts pa
 INNER JOIN hymn.arena_candidates ac ON ac.id = pa.candidate_id
 WHERE pa.team_id = $1 AND ac.topic_id = $2
@@ -1032,6 +1223,12 @@ func (q *Queries) ListPreviewArtifactsByTopic(ctx context.Context, arg ListPrevi
 			&i.SampleResponseJson,
 			&i.CreatedByMemberID,
 			&i.CreatedAt,
+			&i.CommitSha,
+			&i.Platform,
+			&i.ScreenshotsJson,
+			&i.PixelDiffHeatmapUrl,
+			&i.RecordingUrl,
+			&i.InstallBinaryUrl,
 		); err != nil {
 			return nil, err
 		}

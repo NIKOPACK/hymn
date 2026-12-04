@@ -1126,6 +1126,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/repos/{repoId}/ci-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate or rotate an HMAC CI artifact webhook secret for a repository (returned once) */
+        post: operations["rotateRepoCIWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ci/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Server-to-server HMAC-signed CI artifact ingestion for Web, API, Mobile, and Desktop builds */
+        post: operations["ingestCIArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/qa/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List ready and exploring preview candidates across open topics for QA Dual Desk review */
+        get: operations["listQAPreviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bugs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List bug reports for a team space */
+        get: operations["listBugReports"];
+        put?: never;
+        /** Atomically create a bug TaskCard and linked BugReport with screenshot, annotations, and runtime errors */
+        post: operations["createBugReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bugs/{bugId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get full detail for a BugReport */
+        get: operations["getBugReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bug-ball/sdk.js": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Serve the opt-in Bug Floating Ball vanilla JS widget when bug_floating_ball is enabled */
+        get: operations["getBugBallSDK"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1324,6 +1427,7 @@ export interface components {
             repoName: string;
             defaultBranch: string;
             hasAccessToken: boolean;
+            hasCiWebhookSecret: boolean;
             lastSyncedEventCursor: string;
             lastCommitSha: string;
             /** Format: date-time */
@@ -1493,7 +1597,7 @@ export interface components {
         /** @enum {string} */
         ArenaCleanupStatus: "none" | "cleaned" | "cleanup_failed";
         /** @enum {string} */
-        PreviewArtifactType: "web" | "api";
+        PreviewArtifactType: "web" | "api" | "mobile" | "desktop";
         /** @enum {string} */
         PreviewArtifactStatus: "building" | "ready" | "failed" | "destroyed";
         ArenaTopicSummary: {
@@ -1546,6 +1650,12 @@ export interface components {
             status: components["schemas"]["PreviewArtifactStatus"];
             previewUrl: string;
             screenshotUrl: string;
+            commitSha: string;
+            platform: string;
+            screenshots: string[];
+            pixelDiffHeatmapUrl: string;
+            recordingUrl: string;
+            installBinaryUrl: string;
             openapiDiffJson: string;
             perfMetricsJson: string;
             sampleResponseJson: string;
@@ -1559,6 +1669,12 @@ export interface components {
             status: components["schemas"]["PreviewArtifactStatus"];
             previewUrl?: string;
             screenshotUrl?: string;
+            commitSha?: string;
+            platform?: string;
+            screenshots?: string[];
+            pixelDiffHeatmapUrl?: string;
+            recordingUrl?: string;
+            installBinaryUrl?: string;
             openapiDiffJson?: string;
             perfMetricsJson?: string;
             sampleResponseJson?: string;
@@ -2291,6 +2407,128 @@ export interface components {
             expiresAt: string;
             zeroSecretVerified: boolean;
             mountedSecretPaths: string[];
+        };
+        RotateCIWebhookSecretResponse: {
+            /** Format: uuid */
+            repoId: string;
+            ciWebhookSecret: string;
+            hasCiWebhookSecret: boolean;
+        };
+        IngestCIArtifactRequest: {
+            branchName: string;
+            /** Format: uuid */
+            topicId?: string;
+            label?: string;
+            artifactType: components["schemas"]["PreviewArtifactType"];
+            status: components["schemas"]["PreviewArtifactStatus"];
+            commitSha?: string;
+            platform?: string;
+            previewUrl?: string;
+            screenshotUrl?: string;
+            screenshots?: string[];
+            pixelDiffHeatmapUrl?: string;
+            recordingUrl?: string;
+            installBinaryUrl?: string;
+            openapiDiffJson?: string;
+            perfMetricsJson?: string;
+            sampleResponseJson?: string;
+        };
+        QAPreviewCandidate: {
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            topicId: string;
+            topicTitle: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            memberId: string;
+            memberDisplayName: string;
+            branchName: string;
+            label: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            workspaceStatus: string;
+            previewRouteSlug: string;
+            canonicalPreviewHost: string;
+            candidateStatus: components["schemas"]["ArenaCandidateStatus"];
+            artifactType: components["schemas"]["PreviewArtifactType"];
+            artifactStatus: components["schemas"]["PreviewArtifactStatus"];
+            platform: string;
+            commitSha: string;
+            previewUrl: string;
+            screenshotUrl: string;
+            screenshots: string[];
+            installBinaryUrl: string;
+            recordingUrl: string;
+            pixelDiffHeatmapUrl: string;
+            /** Format: int32 */
+            openBugCount: number;
+            artifacts: components["schemas"]["PreviewArtifact"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        QAPreviewListResponse: {
+            items: components["schemas"]["QAPreviewCandidate"][];
+        };
+        BugReport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            taskId: string;
+            /** Format: uuid */
+            candidateId?: string;
+            /** Format: uuid */
+            reporterMemberId: string;
+            reporterDisplayName: string;
+            previewUrl: string;
+            branchName: string;
+            commitSha: string;
+            viewport: string;
+            userAgent: string;
+            reproSteps: string;
+            screenshotDataUrl: string;
+            annotationsJson: string;
+            consoleErrorsJson: string;
+            networkErrorsJson: string;
+            /** Format: int32 */
+            taskSeqNumber: number;
+            taskTitle: string;
+            taskDescription: string;
+            taskStatus: components["schemas"]["TaskStatus"];
+            taskPriority: components["schemas"]["TaskPriority"];
+            /** Format: uuid */
+            taskRepoId?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BugReportListResponse: {
+            items: components["schemas"]["BugReport"][];
+        };
+        CreateBugReportRequest: {
+            title: string;
+            description?: string;
+            priority?: components["schemas"]["TaskPriority"];
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            candidateId?: string;
+            previewUrl?: string;
+            branchName?: string;
+            commitSha?: string;
+            viewport?: string;
+            userAgent?: string;
+            reproSteps?: string;
+            screenshotDataUrl?: string;
+            annotationsJson?: string;
+            consoleErrorsJson?: string;
+            networkErrorsJson?: string;
         };
         Error: {
             /** @enum {string} */
@@ -7438,6 +7676,396 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rotateRepoCIWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                repoId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newly generated CI webhook secret (returned once) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RotateCIWebhookSecretResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Repository not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sealer or database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    ingestCIArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IngestCIArtifactRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded CI preview artifact */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewArtifact"];
+                };
+            };
+            /** @description Invalid payload, URL, or branch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or malformed CI webhook authentication headers */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Invalid HMAC signature or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Matching candidate or open topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Matched candidate is eliminated */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Sealer or database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listQAPreviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description QA preview candidates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QAPreviewListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listBugReports: {
+        parameters: {
+            query?: {
+                taskId?: string;
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bug report list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BugReportListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createBugReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBugReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Created bug report and linked task card */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BugReport"];
+                };
+            };
+            /** @description Invalid bug report payload, screenshot, or URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Linked repository or candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getBugReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                bugId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bug report detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BugReport"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bug report not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getBugBallSDK: {
+        parameters: {
+            query?: {
+                teamId?: string;
+                slug?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vanilla JavaScript widget or harmless disabled comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/javascript": string;
                 };
             };
         };
