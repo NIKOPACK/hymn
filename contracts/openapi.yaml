@@ -1908,6 +1908,699 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/overview:
+    get:
+      operationId: getACLOverview
+      summary: Get Tree ACL overview including nodes, roles, members, explicit entries, and caller effective permissions
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: ACL overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AclOverviewResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/effective:
+    get:
+      operationId: getACLEffective
+      summary: Explain effective permissions and provenance chain for a team member across all nodes
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Effective permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AclEffectiveResponse"
+        "400":
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Member not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/roles:
+    post:
+      operationId: createTeamRole
+      summary: Create a custom ACL role in a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamRoleRequest"
+      responses:
+        "201":
+          description: Role created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamRole"
+        "400":
+          description: Invalid role payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Duplicate role name or slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/roles/{roleId}:
+    patch:
+      operationId: updateTeamRole
+      summary: Rename or update a team ACL role
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeamRoleRequest"
+      responses:
+        "200":
+          description: Role updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamRole"
+        "400":
+          description: Invalid role update payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Role not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflicting role name or slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteTeamRole
+      summary: Delete a team ACL role with optional member migration or stripping
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteTeamRoleRequest"
+      responses:
+        "204":
+          description: Role deleted
+        "400":
+          description: Invalid deletion request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Role or migration target role not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Role still has bound members and migration option was not specified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/roles/{roleId}/clone:
+    post:
+      operationId: cloneTeamRole
+      summary: Clone an existing role and all of its ACL entries
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: roleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloneTeamRoleRequest"
+      responses:
+        "201":
+          description: Role cloned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamRole"
+        "400":
+          description: Invalid clone payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Source role not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Duplicate role name or slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/members/{memberId}/roles:
+    put:
+      operationId: setTeamMemberRoles
+      summary: Replace bound ACL roles for a team member
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTeamMemberRolesRequest"
+      responses:
+        "200":
+          description: Member roles updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetTeamMemberRolesResponse"
+        "400":
+          description: Invalid role binding payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Member or role not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/members/{memberId}/owner:
+    patch:
+      operationId: updateTeamMemberOwner
+      summary: Promote or demote a human team member as Team Owner (last owner protected)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeamMemberOwnerRequest"
+      responses:
+        "200":
+          description: Member owner status updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMember"
+        "400":
+          description: Invalid owner update request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Member not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Last Team Owner protected or bot owner forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/nodes:
+    post:
+      operationId: createPermissionNode
+      summary: Create a custom resource folder or target under /team/resources/
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePermissionNodeRequest"
+      responses:
+        "201":
+          description: Permission node created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PermissionNode"
+        "400":
+          description: Invalid path or node payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Parent node not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Node path already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/nodes/{nodeId}:
+    delete:
+      operationId: deletePermissionNode
+      summary: Delete a custom non-system permission node
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Permission node deleted
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Node not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: System permission node cannot be deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/acl/entries:
+    put:
+      operationId: upsertACLEntry
+      summary: Set or update an explicit ACL entry for a role or member on a node
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertAclEntryRequest"
+      responses:
+        "200":
+          description: ACL entry saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AclEntry"
+        "400":
+          description: Invalid ACL entry payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Node, role, or member not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteACLEntry
+      summary: Remove an explicit ACL entry to restore inheritance from parent node
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: nodeId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: subjectType
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/AclSubjectType"
+        - name: roleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: ACL entry removed (inheritance restored)
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Node, role, or member not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -1948,6 +2641,7 @@ components:
         - featureId
         - release
         - defaultEnabled
+        - shipped
       properties:
         key:
           $ref: "#/components/schemas/CapabilityKey"
@@ -1960,6 +2654,8 @@ components:
             - v0.2
             - v0.3
         defaultEnabled:
+          type: boolean
+        shipped:
           type: boolean
     CapabilityKey:
       type: string
@@ -3278,6 +3974,374 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ArenaCleanupResult"
+    AclPermission:
+      type: string
+      enum:
+        - deny
+        - read
+        - use
+        - approve
+        - manage
+    AclSubjectType:
+      type: string
+      enum:
+        - role
+        - member
+    AclNodeKind:
+      type: string
+      enum:
+        - root
+        - folder
+        - resource
+    AclLandingView:
+      type: string
+      enum:
+        - desk
+        - arena
+        - access
+        - pipelines
+    AclEffectiveSourceType:
+      type: string
+      enum:
+        - owner
+        - member_override
+        - role_union
+        - default_deny
+        - egalitarian
+    PermissionNode:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - path
+        - name
+        - nodeKind
+        - isSystem
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        parentId:
+          type: string
+          format: uuid
+        path:
+          type: string
+        name:
+          type: string
+        nodeKind:
+          $ref: "#/components/schemas/AclNodeKind"
+        isSystem:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    TeamRole:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - name
+        - slug
+        - isPreset
+        - defaultLandingView
+        - memberCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        isPreset:
+          type: boolean
+        defaultLandingView:
+          $ref: "#/components/schemas/AclLandingView"
+        memberCount:
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AclMemberSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - memberType
+        - displayName
+        - email
+        - isOwner
+        - roleIds
+        - overrideCount
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        memberType:
+          $ref: "#/components/schemas/TeamMemberType"
+        displayName:
+          type: string
+        email:
+          type: string
+        isOwner:
+          type: boolean
+        roleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        overrideCount:
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+          format: date-time
+    AclEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - nodeId
+        - subjectType
+        - permission
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        nodeId:
+          type: string
+          format: uuid
+        subjectType:
+          $ref: "#/components/schemas/AclSubjectType"
+        roleId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        permission:
+          $ref: "#/components/schemas/AclPermission"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    EffectivePermission:
+      type: object
+      additionalProperties: false
+      required:
+        - nodeId
+        - nodePath
+        - permission
+        - sourceType
+        - sourceNodePath
+        - sourceRoleNames
+        - inherited
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+        nodePath:
+          type: string
+        permission:
+          $ref: "#/components/schemas/AclPermission"
+        sourceType:
+          $ref: "#/components/schemas/AclEffectiveSourceType"
+        sourceNodePath:
+          type: string
+        sourceRoleNames:
+          type: array
+          items:
+            type: string
+        inherited:
+          type: boolean
+    AclOverviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - aclMode
+        - nodes
+        - roles
+        - members
+        - entries
+        - callerEffective
+        - canManage
+      properties:
+        aclMode:
+          $ref: "#/components/schemas/AclMode"
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PermissionNode"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamRole"
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/AclMemberSummary"
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/AclEntry"
+        callerEffective:
+          type: array
+          items:
+            $ref: "#/components/schemas/EffectivePermission"
+        canManage:
+          type: boolean
+    AclEffectiveResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - aclMode
+        - memberId
+        - items
+      properties:
+        aclMode:
+          $ref: "#/components/schemas/AclMode"
+        memberId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EffectivePermission"
+    CreateTeamRoleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+        defaultLandingView:
+          $ref: "#/components/schemas/AclLandingView"
+    UpdateTeamRoleRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        defaultLandingView:
+          $ref: "#/components/schemas/AclLandingView"
+    CloneTeamRoleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        slug:
+          type: string
+    DeleteTeamRoleRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        migrateToRoleId:
+          type: string
+          format: uuid
+        stripRole:
+          type: boolean
+    SetTeamMemberRolesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - roleIds
+      properties:
+        roleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    SetTeamMemberRolesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - memberId
+        - roleIds
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        roleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    UpdateTeamMemberOwnerRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - isOwner
+      properties:
+        isOwner:
+          type: boolean
+    CreatePermissionNodeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - name
+      properties:
+        path:
+          type: string
+        name:
+          type: string
+        nodeKind:
+          $ref: "#/components/schemas/AclNodeKind"
+    UpsertAclEntryRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - nodeId
+        - subjectType
+        - permission
+      properties:
+        nodeId:
+          type: string
+          format: uuid
+        subjectType:
+          $ref: "#/components/schemas/AclSubjectType"
+        roleId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        permission:
+          $ref: "#/components/schemas/AclPermission"
     Error:
       type: object
       additionalProperties: false
@@ -3289,11 +4353,13 @@ components:
           type: string
           enum:
             - ACL_DENIED
+            - APPROVAL_REQUIRED
             - CAPABILITY_DISABLED
             - SOURCE_UNAVAILABLE
             - NOT_FOUND
             - INVALID_ARGUMENT
             - UNAUTHENTICATED
             - CONFLICT
+            - LAST_OWNER_PROTECTED
         message:
           type: string

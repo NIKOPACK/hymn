@@ -570,24 +570,39 @@ func (r *PostgresRepository) RevokeTeamInvite(ctx context.Context, teamID, invit
 }
 
 // SetTeamCapability enables or disables a capability key for a team space.
+// Toggling tree_acl atomically updates team_spaces.acl_mode and idempotently seeds canonical nodes and preset roles.
 func (r *PostgresRepository) SetTeamCapability(ctx context.Context, teamID, userID, capabilityKey string, enabled bool) (TeamRecord, error) {
-	if r.queries == nil {
+	if r.pool == nil {
 		return TeamRecord{}, ErrDatabaseUnavailable
 	}
 	parsedTeamID, err := parseUUID(teamID)
 	if err != nil {
 		return TeamRecord{}, ErrNotFound
 	}
+	parsedUserID, err := parseUUID(userID)
+	if err != nil {
+		return TeamRecord{}, ErrNotFound
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return TeamRecord{}, mapDBError(err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	qtx := r.queries.WithTx(tx)
 
 	if enabled {
-		if err := r.queries.EnableCapability(ctx, sqlcdb.EnableCapabilityParams{
+		if err := qtx.EnableCapability(ctx, sqlcdb.EnableCapabilityParams{
 			TeamID:        parsedTeamID,
 			CapabilityKey: capabilityKey,
 		}); err != nil {
 			return TeamRecord{}, mapDBError(err)
 		}
 	} else {
-		if err := r.queries.DisableCapability(ctx, sqlcdb.DisableCapabilityParams{
+		if err := qtx.DisableCapability(ctx, sqlcdb.DisableCapabilityParams{
 			TeamID:        parsedTeamID,
 			CapabilityKey: capabilityKey,
 		}); err != nil {
@@ -595,7 +610,60 @@ func (r *PostgresRepository) SetTeamCapability(ctx context.Context, teamID, user
 		}
 	}
 
-	return r.GetTeamForUser(ctx, teamID, userID)
+	if capabilityKey == "tree_acl" {
+		aclMode := "egalitarian"
+		if enabled {
+			aclMode = "tree_acl"
+		}
+		if _, err := qtx.UpdateTeamACLMode(ctx, sqlcdb.UpdateTeamACLModeParams{
+			ID:      parsedTeamID,
+			AclMode: aclMode,
+		}); err != nil {
+			return TeamRecord{}, mapDBError(err)
+		}
+		if enabled {
+			if err := seedTeamACLDefaultsTx(ctx, qtx, parsedTeamID); err != nil {
+				return TeamRecord{}, err
+			}
+		}
+	} else if capabilityKey == "access_resource_map" && enabled {
+		if _, err := seedCanonicalPermissionNodesTx(ctx, qtx, parsedTeamID); err != nil {
+			return TeamRecord{}, err
+		}
+	}
+
+	teamRow, err := qtx.GetTeamSpace(ctx, parsedTeamID)
+	if err != nil {
+		return TeamRecord{}, mapDBError(err)
+	}
+	memberRow, err := qtx.GetTeamMemberByUser(ctx, sqlcdb.GetTeamMemberByUserParams{
+		TeamID: parsedTeamID,
+		UserID: parsedUserID,
+	})
+	if err != nil {
+		return TeamRecord{}, mapDBError(err)
+	}
+	caps, err := listCapabilityKeys(ctx, qtx, parsedTeamID)
+	if err != nil {
+		return TeamRecord{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return TeamRecord{}, mapDBError(err)
+	}
+
+	return TeamRecord{
+		ID:                   formatUUID(teamRow.ID),
+		Name:                 teamRow.Name,
+		GitProvider:          teamRow.GitProvider,
+		ModelAuthMode:        teamRow.ModelAuthMode,
+		ByosAccountSharing:   teamRow.ByosAccountSharing,
+		ACLMode:              teamRow.AclMode,
+		EnabledCapabilities:  caps,
+		CurrentMemberID:      formatUUID(memberRow.ID),
+		CurrentMemberIsOwner: memberRow.IsOwner,
+		CreatedAt:            teamRow.CreatedAt.Time,
+	}, nil
 }
 
 // IsCapabilityEnabled checks whether a capability key is enabled for a team space.

@@ -1,5 +1,17 @@
 import type { components } from "./schema.d.ts";
 
+export type AclEffectiveResponse =
+  components["schemas"]["AclEffectiveResponse"];
+export type AclEffectiveSourceType =
+  components["schemas"]["AclEffectiveSourceType"];
+export type AclEntry = components["schemas"]["AclEntry"];
+export type AclLandingView = components["schemas"]["AclLandingView"];
+export type AclMemberSummary = components["schemas"]["AclMemberSummary"];
+export type AclMode = components["schemas"]["AclMode"];
+export type AclNodeKind = components["schemas"]["AclNodeKind"];
+export type AclOverviewResponse = components["schemas"]["AclOverviewResponse"];
+export type AclPermission = components["schemas"]["AclPermission"];
+export type AclSubjectType = components["schemas"]["AclSubjectType"];
 export type AdoptArenaCandidateResponse =
   components["schemas"]["AdoptArenaCandidateResponse"];
 export type ApiError = components["schemas"]["Error"];
@@ -19,12 +31,14 @@ export type ByosAccountSharing = components["schemas"]["ByosAccountSharing"];
 export type CapabilityDefinition = components["schemas"]["CapabilityDefinition"];
 export type CapabilityKey = components["schemas"]["CapabilityKey"];
 export type CredentialMountPolicy = components["schemas"]["CredentialMountPolicy"];
+export type EffectivePermission = components["schemas"]["EffectivePermission"];
 export type GitProvider = components["schemas"]["GitProvider"];
 export type GitRepository = components["schemas"]["GitRepository"];
 export type HarnessType = components["schemas"]["HarnessType"];
 export type LaunchTaskDeskResponse = components["schemas"]["LaunchTaskDeskResponse"];
 export type ModelAuthMode = components["schemas"]["ModelAuthMode"];
 export type ModelGatewayCheckResponse = components["schemas"]["ModelGatewayCheckResponse"];
+export type PermissionNode = components["schemas"]["PermissionNode"];
 export type PersonalWorkspace = components["schemas"]["PersonalWorkspace"];
 export type PreviewArtifact = components["schemas"]["PreviewArtifact"];
 export type PreviewArtifactStatus =
@@ -43,6 +57,7 @@ export type Team = components["schemas"]["Team"];
 export type TeamInvite = components["schemas"]["TeamInvite"];
 export type TeamMember = components["schemas"]["TeamMember"];
 export type TeamModelAuthConfig = components["schemas"]["TeamModelAuthConfig"];
+export type TeamRole = components["schemas"]["TeamRole"];
 export type User = components["schemas"]["User"];
 export type WorkspaceActionResponse = components["schemas"]["WorkspaceActionResponse"];
 export type WorkspaceModelPolicy = components["schemas"]["WorkspaceModelPolicy"];

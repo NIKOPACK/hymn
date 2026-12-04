@@ -5,6 +5,7 @@ interface KeyboardShortcutsOptions {
   onToggleCommandPalette: () => void;
   onNavigateDesk: () => void;
   onNavigateArena: () => void;
+  onNavigateAccess?: () => void;
   onCreateTask?: () => void;
   onEscape: () => void;
 }
@@ -63,6 +64,12 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
           event.preventDefault();
           chordRef.current = null;
           options.onNavigateArena();
+          return;
+        }
+        if (lower === "3" && options.onNavigateAccess !== undefined) {
+          event.preventDefault();
+          chordRef.current = null;
+          options.onNavigateAccess();
           return;
         }
       }

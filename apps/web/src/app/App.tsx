@@ -8,9 +8,12 @@ import { useCallback, useMemo, useState } from "react";
 import { apiClient, extractApiErrorMessage } from "../api/client.ts";
 import {
   hasCapability,
+  type AclPermission,
   type AuthSessionResponse,
+  type EffectivePermission,
   type Team,
 } from "../api/types.ts";
+import { AccessResourceMapView } from "../features/access/AccessResourceMapView.tsx";
 import { AuthScreen } from "../features/auth/AuthScreen.tsx";
 import { BranchArenaView } from "../features/arena/BranchArenaView.tsx";
 import { MyDeskView } from "../features/desk/MyDeskView.tsx";
@@ -41,11 +44,38 @@ import {
   DeskIcon,
   LogOutIcon,
   SettingsIcon,
+  ShieldIcon,
 } from "../shared/ui/Icons.tsx";
 
-type ViewKey = "desk" | "arena";
+type ViewKey = "desk" | "arena" | "access";
 type ArenaSubView = "tasks" | "arena";
 type TeamModalMode = "create" | "join" | null;
+
+function findEffectivePermission(
+  items: ReadonlyArray<EffectivePermission> | undefined,
+  targetPath: string,
+): AclPermission | null {
+  if (items === undefined || items.length === 0) {
+    return null;
+  }
+  const byPath = new Map(items.map((it) => [it.nodePath, it.permission]));
+  let cur = targetPath;
+  while (cur !== "") {
+    const match = byPath.get(cur);
+    if (match !== undefined) {
+      return match;
+    }
+    if (cur === "/team" || cur === "/") {
+      break;
+    }
+    const idx = cur.lastIndexOf("/");
+    if (idx <= 0) {
+      break;
+    }
+    cur = cur.slice(0, idx);
+  }
+  return null;
+}
 
 class UnauthenticatedError extends Error {
   constructor() {
@@ -123,24 +153,81 @@ function AuthenticatedShell({
   const taskBoardEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "simple_task_board");
   const view2Enabled = arenaEnabled || taskBoardEnabled;
+  const accessEnabled =
+    activeTeam !== undefined &&
+    (hasCapability(activeTeam, "tree_acl") ||
+      hasCapability(activeTeam, "access_resource_map"));
   const modelAuthEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "model_auth_core");
 
+  const callerEffectiveQuery = useQuery({
+    queryKey: [
+      "acl-effective",
+      activeTeam?.id ?? "",
+      activeTeam?.currentMemberId ?? "",
+    ],
+    enabled:
+      activeTeam !== undefined &&
+      activeTeam.aclMode === "tree_acl" &&
+      accessEnabled,
+    queryFn: async () => {
+      if (activeTeam === undefined) {
+        return null;
+      }
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/acl/effective", {
+        params: {
+          path: { teamId: activeTeam.id },
+          query: { memberId: activeTeam.currentMemberId },
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        return null;
+      }
+      return res.data;
+    },
+  });
+
+  const callerItems = callerEffectiveQuery.data?.items;
+  const shouldClipByTreeACL =
+    activeTeam !== undefined &&
+    activeTeam.aclMode === "tree_acl" &&
+    callerItems !== undefined;
+
+  const canSeeDesk =
+    deskEnabled &&
+    (!shouldClipByTreeACL ||
+      findEffectivePermission(callerItems, "/team/workspaces") !== "deny");
+  const canSeeArena =
+    view2Enabled &&
+    (!shouldClipByTreeACL ||
+      findEffectivePermission(callerItems, "/team/code") !== "deny");
+  const canSeeAccess =
+    accessEnabled &&
+    (!shouldClipByTreeACL ||
+      findEffectivePermission(callerItems, "/team/resources") !== "deny" ||
+      findEffectivePermission(callerItems, "/team/governance/acl") !== "deny");
+
   const effectiveView: ViewKey | null = useMemo(() => {
-    if (activeView === "desk" && deskEnabled) {
+    if (activeView === "desk" && canSeeDesk) {
       return "desk";
     }
-    if (activeView === "arena" && view2Enabled) {
+    if (activeView === "arena" && canSeeArena) {
       return "arena";
     }
-    if (deskEnabled) {
+    if (activeView === "access" && canSeeAccess) {
+      return "access";
+    }
+    if (canSeeDesk) {
       return "desk";
     }
-    if (view2Enabled) {
+    if (canSeeArena) {
       return "arena";
+    }
+    if (canSeeAccess) {
+      return "access";
     }
     return null;
-  }, [activeView, deskEnabled, view2Enabled]);
+  }, [activeView, canSeeAccess, canSeeArena, canSeeDesk]);
 
   const effectiveArenaTab: ArenaSubView = useMemo(() => {
     if (arenaSubView === "tasks" && taskBoardEnabled) {
@@ -187,6 +274,8 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["team-workspaces"] });
       void queryClient.invalidateQueries({ queryKey: ["arena-topics"] });
       void queryClient.invalidateQueries({ queryKey: ["arena-topic"] });
+      void queryClient.invalidateQueries({ queryKey: ["acl-overview"] });
+      void queryClient.invalidateQueries({ queryKey: ["acl-effective"] });
     },
     [queryClient, session.user.id],
   );
@@ -274,16 +363,21 @@ function AuthenticatedShell({
       enabled: activeTeam !== undefined,
       onToggleCommandPalette: toggleCommandPalette,
       onNavigateDesk: () => {
-        if (deskEnabled) {
+        if (canSeeDesk) {
           setActiveView("desk");
         }
       },
       onNavigateArena: () => {
-        if (view2Enabled) {
+        if (canSeeArena) {
           setActiveView("arena");
         }
       },
-      ...(taskBoardEnabled && !modalOpen
+      onNavigateAccess: () => {
+        if (canSeeAccess) {
+          setActiveView("access");
+        }
+      },
+      ...(taskBoardEnabled && canSeeArena && !modalOpen
         ? {
             onCreateTask: openCreateTask,
           }
@@ -308,16 +402,17 @@ function AuthenticatedShell({
     }),
     [
       activeTeam,
+      canSeeAccess,
+      canSeeArena,
+      canSeeDesk,
       commandOpen,
       createTaskOpen,
-      deskEnabled,
       modalOpen,
       openCreateTask,
       settingsOpen,
       taskBoardEnabled,
       teamModal,
       toggleCommandPalette,
-      view2Enabled,
     ],
   );
 
@@ -335,7 +430,7 @@ function AuthenticatedShell({
         },
       });
     }
-    if (deskEnabled) {
+    if (canSeeDesk) {
       base.push({
         id: "nav-desk",
         label: "Go to My Desk",
@@ -345,7 +440,7 @@ function AuthenticatedShell({
         },
       });
     }
-    if (view2Enabled) {
+    if (canSeeArena) {
       base.push({
         id: "nav-arena",
         label: "Go to Branch Arena",
@@ -355,7 +450,17 @@ function AuthenticatedShell({
         },
       });
     }
-    if (arenaEnabled) {
+    if (canSeeAccess) {
+      base.push({
+        id: "nav-access",
+        label: "Go to Access & Resource Map",
+        hint: "G 3",
+        onSelect: () => {
+          setActiveView("access");
+        },
+      });
+    }
+    if (arenaEnabled && canSeeArena) {
       base.push({
         id: "open-arena-gallery",
         label: "Open Branch Arena gallery",
@@ -426,7 +531,9 @@ function AuthenticatedShell({
     return base;
   }, [
     arenaEnabled,
-    deskEnabled,
+    canSeeAccess,
+    canSeeArena,
+    canSeeDesk,
     handleSelectTeam,
     modelAuthEnabled,
     openCreateTask,
@@ -434,7 +541,6 @@ function AuthenticatedShell({
     openTeamModal,
     session.teams,
     taskBoardEnabled,
-    view2Enabled,
   ]);
 
   if (activeTeam === undefined) {
@@ -456,7 +562,7 @@ function AuthenticatedShell({
         className="flex w-14 flex-col items-center justify-between border-r border-zinc-800/80 bg-zinc-950 py-3"
       >
         <div className="flex flex-col items-center gap-2">
-          {deskEnabled && (
+          {canSeeDesk && (
             <button
               type="button"
               aria-label="My Desk"
@@ -475,7 +581,7 @@ function AuthenticatedShell({
             </button>
           )}
 
-          {view2Enabled && (
+          {canSeeArena && (
             <button
               type="button"
               aria-label="Branch Arena"
@@ -491,6 +597,25 @@ function AuthenticatedShell({
               }`}
             >
               <ArenaIcon className="h-4 w-4" />
+            </button>
+          )}
+
+          {canSeeAccess && (
+            <button
+              type="button"
+              aria-label="Access & Resource Map"
+              title="Access & Resource Map (G 3)"
+              aria-pressed={effectiveView === "access"}
+              onClick={() => {
+                setActiveView("access");
+              }}
+              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                effectiveView === "access"
+                  ? "bg-zinc-800 text-zinc-50"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <ShieldIcon className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -565,14 +690,18 @@ function AuthenticatedShell({
                     ? "My Desk"
                     : effectiveView === "arena"
                       ? "Branch Arena"
-                      : "Team Space"}
+                      : effectiveView === "access"
+                        ? "Access & Resource Map"
+                        : "Team Space"}
                 </h1>
                 <p className="mt-0.5 text-xs text-zinc-400">
                   {effectiveView === "desk"
                     ? `${activeTeam.name} · T3 Code container workbench & sleep limits`
                     : effectiveView === "arena"
                       ? `${activeTeam.name} · task board & branch exploration`
-                      : `${activeTeam.name} · enable My Desk or Branch Arena in Capability Blocks`}
+                      : effectiveView === "access"
+                        ? `${activeTeam.name} · tree ACL, custom roles & zero-secret resource topology`
+                        : `${activeTeam.name} · enable My Desk or Branch Arena in Capability Blocks`}
                 </p>
               </div>
 
@@ -656,6 +785,8 @@ function AuthenticatedShell({
                   }}
                 />
               )
+            ) : effectiveView === "access" ? (
+              <AccessResourceMapView key={activeTeam.id} team={activeTeam} />
             ) : (
               <div className="max-w-xl space-y-4">
                 <HealthStatusCard />

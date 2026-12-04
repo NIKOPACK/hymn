@@ -53,6 +53,12 @@ func (s *Server) authorizeTeamAction(
 			Message: "authorization source unavailable",
 		}
 	}
+	if checkErr == nil && !decision.Allowed && decision.Reason == acl.ReasonApprovalRequired {
+		return store.TeamMemberRecord{}, http.StatusForbidden, Error{
+			Code:    APPROVALREQUIRED,
+			Message: "approval required for team resource",
+		}
+	}
 	if checkErr != nil || !decision.Allowed {
 		return store.TeamMemberRecord{}, http.StatusForbidden, Error{
 			Code:    ACLDENIED,
@@ -90,6 +96,34 @@ func (s *Server) requireTeamCapability(ctx context.Context, teamID, capabilityKe
 		}
 	}
 	return http.StatusOK, Error{}
+}
+
+func (s *Server) requireAnyTeamCapability(ctx context.Context, teamID string, capabilityKeys ...string) (int, Error) {
+	if s.repo == nil {
+		return http.StatusServiceUnavailable, Error{
+			Code:    SOURCEUNAVAILABLE,
+			Message: "capability store unavailable",
+		}
+	}
+	for _, capabilityKey := range capabilityKeys {
+		if _, ok := capability.Lookup(capabilityKey); !ok {
+			continue
+		}
+		enabled, err := s.repo.IsCapabilityEnabled(ctx, teamID, capabilityKey)
+		if err != nil {
+			return http.StatusServiceUnavailable, Error{
+				Code:    SOURCEUNAVAILABLE,
+				Message: "failed to verify team capability",
+			}
+		}
+		if enabled {
+			return http.StatusOK, Error{}
+		}
+	}
+	return http.StatusForbidden, Error{
+		Code:    CAPABILITYDISABLED,
+		Message: "required capability (" + strings.Join(capabilityKeys, " or ") + ") is disabled for this team",
+	}
 }
 
 func (s *Server) authorizeTeamCapability(
@@ -268,6 +302,9 @@ func (s *Server) JoinTeamByInvite(ctx context.Context, request JoinTeamByInviteR
 		}
 	}
 
+	if s.aclEngine != nil {
+		s.aclEngine.InvalidateTeam(team.ID)
+	}
 	return JoinTeamByInvite200JSONResponse(toAPITeam(team)), nil
 }
 
@@ -525,10 +562,10 @@ func (s *Server) SetTeamCapability(ctx context.Context, request SetTeamCapabilit
 		}, nil
 	}
 
-	if request.Body.Enabled && def.Release != "v0.1" {
+	if request.Body.Enabled && !def.Shipped {
 		return SetTeamCapability400JSONResponse{
 			Code:    INVALIDARGUMENT,
-			Message: "capability is reserved for " + def.Release + " and cannot be enabled in v0.1",
+			Message: "capability is reserved for " + def.Release + " and not yet shipped",
 		}, nil
 	}
 
@@ -538,6 +575,10 @@ func (s *Server) SetTeamCapability(ctx context.Context, request SetTeamCapabilit
 			Code:    SOURCEUNAVAILABLE,
 			Message: "database unavailable",
 		}, nil
+	}
+
+	if def.Key == "tree_acl" {
+		s.aclEngine.InvalidateTeam(teamID)
 	}
 
 	return SetTeamCapability200JSONResponse(toAPITeam(updated)), nil

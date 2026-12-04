@@ -94,7 +94,7 @@ func NewServer(opts ServerOptions) *Server {
 		if opts.Pool != nil {
 			dir = store.NewACLDirectory(sqlcdb.New(opts.Pool))
 		}
-		aclEngine = acl.NewEgalitarianEngine(dir)
+		aclEngine = acl.NewEngine(dir)
 	}
 
 	cleanLiteLLMBase, baseErr := modelauth.ValidateGatewayURL(opts.LiteLLMBaseURL)
@@ -220,6 +220,7 @@ func (s *Server) ListCapabilities(_ context.Context, _ ListCapabilitiesRequestOb
 			FeatureId:      d.FeatureID,
 			Release:        CapabilityDefinitionRelease(d.Release),
 			DefaultEnabled: d.DefaultEnabled,
+			Shipped:        d.Shipped,
 		})
 	}
 

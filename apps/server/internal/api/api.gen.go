@@ -18,6 +18,57 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AclEffectiveSourceType.
+const (
+	AclEffectiveSourceTypeDefaultDeny    AclEffectiveSourceType = "default_deny"
+	AclEffectiveSourceTypeEgalitarian    AclEffectiveSourceType = "egalitarian"
+	AclEffectiveSourceTypeMemberOverride AclEffectiveSourceType = "member_override"
+	AclEffectiveSourceTypeOwner          AclEffectiveSourceType = "owner"
+	AclEffectiveSourceTypeRoleUnion      AclEffectiveSourceType = "role_union"
+)
+
+// Valid indicates whether the value is a known member of the AclEffectiveSourceType enum.
+func (e AclEffectiveSourceType) Valid() bool {
+	switch e {
+	case AclEffectiveSourceTypeDefaultDeny:
+		return true
+	case AclEffectiveSourceTypeEgalitarian:
+		return true
+	case AclEffectiveSourceTypeMemberOverride:
+		return true
+	case AclEffectiveSourceTypeOwner:
+		return true
+	case AclEffectiveSourceTypeRoleUnion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AclLandingView.
+const (
+	Access    AclLandingView = "access"
+	Arena     AclLandingView = "arena"
+	Desk      AclLandingView = "desk"
+	Pipelines AclLandingView = "pipelines"
+)
+
+// Valid indicates whether the value is a known member of the AclLandingView enum.
+func (e AclLandingView) Valid() bool {
+	switch e {
+	case Access:
+		return true
+	case Arena:
+		return true
+	case Desk:
+		return true
+	case Pipelines:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AclMode.
 const (
 	AclModeEgalitarian AclMode = "egalitarian"
@@ -30,6 +81,72 @@ func (e AclMode) Valid() bool {
 	case AclModeEgalitarian:
 		return true
 	case AclModeTreeAcl:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AclNodeKind.
+const (
+	Folder   AclNodeKind = "folder"
+	Resource AclNodeKind = "resource"
+	Root     AclNodeKind = "root"
+)
+
+// Valid indicates whether the value is a known member of the AclNodeKind enum.
+func (e AclNodeKind) Valid() bool {
+	switch e {
+	case Folder:
+		return true
+	case Resource:
+		return true
+	case Root:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AclPermission.
+const (
+	Approve AclPermission = "approve"
+	Deny    AclPermission = "deny"
+	Manage  AclPermission = "manage"
+	Read    AclPermission = "read"
+	Use     AclPermission = "use"
+)
+
+// Valid indicates whether the value is a known member of the AclPermission enum.
+func (e AclPermission) Valid() bool {
+	switch e {
+	case Approve:
+		return true
+	case Deny:
+		return true
+	case Manage:
+		return true
+	case Read:
+		return true
+	case Use:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AclSubjectType.
+const (
+	Member AclSubjectType = "member"
+	Role   AclSubjectType = "role"
+)
+
+// Valid indicates whether the value is a known member of the AclSubjectType enum.
+func (e AclSubjectType) Valid() bool {
+	switch e {
+	case Member:
+		return true
+	case Role:
 		return true
 	default:
 		return false
@@ -285,9 +402,11 @@ func (e CredentialMountPolicy) Valid() bool {
 // Defines values for ErrorCode.
 const (
 	ACLDENIED          ErrorCode = "ACL_DENIED"
+	APPROVALREQUIRED   ErrorCode = "APPROVAL_REQUIRED"
 	CAPABILITYDISABLED ErrorCode = "CAPABILITY_DISABLED"
 	CONFLICT           ErrorCode = "CONFLICT"
 	INVALIDARGUMENT    ErrorCode = "INVALID_ARGUMENT"
+	LASTOWNERPROTECTED ErrorCode = "LAST_OWNER_PROTECTED"
 	NOTFOUND           ErrorCode = "NOT_FOUND"
 	SOURCEUNAVAILABLE  ErrorCode = "SOURCE_UNAVAILABLE"
 	UNAUTHENTICATED    ErrorCode = "UNAUTHENTICATED"
@@ -298,11 +417,15 @@ func (e ErrorCode) Valid() bool {
 	switch e {
 	case ACLDENIED:
 		return true
+	case APPROVALREQUIRED:
+		return true
 	case CAPABILITYDISABLED:
 		return true
 	case CONFLICT:
 		return true
 	case INVALIDARGUMENT:
+		return true
+	case LASTOWNERPROTECTED:
 		return true
 	case NOTFOUND:
 		return true
@@ -621,8 +744,67 @@ func (e WorkspaceStatus) Valid() bool {
 	}
 }
 
+// AclEffectiveResponse defines model for AclEffectiveResponse.
+type AclEffectiveResponse struct {
+	AclMode  AclMode               `json:"aclMode"`
+	Items    []EffectivePermission `json:"items"`
+	MemberId openapi_types.UUID    `json:"memberId"`
+}
+
+// AclEffectiveSourceType defines model for AclEffectiveSourceType.
+type AclEffectiveSourceType string
+
+// AclEntry defines model for AclEntry.
+type AclEntry struct {
+	CreatedAt   time.Time           `json:"createdAt"`
+	Id          openapi_types.UUID  `json:"id"`
+	MemberId    *openapi_types.UUID `json:"memberId,omitempty"`
+	NodeId      openapi_types.UUID  `json:"nodeId"`
+	Permission  AclPermission       `json:"permission"`
+	RoleId      *openapi_types.UUID `json:"roleId,omitempty"`
+	SubjectType AclSubjectType      `json:"subjectType"`
+	TeamId      openapi_types.UUID  `json:"teamId"`
+	UpdatedAt   time.Time           `json:"updatedAt"`
+}
+
+// AclLandingView defines model for AclLandingView.
+type AclLandingView string
+
+// AclMemberSummary defines model for AclMemberSummary.
+type AclMemberSummary struct {
+	CreatedAt     time.Time            `json:"createdAt"`
+	DisplayName   string               `json:"displayName"`
+	Email         string               `json:"email"`
+	Id            openapi_types.UUID   `json:"id"`
+	IsOwner       bool                 `json:"isOwner"`
+	MemberType    TeamMemberType       `json:"memberType"`
+	OverrideCount int32                `json:"overrideCount"`
+	RoleIds       []openapi_types.UUID `json:"roleIds"`
+	TeamId        openapi_types.UUID   `json:"teamId"`
+}
+
 // AclMode defines model for AclMode.
 type AclMode string
+
+// AclNodeKind defines model for AclNodeKind.
+type AclNodeKind string
+
+// AclOverviewResponse defines model for AclOverviewResponse.
+type AclOverviewResponse struct {
+	AclMode         AclMode               `json:"aclMode"`
+	CallerEffective []EffectivePermission `json:"callerEffective"`
+	CanManage       bool                  `json:"canManage"`
+	Entries         []AclEntry            `json:"entries"`
+	Members         []AclMemberSummary    `json:"members"`
+	Nodes           []PermissionNode      `json:"nodes"`
+	Roles           []TeamRole            `json:"roles"`
+}
+
+// AclPermission defines model for AclPermission.
+type AclPermission string
+
+// AclSubjectType defines model for AclSubjectType.
+type AclSubjectType string
 
 // AdoptArenaCandidateRequest defines model for AdoptArenaCandidateRequest.
 type AdoptArenaCandidateRequest struct {
@@ -759,6 +941,7 @@ type CapabilityDefinition struct {
 	FeatureId      string                      `json:"featureId"`
 	Key            CapabilityKey               `json:"key"`
 	Release        CapabilityDefinitionRelease `json:"release"`
+	Shipped        bool                        `json:"shipped"`
 }
 
 // CapabilityDefinitionRelease defines model for CapabilityDefinition.Release.
@@ -770,6 +953,12 @@ type CapabilityKey string
 // CapabilityListResponse defines model for CapabilityListResponse.
 type CapabilityListResponse struct {
 	Items []CapabilityDefinition `json:"items"`
+}
+
+// CloneTeamRoleRequest defines model for CloneTeamRoleRequest.
+type CloneTeamRoleRequest struct {
+	Name string  `json:"name"`
+	Slug *string `json:"slug,omitempty"`
 }
 
 // ConnectGitRepoRequest defines model for ConnectGitRepoRequest.
@@ -800,6 +989,13 @@ type CreateArenaTopicRequest struct {
 	Title       string              `json:"title"`
 }
 
+// CreatePermissionNodeRequest defines model for CreatePermissionNodeRequest.
+type CreatePermissionNodeRequest struct {
+	Name     string       `json:"name"`
+	NodeKind *AclNodeKind `json:"nodeKind,omitempty"`
+	Path     string       `json:"path"`
+}
+
 // CreateTaskRequest defines model for CreateTaskRequest.
 type CreateTaskRequest struct {
 	AssigneeMemberId *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
@@ -826,6 +1022,13 @@ type CreateTeamRequest struct {
 	Name               string              `json:"name"`
 }
 
+// CreateTeamRoleRequest defines model for CreateTeamRoleRequest.
+type CreateTeamRoleRequest struct {
+	DefaultLandingView *AclLandingView `json:"defaultLandingView,omitempty"`
+	Name               string          `json:"name"`
+	Slug               *string         `json:"slug,omitempty"`
+}
+
 // CreateWorkspaceRequest defines model for CreateWorkspaceRequest.
 type CreateWorkspaceRequest struct {
 	BranchName         string              `json:"branchName"`
@@ -838,6 +1041,23 @@ type CreateWorkspaceRequest struct {
 
 // CredentialMountPolicy defines model for CredentialMountPolicy.
 type CredentialMountPolicy string
+
+// DeleteTeamRoleRequest defines model for DeleteTeamRoleRequest.
+type DeleteTeamRoleRequest struct {
+	MigrateToRoleId *openapi_types.UUID `json:"migrateToRoleId,omitempty"`
+	StripRole       *bool               `json:"stripRole,omitempty"`
+}
+
+// EffectivePermission defines model for EffectivePermission.
+type EffectivePermission struct {
+	Inherited       bool                   `json:"inherited"`
+	NodeId          openapi_types.UUID     `json:"nodeId"`
+	NodePath        string                 `json:"nodePath"`
+	Permission      AclPermission          `json:"permission"`
+	SourceNodePath  string                 `json:"sourceNodePath"`
+	SourceRoleNames []string               `json:"sourceRoleNames"`
+	SourceType      AclEffectiveSourceType `json:"sourceType"`
+}
 
 // Error defines model for Error.
 type Error struct {
@@ -934,6 +1154,18 @@ type ModelGatewayCheckResponse struct {
 // ModelGatewayCheckStatus defines model for ModelGatewayCheckStatus.
 type ModelGatewayCheckStatus string
 
+// PermissionNode defines model for PermissionNode.
+type PermissionNode struct {
+	CreatedAt time.Time           `json:"createdAt"`
+	Id        openapi_types.UUID  `json:"id"`
+	IsSystem  bool                `json:"isSystem"`
+	Name      string              `json:"name"`
+	NodeKind  AclNodeKind         `json:"nodeKind"`
+	ParentId  *openapi_types.UUID `json:"parentId,omitempty"`
+	Path      string              `json:"path"`
+	TeamId    openapi_types.UUID  `json:"teamId"`
+}
+
 // PersonalWorkspace defines model for PersonalWorkspace.
 type PersonalWorkspace struct {
 	BranchName                 string                `json:"branchName"`
@@ -1021,6 +1253,17 @@ type ReportPreviewArtifactRequest struct {
 // SetTeamCapabilityRequest defines model for SetTeamCapabilityRequest.
 type SetTeamCapabilityRequest struct {
 	Enabled bool `json:"enabled"`
+}
+
+// SetTeamMemberRolesRequest defines model for SetTeamMemberRolesRequest.
+type SetTeamMemberRolesRequest struct {
+	RoleIds []openapi_types.UUID `json:"roleIds"`
+}
+
+// SetTeamMemberRolesResponse defines model for SetTeamMemberRolesResponse.
+type SetTeamMemberRolesResponse struct {
+	MemberId openapi_types.UUID   `json:"memberId"`
+	RoleIds  []openapi_types.UUID `json:"roleIds"`
 }
 
 // SyncGitRepoResponse defines model for SyncGitRepoResponse.
@@ -1138,6 +1381,19 @@ type TeamModelAuthConfig struct {
 	WorkspacePolicy    WorkspaceModelPolicy `json:"workspacePolicy"`
 }
 
+// TeamRole defines model for TeamRole.
+type TeamRole struct {
+	CreatedAt          time.Time          `json:"createdAt"`
+	DefaultLandingView AclLandingView     `json:"defaultLandingView"`
+	Id                 openapi_types.UUID `json:"id"`
+	IsPreset           bool               `json:"isPreset"`
+	MemberCount        int32              `json:"memberCount"`
+	Name               string             `json:"name"`
+	Slug               string             `json:"slug"`
+	TeamId             openapi_types.UUID `json:"teamId"`
+	UpdatedAt          time.Time          `json:"updatedAt"`
+}
+
 // ToggleArenaVoteRequest defines model for ToggleArenaVoteRequest.
 type ToggleArenaVoteRequest struct {
 	Voted bool `json:"voted"`
@@ -1163,6 +1419,11 @@ type UpdateTaskRequest struct {
 	Title            *string             `json:"title,omitempty"`
 }
 
+// UpdateTeamMemberOwnerRequest defines model for UpdateTeamMemberOwnerRequest.
+type UpdateTeamMemberOwnerRequest struct {
+	IsOwner bool `json:"isOwner"`
+}
+
 // UpdateTeamModelAuthRequest defines model for UpdateTeamModelAuthRequest.
 type UpdateTeamModelAuthRequest struct {
 	ByosAccountSharing ByosAccountSharing `json:"byosAccountSharing"`
@@ -1173,11 +1434,26 @@ type UpdateTeamModelAuthRequest struct {
 	RpmLimit           *int32             `json:"rpmLimit,omitempty"`
 }
 
+// UpdateTeamRoleRequest defines model for UpdateTeamRoleRequest.
+type UpdateTeamRoleRequest struct {
+	DefaultLandingView *AclLandingView `json:"defaultLandingView,omitempty"`
+	Name               *string         `json:"name,omitempty"`
+}
+
 // UpdateWorkspaceLimitsRequest defines model for UpdateWorkspaceLimitsRequest.
 type UpdateWorkspaceLimitsRequest struct {
 	CpuMillicores      *int32 `json:"cpuMillicores,omitempty"`
 	IdleTimeoutMinutes *int32 `json:"idleTimeoutMinutes,omitempty"`
 	MemoryMb           *int32 `json:"memoryMb,omitempty"`
+}
+
+// UpsertAclEntryRequest defines model for UpsertAclEntryRequest.
+type UpsertAclEntryRequest struct {
+	MemberId    *openapi_types.UUID `json:"memberId,omitempty"`
+	NodeId      openapi_types.UUID  `json:"nodeId"`
+	Permission  AclPermission       `json:"permission"`
+	RoleId      *openapi_types.UUID `json:"roleId,omitempty"`
+	SubjectType AclSubjectType      `json:"subjectType"`
 }
 
 // User defines model for User.
@@ -1206,6 +1482,19 @@ type WorkspaceModelPolicy struct {
 // WorkspaceStatus defines model for WorkspaceStatus.
 type WorkspaceStatus string
 
+// GetACLEffectiveParams defines parameters for GetACLEffective.
+type GetACLEffectiveParams struct {
+	MemberId *openapi_types.UUID `form:"memberId,omitempty" json:"memberId,omitempty"`
+}
+
+// DeleteACLEntryParams defines parameters for DeleteACLEntry.
+type DeleteACLEntryParams struct {
+	NodeId      openapi_types.UUID  `form:"nodeId" json:"nodeId"`
+	SubjectType AclSubjectType      `form:"subjectType" json:"subjectType"`
+	RoleId      *openapi_types.UUID `form:"roleId,omitempty" json:"roleId,omitempty"`
+	MemberId    *openapi_types.UUID `form:"memberId,omitempty" json:"memberId,omitempty"`
+}
+
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
@@ -1217,6 +1506,27 @@ type CreateTeamJSONRequestBody = CreateTeamRequest
 
 // JoinTeamByInviteJSONRequestBody defines body for JoinTeamByInvite for application/json ContentType.
 type JoinTeamByInviteJSONRequestBody = JoinTeamRequest
+
+// UpsertACLEntryJSONRequestBody defines body for UpsertACLEntry for application/json ContentType.
+type UpsertACLEntryJSONRequestBody = UpsertAclEntryRequest
+
+// SetTeamMemberRolesJSONRequestBody defines body for SetTeamMemberRoles for application/json ContentType.
+type SetTeamMemberRolesJSONRequestBody = SetTeamMemberRolesRequest
+
+// CreatePermissionNodeJSONRequestBody defines body for CreatePermissionNode for application/json ContentType.
+type CreatePermissionNodeJSONRequestBody = CreatePermissionNodeRequest
+
+// CreateTeamRoleJSONRequestBody defines body for CreateTeamRole for application/json ContentType.
+type CreateTeamRoleJSONRequestBody = CreateTeamRoleRequest
+
+// DeleteTeamRoleJSONRequestBody defines body for DeleteTeamRole for application/json ContentType.
+type DeleteTeamRoleJSONRequestBody = DeleteTeamRoleRequest
+
+// UpdateTeamRoleJSONRequestBody defines body for UpdateTeamRole for application/json ContentType.
+type UpdateTeamRoleJSONRequestBody = UpdateTeamRoleRequest
+
+// CloneTeamRoleJSONRequestBody defines body for CloneTeamRole for application/json ContentType.
+type CloneTeamRoleJSONRequestBody = CloneTeamRoleRequest
 
 // ReportPreviewArtifactJSONRequestBody defines body for ReportPreviewArtifact for application/json ContentType.
 type ReportPreviewArtifactJSONRequestBody = ReportPreviewArtifactRequest
@@ -1244,6 +1554,9 @@ type SetTeamCapabilityJSONRequestBody = SetTeamCapabilityRequest
 
 // CreateTeamInviteJSONRequestBody defines body for CreateTeamInvite for application/json ContentType.
 type CreateTeamInviteJSONRequestBody = CreateTeamInviteRequest
+
+// UpdateTeamMemberOwnerJSONRequestBody defines body for UpdateTeamMemberOwner for application/json ContentType.
+type UpdateTeamMemberOwnerJSONRequestBody = UpdateTeamMemberOwnerRequest
 
 // UpdateTeamModelAuthJSONRequestBody defines body for UpdateTeamModelAuth for application/json ContentType.
 type UpdateTeamModelAuthJSONRequestBody = UpdateTeamModelAuthRequest
@@ -1301,6 +1614,39 @@ type ServerInterface interface {
 	// GetTeam Get details for a team space
 	// (GET /api/v1/teams/{teamId})
 	GetTeam(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// GetACLEffective Explain effective permissions and provenance chain for a team member across all nodes
+	// (GET /api/v1/teams/{teamId}/acl/effective)
+	GetACLEffective(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params GetACLEffectiveParams)
+	// DeleteACLEntry Remove an explicit ACL entry to restore inheritance from parent node
+	// (DELETE /api/v1/teams/{teamId}/acl/entries)
+	DeleteACLEntry(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params DeleteACLEntryParams)
+	// UpsertACLEntry Set or update an explicit ACL entry for a role or member on a node
+	// (PUT /api/v1/teams/{teamId}/acl/entries)
+	UpsertACLEntry(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// SetTeamMemberRoles Replace bound ACL roles for a team member
+	// (PUT /api/v1/teams/{teamId}/acl/members/{memberId}/roles)
+	SetTeamMemberRoles(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, memberId openapi_types.UUID)
+	// CreatePermissionNode Create a custom resource folder or target under /team/resources/
+	// (POST /api/v1/teams/{teamId}/acl/nodes)
+	CreatePermissionNode(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// DeletePermissionNode Delete a custom non-system permission node
+	// (DELETE /api/v1/teams/{teamId}/acl/nodes/{nodeId})
+	DeletePermissionNode(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, nodeId openapi_types.UUID)
+	// GetACLOverview Get Tree ACL overview including nodes, roles, members, explicit entries, and caller effective permissions
+	// (GET /api/v1/teams/{teamId}/acl/overview)
+	GetACLOverview(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreateTeamRole Create a custom ACL role in a team space
+	// (POST /api/v1/teams/{teamId}/acl/roles)
+	CreateTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// DeleteTeamRole Delete a team ACL role with optional member migration or stripping
+	// (DELETE /api/v1/teams/{teamId}/acl/roles/{roleId})
+	DeleteTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, roleId openapi_types.UUID)
+	// UpdateTeamRole Rename or update a team ACL role
+	// (PATCH /api/v1/teams/{teamId}/acl/roles/{roleId})
+	UpdateTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, roleId openapi_types.UUID)
+	// CloneTeamRole Clone an existing role and all of its ACL entries
+	// (POST /api/v1/teams/{teamId}/acl/roles/{roleId}/clone)
+	CloneTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, roleId openapi_types.UUID)
 	// ReportPreviewArtifact Report a Web or API PreviewArtifact for an exploration candidate
 	// (POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts)
 	ReportPreviewArtifact(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, candidateId openapi_types.UUID)
@@ -1346,6 +1692,9 @@ type ServerInterface interface {
 	// ListTeamMembers List members of a team space
 	// (GET /api/v1/teams/{teamId}/members)
 	ListTeamMembers(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// UpdateTeamMemberOwner Promote or demote a human team member as Team Owner (last owner protected)
+	// (PATCH /api/v1/teams/{teamId}/members/{memberId}/owner)
+	UpdateTeamMemberOwner(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, memberId openapi_types.UUID)
 	// GetTeamModelAuth Get dual-track model authentication configuration and workspace policy
 	// (GET /api/v1/teams/{teamId}/model-auth)
 	GetTeamModelAuth(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
@@ -1565,6 +1914,408 @@ func (siw *ServerInterfaceWrapper) GetTeam(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTeam(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetACLEffective operation middleware
+func (siw *ServerInterfaceWrapper) GetACLEffective(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetACLEffectiveParams
+
+	// ------------- Optional query parameter "memberId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "memberId", r.URL.Query(), &params.MemberId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "memberId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetACLEffective(w, r, teamId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteACLEntry operation middleware
+func (siw *ServerInterfaceWrapper) DeleteACLEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteACLEntryParams
+
+	// ------------- Required query parameter "nodeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "nodeId", r.URL.Query(), &params.NodeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "nodeId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "nodeId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "subjectType" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "subjectType", r.URL.Query(), &params.SubjectType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "subjectType"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "subjectType", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "roleId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "roleId", r.URL.Query(), &params.RoleId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "roleId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "memberId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "memberId", r.URL.Query(), &params.MemberId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "memberId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteACLEntry(w, r, teamId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpsertACLEntry operation middleware
+func (siw *ServerInterfaceWrapper) UpsertACLEntry(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpsertACLEntry(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetTeamMemberRoles operation middleware
+func (siw *ServerInterfaceWrapper) SetTeamMemberRoles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTeamMemberRoles(w, r, teamId, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePermissionNode operation middleware
+func (siw *ServerInterfaceWrapper) CreatePermissionNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePermissionNode(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePermissionNode operation middleware
+func (siw *ServerInterfaceWrapper) DeletePermissionNode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "nodeId" -------------
+	var nodeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "nodeId", r.PathValue("nodeId"), &nodeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "nodeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePermissionNode(w, r, teamId, nodeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetACLOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetACLOverview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetACLOverview(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTeamRole operation middleware
+func (siw *ServerInterfaceWrapper) CreateTeamRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTeamRole(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTeamRole operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTeamRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTeamRole(w, r, teamId, roleId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTeamRole operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTeamRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTeamRole(w, r, teamId, roleId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CloneTeamRole operation middleware
+func (siw *ServerInterfaceWrapper) CloneTeamRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "roleId" -------------
+	var roleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "roleId", r.PathValue("roleId"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "roleId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CloneTeamRole(w, r, teamId, roleId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2045,6 +2796,41 @@ func (siw *ServerInterfaceWrapper) ListTeamMembers(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListTeamMembers(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTeamMemberOwner operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTeamMemberOwner(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "memberId" -------------
+	var memberId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "memberId", r.PathValue("memberId"), &memberId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "memberId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTeamMemberOwner(w, r, teamId, memberId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2731,6 +3517,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/pins/{pinId}", wrapper.UpdateArenaPinComment)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/candidates/{candidateId}/vote", wrapper.ToggleArenaVote)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/arena/topics/{topicId}/adopt", wrapper.AdoptArenaCandidate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/overview", wrapper.GetACLOverview)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/effective", wrapper.GetACLEffective)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/roles", wrapper.CreateTeamRole)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/roles/{roleId}", wrapper.DeleteTeamRole)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/roles/{roleId}", wrapper.UpdateTeamRole)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/roles/{roleId}/clone", wrapper.CloneTeamRole)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/members/{memberId}/roles", wrapper.SetTeamMemberRoles)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/members/{memberId}/owner", wrapper.UpdateTeamMemberOwner)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/nodes", wrapper.CreatePermissionNode)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/nodes/{nodeId}", wrapper.DeletePermissionNode)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/entries", wrapper.DeleteACLEntry)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/teams/{teamId}/acl/entries", wrapper.UpsertACLEntry)
 
 	return m
 }
@@ -3316,6 +4114,1042 @@ func (response GetTeam403JSONResponse) VisitGetTeamResponse(w http.ResponseWrite
 type GetTeam503JSONResponse Error
 
 func (response GetTeam503JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLEffectiveRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Params GetACLEffectiveParams
+}
+
+type GetACLEffectiveResponseObject interface {
+	VisitGetACLEffectiveResponse(w http.ResponseWriter) error
+}
+
+type GetACLEffective200JSONResponse AclEffectiveResponse
+
+func (response GetACLEffective200JSONResponse) VisitGetACLEffectiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLEffective400JSONResponse Error
+
+func (response GetACLEffective400JSONResponse) VisitGetACLEffectiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLEffective401JSONResponse Error
+
+func (response GetACLEffective401JSONResponse) VisitGetACLEffectiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLEffective403JSONResponse Error
+
+func (response GetACLEffective403JSONResponse) VisitGetACLEffectiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLEffective404JSONResponse Error
+
+func (response GetACLEffective404JSONResponse) VisitGetACLEffectiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLEffective503JSONResponse Error
+
+func (response GetACLEffective503JSONResponse) VisitGetACLEffectiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteACLEntryRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Params DeleteACLEntryParams
+}
+
+type DeleteACLEntryResponseObject interface {
+	VisitDeleteACLEntryResponse(w http.ResponseWriter) error
+}
+
+type DeleteACLEntry204Response struct {
+}
+
+func (response DeleteACLEntry204Response) VisitDeleteACLEntryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteACLEntry400JSONResponse Error
+
+func (response DeleteACLEntry400JSONResponse) VisitDeleteACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteACLEntry401JSONResponse Error
+
+func (response DeleteACLEntry401JSONResponse) VisitDeleteACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteACLEntry403JSONResponse Error
+
+func (response DeleteACLEntry403JSONResponse) VisitDeleteACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteACLEntry404JSONResponse Error
+
+func (response DeleteACLEntry404JSONResponse) VisitDeleteACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteACLEntry503JSONResponse Error
+
+func (response DeleteACLEntry503JSONResponse) VisitDeleteACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertACLEntryRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *UpsertACLEntryJSONRequestBody
+}
+
+type UpsertACLEntryResponseObject interface {
+	VisitUpsertACLEntryResponse(w http.ResponseWriter) error
+}
+
+type UpsertACLEntry200JSONResponse AclEntry
+
+func (response UpsertACLEntry200JSONResponse) VisitUpsertACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertACLEntry400JSONResponse Error
+
+func (response UpsertACLEntry400JSONResponse) VisitUpsertACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertACLEntry401JSONResponse Error
+
+func (response UpsertACLEntry401JSONResponse) VisitUpsertACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertACLEntry403JSONResponse Error
+
+func (response UpsertACLEntry403JSONResponse) VisitUpsertACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertACLEntry404JSONResponse Error
+
+func (response UpsertACLEntry404JSONResponse) VisitUpsertACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpsertACLEntry503JSONResponse Error
+
+func (response UpsertACLEntry503JSONResponse) VisitUpsertACLEntryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTeamMemberRolesRequestObject struct {
+	TeamId   openapi_types.UUID `json:"teamId"`
+	MemberId openapi_types.UUID `json:"memberId"`
+	Body     *SetTeamMemberRolesJSONRequestBody
+}
+
+type SetTeamMemberRolesResponseObject interface {
+	VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error
+}
+
+type SetTeamMemberRoles200JSONResponse SetTeamMemberRolesResponse
+
+func (response SetTeamMemberRoles200JSONResponse) VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTeamMemberRoles400JSONResponse Error
+
+func (response SetTeamMemberRoles400JSONResponse) VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTeamMemberRoles401JSONResponse Error
+
+func (response SetTeamMemberRoles401JSONResponse) VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTeamMemberRoles403JSONResponse Error
+
+func (response SetTeamMemberRoles403JSONResponse) VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTeamMemberRoles404JSONResponse Error
+
+func (response SetTeamMemberRoles404JSONResponse) VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTeamMemberRoles503JSONResponse Error
+
+func (response SetTeamMemberRoles503JSONResponse) VisitSetTeamMemberRolesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNodeRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreatePermissionNodeJSONRequestBody
+}
+
+type CreatePermissionNodeResponseObject interface {
+	VisitCreatePermissionNodeResponse(w http.ResponseWriter) error
+}
+
+type CreatePermissionNode201JSONResponse PermissionNode
+
+func (response CreatePermissionNode201JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNode400JSONResponse Error
+
+func (response CreatePermissionNode400JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNode401JSONResponse Error
+
+func (response CreatePermissionNode401JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNode403JSONResponse Error
+
+func (response CreatePermissionNode403JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNode404JSONResponse Error
+
+func (response CreatePermissionNode404JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNode409JSONResponse Error
+
+func (response CreatePermissionNode409JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePermissionNode503JSONResponse Error
+
+func (response CreatePermissionNode503JSONResponse) VisitCreatePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePermissionNodeRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	NodeId openapi_types.UUID `json:"nodeId"`
+}
+
+type DeletePermissionNodeResponseObject interface {
+	VisitDeletePermissionNodeResponse(w http.ResponseWriter) error
+}
+
+type DeletePermissionNode204Response struct {
+}
+
+func (response DeletePermissionNode204Response) VisitDeletePermissionNodeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePermissionNode401JSONResponse Error
+
+func (response DeletePermissionNode401JSONResponse) VisitDeletePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePermissionNode403JSONResponse Error
+
+func (response DeletePermissionNode403JSONResponse) VisitDeletePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePermissionNode404JSONResponse Error
+
+func (response DeletePermissionNode404JSONResponse) VisitDeletePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePermissionNode409JSONResponse Error
+
+func (response DeletePermissionNode409JSONResponse) VisitDeletePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePermissionNode503JSONResponse Error
+
+func (response DeletePermissionNode503JSONResponse) VisitDeletePermissionNodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLOverviewRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type GetACLOverviewResponseObject interface {
+	VisitGetACLOverviewResponse(w http.ResponseWriter) error
+}
+
+type GetACLOverview200JSONResponse AclOverviewResponse
+
+func (response GetACLOverview200JSONResponse) VisitGetACLOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLOverview401JSONResponse Error
+
+func (response GetACLOverview401JSONResponse) VisitGetACLOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLOverview403JSONResponse Error
+
+func (response GetACLOverview403JSONResponse) VisitGetACLOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetACLOverview503JSONResponse Error
+
+func (response GetACLOverview503JSONResponse) VisitGetACLOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRoleRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreateTeamRoleJSONRequestBody
+}
+
+type CreateTeamRoleResponseObject interface {
+	VisitCreateTeamRoleResponse(w http.ResponseWriter) error
+}
+
+type CreateTeamRole201JSONResponse TeamRole
+
+func (response CreateTeamRole201JSONResponse) VisitCreateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRole400JSONResponse Error
+
+func (response CreateTeamRole400JSONResponse) VisitCreateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRole401JSONResponse Error
+
+func (response CreateTeamRole401JSONResponse) VisitCreateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRole403JSONResponse Error
+
+func (response CreateTeamRole403JSONResponse) VisitCreateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRole409JSONResponse Error
+
+func (response CreateTeamRole409JSONResponse) VisitCreateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRole503JSONResponse Error
+
+func (response CreateTeamRole503JSONResponse) VisitCreateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamRoleRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	RoleId openapi_types.UUID `json:"roleId"`
+	Body   *DeleteTeamRoleJSONRequestBody
+}
+
+type DeleteTeamRoleResponseObject interface {
+	VisitDeleteTeamRoleResponse(w http.ResponseWriter) error
+}
+
+type DeleteTeamRole204Response struct {
+}
+
+func (response DeleteTeamRole204Response) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTeamRole400JSONResponse Error
+
+func (response DeleteTeamRole400JSONResponse) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamRole401JSONResponse Error
+
+func (response DeleteTeamRole401JSONResponse) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamRole403JSONResponse Error
+
+func (response DeleteTeamRole403JSONResponse) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamRole404JSONResponse Error
+
+func (response DeleteTeamRole404JSONResponse) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamRole409JSONResponse Error
+
+func (response DeleteTeamRole409JSONResponse) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamRole503JSONResponse Error
+
+func (response DeleteTeamRole503JSONResponse) VisitDeleteTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRoleRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	RoleId openapi_types.UUID `json:"roleId"`
+	Body   *UpdateTeamRoleJSONRequestBody
+}
+
+type UpdateTeamRoleResponseObject interface {
+	VisitUpdateTeamRoleResponse(w http.ResponseWriter) error
+}
+
+type UpdateTeamRole200JSONResponse TeamRole
+
+func (response UpdateTeamRole200JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRole400JSONResponse Error
+
+func (response UpdateTeamRole400JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRole401JSONResponse Error
+
+func (response UpdateTeamRole401JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRole403JSONResponse Error
+
+func (response UpdateTeamRole403JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRole404JSONResponse Error
+
+func (response UpdateTeamRole404JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRole409JSONResponse Error
+
+func (response UpdateTeamRole409JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRole503JSONResponse Error
+
+func (response UpdateTeamRole503JSONResponse) VisitUpdateTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRoleRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	RoleId openapi_types.UUID `json:"roleId"`
+	Body   *CloneTeamRoleJSONRequestBody
+}
+
+type CloneTeamRoleResponseObject interface {
+	VisitCloneTeamRoleResponse(w http.ResponseWriter) error
+}
+
+type CloneTeamRole201JSONResponse TeamRole
+
+func (response CloneTeamRole201JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRole400JSONResponse Error
+
+func (response CloneTeamRole400JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRole401JSONResponse Error
+
+func (response CloneTeamRole401JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRole403JSONResponse Error
+
+func (response CloneTeamRole403JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRole404JSONResponse Error
+
+func (response CloneTeamRole404JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRole409JSONResponse Error
+
+func (response CloneTeamRole409JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloneTeamRole503JSONResponse Error
+
+func (response CloneTeamRole503JSONResponse) VisitCloneTeamRoleResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4611,6 +6445,114 @@ func (response ListTeamMembers403JSONResponse) VisitListTeamMembersResponse(w ht
 type ListTeamMembers503JSONResponse Error
 
 func (response ListTeamMembers503JSONResponse) VisitListTeamMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwnerRequestObject struct {
+	TeamId   openapi_types.UUID `json:"teamId"`
+	MemberId openapi_types.UUID `json:"memberId"`
+	Body     *UpdateTeamMemberOwnerJSONRequestBody
+}
+
+type UpdateTeamMemberOwnerResponseObject interface {
+	VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error
+}
+
+type UpdateTeamMemberOwner200JSONResponse TeamMember
+
+func (response UpdateTeamMemberOwner200JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwner400JSONResponse Error
+
+func (response UpdateTeamMemberOwner400JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwner401JSONResponse Error
+
+func (response UpdateTeamMemberOwner401JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwner403JSONResponse Error
+
+func (response UpdateTeamMemberOwner403JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwner404JSONResponse Error
+
+func (response UpdateTeamMemberOwner404JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwner409JSONResponse Error
+
+func (response UpdateTeamMemberOwner409JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamMemberOwner503JSONResponse Error
+
+func (response UpdateTeamMemberOwner503JSONResponse) VisitUpdateTeamMemberOwnerResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -6040,6 +7982,39 @@ type StrictServerInterface interface {
 	// GetTeam Get details for a team space
 	// (GET /api/v1/teams/{teamId})
 	GetTeam(ctx context.Context, request GetTeamRequestObject) (GetTeamResponseObject, error)
+	// GetACLEffective Explain effective permissions and provenance chain for a team member across all nodes
+	// (GET /api/v1/teams/{teamId}/acl/effective)
+	GetACLEffective(ctx context.Context, request GetACLEffectiveRequestObject) (GetACLEffectiveResponseObject, error)
+	// DeleteACLEntry Remove an explicit ACL entry to restore inheritance from parent node
+	// (DELETE /api/v1/teams/{teamId}/acl/entries)
+	DeleteACLEntry(ctx context.Context, request DeleteACLEntryRequestObject) (DeleteACLEntryResponseObject, error)
+	// UpsertACLEntry Set or update an explicit ACL entry for a role or member on a node
+	// (PUT /api/v1/teams/{teamId}/acl/entries)
+	UpsertACLEntry(ctx context.Context, request UpsertACLEntryRequestObject) (UpsertACLEntryResponseObject, error)
+	// SetTeamMemberRoles Replace bound ACL roles for a team member
+	// (PUT /api/v1/teams/{teamId}/acl/members/{memberId}/roles)
+	SetTeamMemberRoles(ctx context.Context, request SetTeamMemberRolesRequestObject) (SetTeamMemberRolesResponseObject, error)
+	// CreatePermissionNode Create a custom resource folder or target under /team/resources/
+	// (POST /api/v1/teams/{teamId}/acl/nodes)
+	CreatePermissionNode(ctx context.Context, request CreatePermissionNodeRequestObject) (CreatePermissionNodeResponseObject, error)
+	// DeletePermissionNode Delete a custom non-system permission node
+	// (DELETE /api/v1/teams/{teamId}/acl/nodes/{nodeId})
+	DeletePermissionNode(ctx context.Context, request DeletePermissionNodeRequestObject) (DeletePermissionNodeResponseObject, error)
+	// GetACLOverview Get Tree ACL overview including nodes, roles, members, explicit entries, and caller effective permissions
+	// (GET /api/v1/teams/{teamId}/acl/overview)
+	GetACLOverview(ctx context.Context, request GetACLOverviewRequestObject) (GetACLOverviewResponseObject, error)
+	// CreateTeamRole Create a custom ACL role in a team space
+	// (POST /api/v1/teams/{teamId}/acl/roles)
+	CreateTeamRole(ctx context.Context, request CreateTeamRoleRequestObject) (CreateTeamRoleResponseObject, error)
+	// DeleteTeamRole Delete a team ACL role with optional member migration or stripping
+	// (DELETE /api/v1/teams/{teamId}/acl/roles/{roleId})
+	DeleteTeamRole(ctx context.Context, request DeleteTeamRoleRequestObject) (DeleteTeamRoleResponseObject, error)
+	// UpdateTeamRole Rename or update a team ACL role
+	// (PATCH /api/v1/teams/{teamId}/acl/roles/{roleId})
+	UpdateTeamRole(ctx context.Context, request UpdateTeamRoleRequestObject) (UpdateTeamRoleResponseObject, error)
+	// CloneTeamRole Clone an existing role and all of its ACL entries
+	// (POST /api/v1/teams/{teamId}/acl/roles/{roleId}/clone)
+	CloneTeamRole(ctx context.Context, request CloneTeamRoleRequestObject) (CloneTeamRoleResponseObject, error)
 	// ReportPreviewArtifact Report a Web or API PreviewArtifact for an exploration candidate
 	// (POST /api/v1/teams/{teamId}/arena/candidates/{candidateId}/artifacts)
 	ReportPreviewArtifact(ctx context.Context, request ReportPreviewArtifactRequestObject) (ReportPreviewArtifactResponseObject, error)
@@ -6085,6 +8060,9 @@ type StrictServerInterface interface {
 	// ListTeamMembers List members of a team space
 	// (GET /api/v1/teams/{teamId}/members)
 	ListTeamMembers(ctx context.Context, request ListTeamMembersRequestObject) (ListTeamMembersResponseObject, error)
+	// UpdateTeamMemberOwner Promote or demote a human team member as Team Owner (last owner protected)
+	// (PATCH /api/v1/teams/{teamId}/members/{memberId}/owner)
+	UpdateTeamMemberOwner(ctx context.Context, request UpdateTeamMemberOwnerRequestObject) (UpdateTeamMemberOwnerResponseObject, error)
 	// GetTeamModelAuth Get dual-track model authentication configuration and workspace policy
 	// (GET /api/v1/teams/{teamId}/model-auth)
 	GetTeamModelAuth(ctx context.Context, request GetTeamModelAuthRequestObject) (GetTeamModelAuthResponseObject, error)
@@ -6467,6 +8445,351 @@ func (sh *strictHandler) GetTeam(w http.ResponseWriter, r *http.Request, teamId 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTeamResponseObject); ok {
 		if err := validResponse.VisitGetTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetACLEffective operation middleware
+func (sh *strictHandler) GetACLEffective(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params GetACLEffectiveParams) {
+	var request GetACLEffectiveRequestObject
+
+	request.TeamId = teamId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetACLEffective(ctx, request.(GetACLEffectiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetACLEffective")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetACLEffectiveResponseObject); ok {
+		if err := validResponse.VisitGetACLEffectiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteACLEntry operation middleware
+func (sh *strictHandler) DeleteACLEntry(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params DeleteACLEntryParams) {
+	var request DeleteACLEntryRequestObject
+
+	request.TeamId = teamId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteACLEntry(ctx, request.(DeleteACLEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteACLEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteACLEntryResponseObject); ok {
+		if err := validResponse.VisitDeleteACLEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpsertACLEntry operation middleware
+func (sh *strictHandler) UpsertACLEntry(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request UpsertACLEntryRequestObject
+
+	request.TeamId = teamId
+
+	var body UpsertACLEntryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpsertACLEntry(ctx, request.(UpsertACLEntryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpsertACLEntry")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpsertACLEntryResponseObject); ok {
+		if err := validResponse.VisitUpsertACLEntryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetTeamMemberRoles operation middleware
+func (sh *strictHandler) SetTeamMemberRoles(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, memberId openapi_types.UUID) {
+	var request SetTeamMemberRolesRequestObject
+
+	request.TeamId = teamId
+	request.MemberId = memberId
+
+	var body SetTeamMemberRolesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetTeamMemberRoles(ctx, request.(SetTeamMemberRolesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTeamMemberRoles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTeamMemberRolesResponseObject); ok {
+		if err := validResponse.VisitSetTeamMemberRolesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePermissionNode operation middleware
+func (sh *strictHandler) CreatePermissionNode(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreatePermissionNodeRequestObject
+
+	request.TeamId = teamId
+
+	var body CreatePermissionNodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePermissionNode(ctx, request.(CreatePermissionNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePermissionNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePermissionNodeResponseObject); ok {
+		if err := validResponse.VisitCreatePermissionNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePermissionNode operation middleware
+func (sh *strictHandler) DeletePermissionNode(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, nodeId openapi_types.UUID) {
+	var request DeletePermissionNodeRequestObject
+
+	request.TeamId = teamId
+	request.NodeId = nodeId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePermissionNode(ctx, request.(DeletePermissionNodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePermissionNode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePermissionNodeResponseObject); ok {
+		if err := validResponse.VisitDeletePermissionNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetACLOverview operation middleware
+func (sh *strictHandler) GetACLOverview(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request GetACLOverviewRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetACLOverview(ctx, request.(GetACLOverviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetACLOverview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetACLOverviewResponseObject); ok {
+		if err := validResponse.VisitGetACLOverviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTeamRole operation middleware
+func (sh *strictHandler) CreateTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreateTeamRoleRequestObject
+
+	request.TeamId = teamId
+
+	var body CreateTeamRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateTeamRole(ctx, request.(CreateTeamRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTeamRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTeamRoleResponseObject); ok {
+		if err := validResponse.VisitCreateTeamRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTeamRole operation middleware
+func (sh *strictHandler) DeleteTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, roleId openapi_types.UUID) {
+	var request DeleteTeamRoleRequestObject
+
+	request.TeamId = teamId
+	request.RoleId = roleId
+
+	var body DeleteTeamRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTeamRole(ctx, request.(DeleteTeamRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTeamRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTeamRoleResponseObject); ok {
+		if err := validResponse.VisitDeleteTeamRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTeamRole operation middleware
+func (sh *strictHandler) UpdateTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, roleId openapi_types.UUID) {
+	var request UpdateTeamRoleRequestObject
+
+	request.TeamId = teamId
+	request.RoleId = roleId
+
+	var body UpdateTeamRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateTeamRole(ctx, request.(UpdateTeamRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTeamRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTeamRoleResponseObject); ok {
+		if err := validResponse.VisitUpdateTeamRoleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CloneTeamRole operation middleware
+func (sh *strictHandler) CloneTeamRole(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, roleId openapi_types.UUID) {
+	var request CloneTeamRoleRequestObject
+
+	request.TeamId = teamId
+	request.RoleId = roleId
+
+	var body CloneTeamRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CloneTeamRole(ctx, request.(CloneTeamRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CloneTeamRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CloneTeamRoleResponseObject); ok {
+		if err := validResponse.VisitCloneTeamRoleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6930,6 +9253,40 @@ func (sh *strictHandler) ListTeamMembers(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListTeamMembersResponseObject); ok {
 		if err := validResponse.VisitListTeamMembersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTeamMemberOwner operation middleware
+func (sh *strictHandler) UpdateTeamMemberOwner(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, memberId openapi_types.UUID) {
+	var request UpdateTeamMemberOwnerRequestObject
+
+	request.TeamId = teamId
+	request.MemberId = memberId
+
+	var body UpdateTeamMemberOwnerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateTeamMemberOwner(ctx, request.(UpdateTeamMemberOwnerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTeamMemberOwner")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTeamMemberOwnerResponseObject); ok {
+		if err := validResponse.VisitUpdateTeamMemberOwnerResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

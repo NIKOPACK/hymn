@@ -260,6 +260,11 @@ func (s *Server) Register(ctx context.Context, request RegisterRequestObject) (R
 			Message: "database unavailable",
 		}, nil
 	}
+	if s.aclEngine != nil {
+		for _, t := range teams {
+			s.aclEngine.InvalidateTeam(t.ID)
+		}
+	}
 
 	cookie := buildSessionCookie(rawToken, int(s.sessionTTL.Seconds()), requestSecureFromContext(ctx))
 	return Register201JSONResponse{

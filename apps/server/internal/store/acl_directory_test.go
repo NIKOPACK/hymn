@@ -12,9 +12,13 @@ import (
 )
 
 type fakeACLQuerySource struct {
-	teams   map[string]sqlcdb.HymnTeamSpace
-	members map[string]sqlcdb.HymnTeamMember
-	err     error
+	teams       map[string]sqlcdb.HymnTeamSpace
+	members     map[string]sqlcdb.HymnTeamMember
+	nodes       map[string][]sqlcdb.HymnPermissionNode
+	roles       map[string][]sqlcdb.ListTeamRolesRow
+	memberRoles map[string][]sqlcdb.HymnTeamMemberRole
+	entries     map[string][]sqlcdb.HymnAclEntry
+	err         error
 }
 
 func (f *fakeACLQuerySource) GetTeamSpace(_ context.Context, id pgtype.UUID) (sqlcdb.HymnTeamSpace, error) {
@@ -40,7 +44,56 @@ func (f *fakeACLQuerySource) GetTeamMember(_ context.Context, arg sqlcdb.GetTeam
 	return member, nil
 }
 
-func TestSQLCACLDirectoryWithEgalitarianEngine(t *testing.T) {
+func (f *fakeACLQuerySource) ListTeamMembers(_ context.Context, teamID pgtype.UUID) ([]sqlcdb.ListTeamMembersRow, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	tid := formatUUID(teamID)
+	var out []sqlcdb.ListTeamMembersRow
+	for _, m := range f.members {
+		if formatUUID(m.TeamID) == tid {
+			out = append(out, sqlcdb.ListTeamMembersRow{
+				ID:         m.ID,
+				TeamID:     m.TeamID,
+				MemberType: m.MemberType,
+				UserID:     m.UserID,
+				IsOwner:    m.IsOwner,
+				CreatedAt:  m.CreatedAt,
+			})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeACLQuerySource) ListPermissionNodes(_ context.Context, teamID pgtype.UUID) ([]sqlcdb.HymnPermissionNode, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.nodes[formatUUID(teamID)], nil
+}
+
+func (f *fakeACLQuerySource) ListTeamRoles(_ context.Context, teamID pgtype.UUID) ([]sqlcdb.ListTeamRolesRow, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.roles[formatUUID(teamID)], nil
+}
+
+func (f *fakeACLQuerySource) ListTeamMemberRoles(_ context.Context, teamID pgtype.UUID) ([]sqlcdb.HymnTeamMemberRole, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.memberRoles[formatUUID(teamID)], nil
+}
+
+func (f *fakeACLQuerySource) ListACLEntries(_ context.Context, teamID pgtype.UUID) ([]sqlcdb.HymnAclEntry, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.entries[formatUUID(teamID)], nil
+}
+
+func TestSQLCACLDirectoryWithEngine(t *testing.T) {
 	t.Parallel()
 
 	team1ID := "11111111-1111-1111-1111-111111111111"
@@ -49,12 +102,18 @@ func TestSQLCACLDirectoryWithEgalitarianEngine(t *testing.T) {
 	ownerID := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 	memberID := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 	botID := "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	nodeRootID := "dddddddd-0000-0000-0000-000000000001"
+	nodeProdID := "dddddddd-0000-0000-0000-000000000002"
+	roleDevID := "eeeeeeee-0000-0000-0000-000000000001"
 
 	pTeam1, _ := parseUUID(team1ID)
 	pTeamTree, _ := parseUUID(teamTreeID)
 	pOwner, _ := parseUUID(ownerID)
 	pMember, _ := parseUUID(memberID)
 	pBot, _ := parseUUID(botID)
+	pNodeRoot, _ := parseUUID(nodeRootID)
+	pNodeProd, _ := parseUUID(nodeProdID)
+	pRoleDev, _ := parseUUID(roleDevID)
 
 	source := &fakeACLQuerySource{
 		teams: map[string]sqlcdb.HymnTeamSpace{
@@ -79,6 +138,40 @@ func TestSQLCACLDirectoryWithEgalitarianEngine(t *testing.T) {
 				TeamID:     pTeam1,
 				MemberType: "bot",
 				IsOwner:    false,
+			},
+			teamTreeID + ":" + ownerID: {
+				ID:         pOwner,
+				TeamID:     pTeamTree,
+				MemberType: "human",
+				IsOwner:    true,
+			},
+			teamTreeID + ":" + memberID: {
+				ID:         pMember,
+				TeamID:     pTeamTree,
+				MemberType: "human",
+				IsOwner:    false,
+			},
+		},
+		nodes: map[string][]sqlcdb.HymnPermissionNode{
+			teamTreeID: {
+				{ID: pNodeRoot, TeamID: pTeamTree, Path: "/team", Name: "Team Space", NodeKind: "root", IsSystem: true},
+				{ID: pNodeProd, TeamID: pTeamTree, ParentID: pNodeRoot, Path: "/team/resources/prod", Name: "Prod", NodeKind: "folder", IsSystem: true},
+			},
+		},
+		roles: map[string][]sqlcdb.ListTeamRolesRow{
+			teamTreeID: {
+				{ID: pRoleDev, TeamID: pTeamTree, Name: "Developer", Slug: "developer", IsPreset: true, DefaultLandingView: "desk"},
+			},
+		},
+		memberRoles: map[string][]sqlcdb.HymnTeamMemberRole{
+			teamTreeID: {
+				{TeamID: pTeamTree, MemberID: pMember, RoleID: pRoleDev},
+			},
+		},
+		entries: map[string][]sqlcdb.HymnAclEntry{
+			teamTreeID: {
+				{TeamID: pTeamTree, NodeID: pNodeRoot, SubjectType: "role", RoleID: pRoleDev, Permission: "read"},
+				{TeamID: pTeamTree, NodeID: pNodeProd, SubjectType: "role", RoleID: pRoleDev, Permission: "deny"},
 			},
 		},
 	}
@@ -188,22 +281,41 @@ func TestSQLCACLDirectoryWithEgalitarianEngine(t *testing.T) {
 			wantReason: acl.ReasonSourceUnavailable,
 		},
 		{
-			name:       "tree_acl team rejected in v0.1",
+			name:       "tree_acl owner allowed on prod",
 			dir:        newACLDirectoryWithSource(source),
 			teamID:     teamTreeID,
 			memberID:   ownerID,
-			node:       acl.Node{Path: "/team"},
+			node:       acl.Node{Path: "/team/resources/prod"},
+			action:     acl.ActionManage,
+			wantAllow:  true,
+			wantReason: acl.ReasonAllowedOwner,
+		},
+		{
+			name:       "tree_acl developer inherits read on /team/code",
+			dir:        newACLDirectoryWithSource(source),
+			teamID:     teamTreeID,
+			memberID:   memberID,
+			node:       acl.Node{Path: "/team/code"},
+			action:     acl.ActionView,
+			wantAllow:  true,
+			wantReason: acl.ReasonAllowedTree,
+		},
+		{
+			name:       "tree_acl developer denied on /team/resources/prod",
+			dir:        newACLDirectoryWithSource(source),
+			teamID:     teamTreeID,
+			memberID:   memberID,
+			node:       acl.Node{Path: "/team/resources/prod"},
 			action:     acl.ActionView,
 			wantAllow:  false,
 			wantReason: acl.ReasonACLDenied,
-			wantErr:    acl.ErrTreeACLNotImplemented,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			engine := acl.NewEgalitarianEngine(tc.dir)
+			engine := acl.NewEngine(tc.dir)
 			got, err := engine.Check(context.Background(), tc.teamID, tc.memberID, tc.node, tc.action)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {

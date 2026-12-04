@@ -23,6 +23,7 @@ func TestRegistryInvariants(t *testing.T) {
 	}
 
 	releaseCounts := map[string]int{}
+	shippedCount := 0
 	seenKeys := map[string]bool{}
 	seenFeatures := map[string]bool{}
 
@@ -45,6 +46,12 @@ func TestRegistryInvariants(t *testing.T) {
 		seenFeatures[d.FeatureID] = true
 
 		releaseCounts[d.Release]++
+		if d.Shipped {
+			shippedCount++
+		}
+		if d.Release == "v0.1" && !d.Shipped {
+			t.Fatalf("v0.1 capability %q must have Shipped=true", d.Key)
+		}
 
 		if _, ok := capability.Lookup(d.Key); !ok {
 			t.Fatalf("Lookup(%q) failed", d.Key)
@@ -57,5 +64,8 @@ func TestRegistryInvariants(t *testing.T) {
 
 	if releaseCounts["v0.1"] != 10 || releaseCounts["v0.2"] != 13 || releaseCounts["v0.3"] != 12 {
 		t.Fatalf("release counts = %+v, want v0.1=10 v0.2=13 v0.3=12", releaseCounts)
+	}
+	if shippedCount != 12 {
+		t.Fatalf("shippedCount = %d, want 12 (10 v0.1 + tree_acl + access_resource_map)", shippedCount)
 	}
 }

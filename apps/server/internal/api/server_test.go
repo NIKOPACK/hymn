@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +48,10 @@ type fakeRepo struct {
 	arenaArts   map[string]store.PreviewArtifactRecord
 	arenaPins   map[string]store.ArenaPinCommentRecord
 	arenaVotes  map[string]store.ArenaVoteRecord
+	aclNodes    map[string]store.PermissionNodeRecord
+	aclRoles    map[string]store.TeamRoleRecord
+	memberRoles map[string][]string
+	aclEntries  map[string]store.ACLEntryRecord
 	lastArtTime time.Time
 	failAdoptDB bool
 }
@@ -72,6 +77,10 @@ func newFakeRepo() *fakeRepo {
 		arenaArts:   make(map[string]store.PreviewArtifactRecord),
 		arenaPins:   make(map[string]store.ArenaPinCommentRecord),
 		arenaVotes:  make(map[string]store.ArenaVoteRecord),
+		aclNodes:    make(map[string]store.PermissionNodeRecord),
+		aclRoles:    make(map[string]store.TeamRoleRecord),
+		memberRoles: make(map[string][]string),
+		aclEntries:  make(map[string]store.ACLEntryRecord),
 	}
 }
 
@@ -421,6 +430,18 @@ func (f *fakeRepo) SetTeamCapability(_ context.Context, teamID, userID, capabili
 		capMap[capabilityKey] = true
 	} else {
 		delete(capMap, capabilityKey)
+	}
+	if capabilityKey == "tree_acl" {
+		t := f.teams[teamID]
+		if enabled {
+			t.ACLMode = "tree_acl"
+			f.seedACLDefaultsLocked(teamID)
+		} else {
+			t.ACLMode = "egalitarian"
+		}
+		f.teams[teamID] = t
+	} else if capabilityKey == "access_resource_map" && enabled {
+		f.seedCanonicalNodesLocked(teamID)
 	}
 	member := f.members[teamID+":"+userID]
 	return f.hydrateTeam(teamID, member), nil
@@ -1579,6 +1600,579 @@ func (f *fakeRepo) GetMember(_ context.Context, teamID, memberID string) (acl.Me
 	return acl.Member{}, acl.ErrNotFound
 }
 
+func (f *fakeRepo) GetTeamSnapshot(_ context.Context, teamID string) (acl.TeamSnapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return acl.TeamSnapshot{}, store.ErrDatabaseUnavailable
+	}
+	team, ok := f.teams[teamID]
+	if !ok {
+		return acl.TeamSnapshot{}, acl.ErrNotFound
+	}
+	snap := acl.TeamSnapshot{
+		ACLMode:       team.ACLMode,
+		Members:       make(map[string]acl.Member),
+		NodesByPath:   make(map[string]acl.PermissionNode),
+		RolesByID:     make(map[string]acl.Role),
+		MemberRoles:   make(map[string][]string),
+		RoleEntries:   make(map[string]acl.Permission),
+		MemberEntries: make(map[string]acl.Permission),
+	}
+	for _, m := range f.members {
+		if m.TeamID == teamID {
+			snap.Members[m.ID] = acl.Member{ID: m.ID, TeamID: m.TeamID, MemberType: m.MemberType, IsOwner: m.IsOwner}
+		}
+	}
+	for _, n := range f.aclNodes {
+		if n.TeamID == teamID {
+			snap.NodesByPath[n.Path] = acl.PermissionNode{ID: n.ID, ParentID: n.ParentID, Path: n.Path, Name: n.Name, NodeKind: n.NodeKind, IsSystem: n.IsSystem}
+		}
+	}
+	for _, r := range f.aclRoles {
+		if r.TeamID == teamID {
+			snap.RolesByID[r.ID] = acl.Role{ID: r.ID, Name: r.Name, Slug: r.Slug}
+		}
+	}
+	for memberID, rids := range f.memberRoles {
+		if m, exists := snap.Members[memberID]; exists && m.TeamID == teamID {
+			cp := make([]string, len(rids))
+			copy(cp, rids)
+			snap.MemberRoles[memberID] = cp
+		}
+	}
+	for _, e := range f.aclEntries {
+		if e.TeamID != teamID {
+			continue
+		}
+		if e.SubjectType == "role" && e.RoleID != "" {
+			snap.RoleEntries[e.NodeID+":"+e.RoleID] = acl.Permission(e.Permission)
+		} else if e.SubjectType == "member" && e.MemberID != "" {
+			snap.MemberEntries[e.NodeID+":"+e.MemberID] = acl.Permission(e.Permission)
+		}
+	}
+	return snap, nil
+}
+
+func (f *fakeRepo) seedCanonicalNodesLocked(teamID string) map[string]string {
+	specs := []struct {
+		path, parent, name, kind string
+	}{
+		{"/team", "", "Team Space", "root"},
+		{"/team/governance", "/team", "Governance", "folder"},
+		{"/team/workspaces", "/team", "Workspaces & Snapshots", "folder"},
+		{"/team/resources", "/team", "Resources & Proxies", "folder"},
+		{"/team/resources/prod", "/team/resources", "Production Targets", "folder"},
+		{"/team/resources/staging", "/team/resources", "Staging & Test Targets", "folder"},
+		{"/team/resources/api-gateway", "/team/resources", "API Gateway", "folder"},
+		{"/team/code", "/team", "Code, Context & Arena", "folder"},
+		{"/team/qa", "/team", "QA & Defects", "folder"},
+		{"/team/delivery", "/team", "Delivery & Gates", "folder"},
+	}
+	byPath := make(map[string]string, len(specs))
+	for _, n := range f.aclNodes {
+		if n.TeamID == teamID {
+			byPath[n.Path] = n.ID
+		}
+	}
+	now := time.Now().UTC()
+	for _, s := range specs {
+		if _, exists := byPath[s.path]; exists {
+			continue
+		}
+		id := f.nextUUID()
+		parentID := ""
+		if s.parent != "" {
+			parentID = byPath[s.parent]
+		}
+		f.aclNodes[id] = store.PermissionNodeRecord{
+			ID:        id,
+			TeamID:    teamID,
+			ParentID:  parentID,
+			Path:      s.path,
+			Name:      s.name,
+			NodeKind:  s.kind,
+			IsSystem:  true,
+			CreatedAt: now,
+		}
+		byPath[s.path] = id
+	}
+	return byPath
+}
+
+func (f *fakeRepo) seedACLDefaultsLocked(teamID string) {
+	nodes := f.seedCanonicalNodesLocked(teamID)
+	for _, r := range f.aclRoles {
+		if r.TeamID == teamID {
+			return
+		}
+	}
+	presets := []struct {
+		name, slug, landing string
+		grants              map[string]string
+	}{
+		{"Admin", "admin", "access", map[string]string{"/team": "manage"}},
+		{"Lead", "lead", "arena", map[string]string{
+			"/team": "read", "/team/governance": "deny", "/team/workspaces": "use",
+			"/team/resources": "read", "/team/resources/prod": "approve", "/team/resources/staging": "use", "/team/resources/api-gateway": "use",
+			"/team/code": "manage", "/team/qa": "manage", "/team/delivery": "manage",
+		}},
+		{"Developer", "developer", "desk", map[string]string{
+			"/team": "read", "/team/governance": "deny", "/team/workspaces": "use",
+			"/team/resources": "read", "/team/resources/prod": "deny", "/team/resources/staging": "use", "/team/resources/api-gateway": "use",
+			"/team/code": "use", "/team/qa": "read", "/team/delivery": "read",
+		}},
+		{"QA", "qa", "desk", map[string]string{
+			"/team": "read", "/team/governance": "deny", "/team/workspaces": "use",
+			"/team/resources": "read", "/team/resources/prod": "deny", "/team/resources/staging": "use", "/team/resources/api-gateway": "read",
+			"/team/code": "read", "/team/qa": "use", "/team/delivery": "read",
+		}},
+		{"Doc Writer", "doc_writer", "desk", map[string]string{
+			"/team": "read", "/team/governance": "deny", "/team/workspaces": "use",
+			"/team/resources": "deny", "/team/code": "read", "/team/qa": "read", "/team/delivery": "read",
+		}},
+		{"External Reviewer", "external_reviewer", "arena", map[string]string{
+			"/team": "deny", "/team/governance": "deny", "/team/workspaces": "deny",
+			"/team/resources": "deny", "/team/code": "read", "/team/qa": "deny", "/team/delivery": "deny",
+		}},
+	}
+	now := time.Now().UTC()
+	for _, p := range presets {
+		rid := f.nextUUID()
+		f.aclRoles[rid] = store.TeamRoleRecord{
+			ID: rid, TeamID: teamID, Name: p.name, Slug: p.slug, IsPreset: true,
+			DefaultLandingView: p.landing, CreatedAt: now, UpdatedAt: now,
+		}
+		for np, perm := range p.grants {
+			nid := nodes[np]
+			eid := f.nextUUID()
+			f.aclEntries[eid] = store.ACLEntryRecord{
+				ID: eid, TeamID: teamID, NodeID: nid, SubjectType: "role", RoleID: rid,
+				Permission: perm, CreatedAt: now, UpdatedAt: now,
+			}
+		}
+	}
+}
+
+func (f *fakeRepo) ListPermissionNodes(_ context.Context, teamID string) ([]store.PermissionNodeRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.PermissionNodeRecord
+	for _, n := range f.aclNodes {
+		if n.TeamID == teamID {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.PermissionNodeRecord) int { return strings.Compare(a.Path, b.Path) })
+	return out, nil
+}
+
+func (f *fakeRepo) CreatePermissionNode(_ context.Context, params store.CreatePermissionNodeParams) (store.PermissionNodeRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.PermissionNodeRecord{}, store.ErrDatabaseUnavailable
+	}
+	cleanPath, err := store.ValidateResourceNodePath(params.Path)
+	if err != nil {
+		return store.PermissionNodeRecord{}, err
+	}
+	name := strings.TrimSpace(params.Name)
+	if name == "" || len(name) > 80 {
+		return store.PermissionNodeRecord{}, store.ErrInvalidInput
+	}
+	nodesByPath := f.seedCanonicalNodesLocked(params.TeamID)
+	if _, dup := nodesByPath[cleanPath]; dup {
+		return store.PermissionNodeRecord{}, store.ErrConflict
+	}
+	parentID, ok := nodesByPath[path.Dir(cleanPath)]
+	if !ok {
+		return store.PermissionNodeRecord{}, store.ErrNotFound
+	}
+	kind := params.NodeKind
+	if kind == "" {
+		kind = "folder"
+	}
+	id := f.nextUUID()
+	rec := store.PermissionNodeRecord{
+		ID: id, TeamID: params.TeamID, ParentID: parentID, Path: cleanPath, Name: name,
+		NodeKind: kind, IsSystem: false, CreatedAt: time.Now().UTC(),
+	}
+	f.aclNodes[id] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) DeletePermissionNode(_ context.Context, teamID, nodeID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	n, ok := f.aclNodes[nodeID]
+	if !ok || n.TeamID != teamID {
+		return store.ErrNotFound
+	}
+	if n.IsSystem {
+		return store.ErrSystemNodeProtected
+	}
+	delete(f.aclNodes, nodeID)
+	for eid, e := range f.aclEntries {
+		if e.NodeID == nodeID {
+			delete(f.aclEntries, eid)
+		}
+	}
+	return nil
+}
+
+func (f *fakeRepo) ListTeamRoles(_ context.Context, teamID string) ([]store.TeamRoleRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	counts := make(map[string]int32)
+	for _, rids := range f.memberRoles {
+		for _, rid := range rids {
+			counts[rid]++
+		}
+	}
+	var out []store.TeamRoleRecord
+	for _, r := range f.aclRoles {
+		if r.TeamID == teamID {
+			r.MemberCount = counts[r.ID]
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.TeamRoleRecord) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+func (f *fakeRepo) CreateTeamRole(_ context.Context, params store.CreateTeamRoleParams) (store.TeamRoleRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRoleRecord{}, store.ErrDatabaseUnavailable
+	}
+	slug := params.Slug
+	if slug == "" {
+		slug = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(params.Name), " ", "_"))
+	}
+	for _, r := range f.aclRoles {
+		if r.TeamID == params.TeamID && (r.Name == params.Name || r.Slug == slug) {
+			return store.TeamRoleRecord{}, store.ErrConflict
+		}
+	}
+	now := time.Now().UTC()
+	id := f.nextUUID()
+	rec := store.TeamRoleRecord{
+		ID: id, TeamID: params.TeamID, Name: params.Name, Slug: slug,
+		DefaultLandingView: params.DefaultLandingView, CreatedAt: now, UpdatedAt: now,
+	}
+	f.aclRoles[id] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) UpdateTeamRole(_ context.Context, params store.UpdateTeamRoleParams) (store.TeamRoleRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRoleRecord{}, store.ErrDatabaseUnavailable
+	}
+	r, ok := f.aclRoles[params.RoleID]
+	if !ok || r.TeamID != params.TeamID {
+		return store.TeamRoleRecord{}, store.ErrNotFound
+	}
+	if params.Name != "" {
+		for _, other := range f.aclRoles {
+			if other.TeamID == params.TeamID && other.ID != r.ID && other.Name == params.Name {
+				return store.TeamRoleRecord{}, store.ErrConflict
+			}
+		}
+		r.Name = params.Name
+	}
+	if params.DefaultLandingView != "" {
+		r.DefaultLandingView = params.DefaultLandingView
+	}
+	r.UpdatedAt = time.Now().UTC()
+	f.aclRoles[r.ID] = r
+	return r, nil
+}
+
+func (f *fakeRepo) CloneTeamRole(_ context.Context, params store.CloneTeamRoleParams) (store.TeamRoleRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamRoleRecord{}, store.ErrDatabaseUnavailable
+	}
+	src, ok := f.aclRoles[params.SourceRoleID]
+	if !ok || src.TeamID != params.TeamID {
+		return store.TeamRoleRecord{}, store.ErrNotFound
+	}
+	slug := params.Slug
+	if slug == "" {
+		slug = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(params.Name), " ", "_"))
+	}
+	for _, r := range f.aclRoles {
+		if r.TeamID == params.TeamID && (r.Name == params.Name || r.Slug == slug) {
+			return store.TeamRoleRecord{}, store.ErrConflict
+		}
+	}
+	now := time.Now().UTC()
+	id := f.nextUUID()
+	rec := store.TeamRoleRecord{
+		ID: id, TeamID: params.TeamID, Name: params.Name, Slug: slug,
+		DefaultLandingView: src.DefaultLandingView, CreatedAt: now, UpdatedAt: now,
+	}
+	f.aclRoles[id] = rec
+	for _, e := range f.aclEntries {
+		if e.TeamID == params.TeamID && e.SubjectType == "role" && e.RoleID == src.ID {
+			eid := f.nextUUID()
+			f.aclEntries[eid] = store.ACLEntryRecord{
+				ID: eid, TeamID: params.TeamID, NodeID: e.NodeID, SubjectType: "role", RoleID: id,
+				Permission: e.Permission, CreatedAt: now, UpdatedAt: now,
+			}
+		}
+	}
+	return rec, nil
+}
+
+func (f *fakeRepo) DeleteTeamRole(_ context.Context, params store.DeleteTeamRoleParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	r, ok := f.aclRoles[params.RoleID]
+	if !ok || r.TeamID != params.TeamID {
+		return store.ErrNotFound
+	}
+	var boundMembers []string
+	for mid, rids := range f.memberRoles {
+		if slices.Contains(rids, params.RoleID) {
+			boundMembers = append(boundMembers, mid)
+		}
+	}
+	if len(boundMembers) > 0 {
+		switch {
+		case params.MigrateToRoleID != "":
+			if params.MigrateToRoleID == params.RoleID {
+				return store.ErrInvalidInput
+			}
+			target, exists := f.aclRoles[params.MigrateToRoleID]
+			if !exists || target.TeamID != params.TeamID {
+				return store.ErrNotFound
+			}
+			for _, mid := range boundMembers {
+				next := make([]string, 0, len(f.memberRoles[mid]))
+				for _, rid := range f.memberRoles[mid] {
+					if rid != params.RoleID {
+						next = append(next, rid)
+					}
+				}
+				if !slices.Contains(next, params.MigrateToRoleID) {
+					next = append(next, params.MigrateToRoleID)
+				}
+				f.memberRoles[mid] = next
+			}
+		case params.StripRole:
+			for _, mid := range boundMembers {
+				next := make([]string, 0, len(f.memberRoles[mid]))
+				for _, rid := range f.memberRoles[mid] {
+					if rid != params.RoleID {
+						next = append(next, rid)
+					}
+				}
+				f.memberRoles[mid] = next
+			}
+		default:
+			return store.ErrConflict
+		}
+	}
+	delete(f.aclRoles, params.RoleID)
+	for eid, e := range f.aclEntries {
+		if e.RoleID == params.RoleID {
+			delete(f.aclEntries, eid)
+		}
+	}
+	return nil
+}
+
+func (f *fakeRepo) ListTeamMemberRoles(_ context.Context, teamID string) ([]store.TeamMemberRoleRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.TeamMemberRoleRecord
+	for mid, rids := range f.memberRoles {
+		isTeamMember := false
+		for _, m := range f.members {
+			if m.ID == mid && m.TeamID == teamID {
+				isTeamMember = true
+				break
+			}
+		}
+		if !isTeamMember {
+			continue
+		}
+		for _, rid := range rids {
+			out = append(out, store.TeamMemberRoleRecord{TeamID: teamID, MemberID: mid, RoleID: rid})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) SetTeamMemberRoles(_ context.Context, teamID, memberID string, roleIDs []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	foundMember := false
+	for _, m := range f.members {
+		if m.ID == memberID && m.TeamID == teamID {
+			foundMember = true
+			break
+		}
+	}
+	if !foundMember {
+		return nil, store.ErrNotFound
+	}
+	dedup := make([]string, 0, len(roleIDs))
+	for _, rid := range roleIDs {
+		r, ok := f.aclRoles[rid]
+		if !ok || r.TeamID != teamID {
+			return nil, store.ErrNotFound
+		}
+		if !slices.Contains(dedup, rid) {
+			dedup = append(dedup, rid)
+		}
+	}
+	slices.Sort(dedup)
+	f.memberRoles[memberID] = dedup
+	return dedup, nil
+}
+
+func (f *fakeRepo) UpdateTeamMemberOwner(_ context.Context, teamID, memberID string, isOwner bool) (store.TeamMemberRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.TeamMemberRecord{}, store.ErrDatabaseUnavailable
+	}
+	var targetKey string
+	var target store.TeamMemberRecord
+	ownerCount := 0
+	for k, m := range f.members {
+		if m.TeamID != teamID {
+			continue
+		}
+		if m.IsOwner {
+			ownerCount++
+		}
+		if m.ID == memberID {
+			targetKey = k
+			target = m
+		}
+	}
+	if targetKey == "" {
+		return store.TeamMemberRecord{}, store.ErrNotFound
+	}
+	if target.MemberType == "bot" && isOwner {
+		return store.TeamMemberRecord{}, store.ErrBotOwnerForbidden
+	}
+	if !isOwner && target.IsOwner && ownerCount <= 1 {
+		return store.TeamMemberRecord{}, store.ErrLastOwnerProtected
+	}
+	target.IsOwner = isOwner
+	f.members[targetKey] = target
+	return target, nil
+}
+
+func (f *fakeRepo) ListACLEntries(_ context.Context, teamID string) ([]store.ACLEntryRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.ACLEntryRecord
+	for _, e := range f.aclEntries {
+		if e.TeamID == teamID {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) UpsertACLEntry(_ context.Context, params store.UpsertACLEntryParams) (store.ACLEntryRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ACLEntryRecord{}, store.ErrDatabaseUnavailable
+	}
+	n, ok := f.aclNodes[params.NodeID]
+	if !ok || n.TeamID != params.TeamID {
+		return store.ACLEntryRecord{}, store.ErrNotFound
+	}
+	if params.SubjectType == "role" {
+		if params.RoleID == "" || params.MemberID != "" {
+			return store.ACLEntryRecord{}, store.ErrInvalidInput
+		}
+		if r, exists := f.aclRoles[params.RoleID]; !exists || r.TeamID != params.TeamID {
+			return store.ACLEntryRecord{}, store.ErrNotFound
+		}
+	} else if params.SubjectType == "member" {
+		if params.MemberID == "" || params.RoleID != "" {
+			return store.ACLEntryRecord{}, store.ErrInvalidInput
+		}
+		found := false
+		for _, m := range f.members {
+			if m.ID == params.MemberID && m.TeamID == params.TeamID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return store.ACLEntryRecord{}, store.ErrNotFound
+		}
+	} else {
+		return store.ACLEntryRecord{}, store.ErrInvalidInput
+	}
+	now := time.Now().UTC()
+	for id, e := range f.aclEntries {
+		if e.TeamID == params.TeamID && e.NodeID == params.NodeID && e.SubjectType == params.SubjectType && e.RoleID == params.RoleID && e.MemberID == params.MemberID {
+			e.Permission = params.Permission
+			e.UpdatedAt = now
+			f.aclEntries[id] = e
+			return e, nil
+		}
+	}
+	id := f.nextUUID()
+	rec := store.ACLEntryRecord{
+		ID: id, TeamID: params.TeamID, NodeID: params.NodeID, SubjectType: params.SubjectType,
+		RoleID: params.RoleID, MemberID: params.MemberID, Permission: params.Permission,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	f.aclEntries[id] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) DeleteACLEntry(_ context.Context, params store.DeleteACLEntryParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	for id, e := range f.aclEntries {
+		if e.TeamID == params.TeamID && e.NodeID == params.NodeID && e.SubjectType == params.SubjectType && e.RoleID == params.RoleID && e.MemberID == params.MemberID {
+			delete(f.aclEntries, id)
+		}
+	}
+	return nil
+}
+
 type fakeGateway struct {
 	err error
 }
@@ -1980,11 +2574,29 @@ func TestTeamCreationProvidersAndIsolationAndGovernance(t *testing.T) {
 		t.Fatalf("disable team_space_core status = %d, want 400", disableCore.Code)
 	}
 
-	enableV02 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/tree_acl", map[string]bool{
+	enableV03 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/team_bots", map[string]bool{
 		"enabled": true,
 	}, cookieA)
-	if enableV02.Code != http.StatusBadRequest {
-		t.Fatalf("enable v0.2 tree_acl status = %d, want 400", enableV02.Code)
+	if enableV03.Code != http.StatusBadRequest {
+		t.Fatalf("enable unshipped v0.3 team_bots status = %d, want 400", enableV03.Code)
+	}
+
+	enableTreeACL := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/tree_acl", map[string]bool{
+		"enabled": true,
+	}, cookieA)
+	if enableTreeACL.Code != http.StatusOK {
+		t.Fatalf("enable shipped v0.2 tree_acl status = %d, want 200, body = %s", enableTreeACL.Code, enableTreeACL.Body.String())
+	}
+	var updatedTeamA api.Team
+	_ = json.NewDecoder(enableTreeACL.Body).Decode(&updatedTeamA)
+	if updatedTeamA.AclMode != api.AclModeTreeAcl {
+		t.Fatalf("updatedTeamA.AclMode = %s, want tree_acl", updatedTeamA.AclMode)
+	}
+	disableTreeACL := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/tree_acl", map[string]bool{
+		"enabled": false,
+	}, cookieA)
+	if disableTreeACL.Code != http.StatusOK {
+		t.Fatalf("disable tree_acl status = %d, want 200", disableTreeACL.Code)
 	}
 
 	toggleV01 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/my_desk_cli", map[string]bool{

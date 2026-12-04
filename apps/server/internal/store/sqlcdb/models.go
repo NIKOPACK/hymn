@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type HymnAclEntry struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	NodeID      pgtype.UUID        `json:"node_id"`
+	SubjectType string             `json:"subject_type"`
+	RoleID      pgtype.UUID        `json:"role_id"`
+	MemberID    pgtype.UUID        `json:"member_id"`
+	Permission  string             `json:"permission"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type HymnArenaCandidate struct {
 	ID                 pgtype.UUID        `json:"id"`
 	TeamID             pgtype.UUID        `json:"team_id"`
@@ -90,6 +102,17 @@ type HymnGitSyncEvent struct {
 	CursorValue     string             `json:"cursor_value"`
 	CommitSha       string             `json:"commit_sha"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnPermissionNode struct {
+	ID        pgtype.UUID        `json:"id"`
+	TeamID    pgtype.UUID        `json:"team_id"`
+	ParentID  pgtype.UUID        `json:"parent_id"`
+	Path      string             `json:"path"`
+	Name      string             `json:"name"`
+	NodeKind  string             `json:"node_kind"`
+	IsSystem  bool               `json:"is_system"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type HymnPersonalWorkspace struct {
@@ -186,12 +209,30 @@ type HymnTeamMember struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type HymnTeamMemberRole struct {
+	TeamID    pgtype.UUID        `json:"team_id"`
+	MemberID  pgtype.UUID        `json:"member_id"`
+	RoleID    pgtype.UUID        `json:"role_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type HymnTeamModelConfig struct {
 	TeamID             pgtype.UUID        `json:"team_id"`
 	GatewayBaseUrl     string             `json:"gateway_base_url"`
 	DefaultModel       string             `json:"default_model"`
 	RpmLimit           int32              `json:"rpm_limit"`
 	MonthlyBudgetCents int32              `json:"monthly_budget_cents"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnTeamRole struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	Name               string             `json:"name"`
+	Slug               string             `json:"slug"`
+	IsPreset           bool               `json:"is_preset"`
+	DefaultLandingView string             `json:"default_landing_view"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 

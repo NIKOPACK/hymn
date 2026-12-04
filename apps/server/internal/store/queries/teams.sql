@@ -129,3 +129,34 @@ SET revoked_at = now()
 WHERE team_id = $1
   AND id = $2
   AND revoked_at IS NULL;
+
+-- name: UpdateTeamACLMode :one
+UPDATE hymn.team_spaces
+SET acl_mode = $2
+WHERE id = $1
+RETURNING id, name, git_provider, model_auth_mode, byos_account_sharing, acl_mode, created_at;
+
+-- name: ListTeamMembersForUpdate :many
+SELECT id, team_id, member_type, user_id, is_owner, created_at
+FROM hymn.team_members
+WHERE team_id = $1
+FOR UPDATE;
+
+-- name: UpdateTeamMemberOwner :one
+UPDATE hymn.team_members
+SET is_owner = $3
+WHERE team_id = $1 AND id = $2
+RETURNING id, team_id, member_type, user_id, is_owner, created_at;
+
+-- name: GetTeamMemberWithUser :one
+SELECT tm.id,
+       tm.team_id,
+       tm.member_type,
+       tm.user_id,
+       tm.is_owner,
+       tm.created_at,
+       COALESCE(u.display_name, 'Bot') AS display_name,
+       COALESCE(u.email, '') AS email
+FROM hymn.team_members tm
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE tm.team_id = $1 AND tm.id = $2;

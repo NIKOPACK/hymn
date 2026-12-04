@@ -37,7 +37,7 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	repo := store.NewPostgresRepository(pool)
 
 	if os.Getenv("HYMN_TEST_CLEAN_DB") == "1" {
-		if _, execErr := pool.Exec(ctx, "TRUNCATE TABLE hymn.arena_votes, hymn.arena_pin_comments, hymn.preview_artifacts, hymn.arena_candidates, hymn.arena_topics, hymn.task_cards, hymn.personal_workspaces, hymn.git_sync_events, hymn.git_repositories, hymn.team_model_configs, hymn.team_invites, hymn.team_capabilities, hymn.team_members, hymn.team_spaces, hymn.sessions, hymn.users CASCADE"); execErr != nil {
+		if _, execErr := pool.Exec(ctx, "TRUNCATE TABLE hymn.acl_entries, hymn.team_member_roles, hymn.team_roles, hymn.permission_nodes, hymn.arena_votes, hymn.arena_pin_comments, hymn.preview_artifacts, hymn.arena_candidates, hymn.arena_topics, hymn.task_cards, hymn.personal_workspaces, hymn.git_sync_events, hymn.git_repositories, hymn.team_model_configs, hymn.team_invites, hymn.team_capabilities, hymn.team_members, hymn.team_spaces, hymn.sessions, hymn.users CASCADE"); execErr != nil {
 			t.Fatalf("truncate tables: %v", execErr)
 		}
 
@@ -677,4 +677,90 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if err != nil || tpFinal.Topic.Status != "adopted" {
 		t.Fatalf("final AdoptArenaCandidate(tpCandA) = %+v, err = %v", tpFinal, err)
 	}
+
+	// Slice 4: Tree ACL seeding, custom roles, migration, last-owner guard, custom nodes, and real PG Explain/Check.
+	treeTeam, err := repo.SetTeamCapability(ctx, team.ID, owner.ID, "tree_acl", true)
+	if err != nil || treeTeam.ACLMode != "tree_acl" {
+		t.Fatalf("SetTeamCapability(tree_acl=true) = %+v, err = %v", treeTeam, err)
+	}
+
+	nodes, err := repo.ListPermissionNodes(ctx, team.ID)
+	if err != nil || len(nodes) != 10 {
+		t.Fatalf("ListPermissionNodes() len=%d, err=%v, want 10", len(nodes), err)
+	}
+	roles, err := repo.ListTeamRoles(ctx, team.ID)
+	if err != nil || len(roles) != 6 {
+		t.Fatalf("ListTeamRoles() len=%d, err=%v, want 6", len(roles), err)
+	}
+
+	roleByName := make(map[string]store.TeamRoleRecord, len(roles))
+	for _, r := range roles {
+		roleByName[r.Name] = r
+	}
+	devRole := roleByName["Developer"]
+	qaRole := roleByName["QA"]
+
+	clonedRole, err := repo.CloneTeamRole(ctx, store.CloneTeamRoleParams{
+		TeamID:       team.ID,
+		SourceRoleID: devRole.ID,
+		Name:         "Custom Backend",
+	})
+	if err != nil {
+		t.Fatalf("CloneTeamRole() error = %v", err)
+	}
+	if _, err := repo.SetTeamMemberRoles(ctx, team.ID, memberRec.ID, []string{clonedRole.ID}); err != nil {
+		t.Fatalf("SetTeamMemberRoles() error = %v", err)
+	}
+	if err := repo.DeleteTeamRole(ctx, store.DeleteTeamRoleParams{TeamID: team.ID, RoleID: clonedRole.ID}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("DeleteTeamRole(in use without migration) err = %v, want ErrConflict", err)
+	}
+	if err := repo.DeleteTeamRole(ctx, store.DeleteTeamRoleParams{
+		TeamID:          team.ID,
+		RoleID:          clonedRole.ID,
+		MigrateToRoleID: qaRole.ID,
+	}); err != nil {
+		t.Fatalf("DeleteTeamRole(migrate to QA) error = %v", err)
+	}
+
+	// Custom resource node + personal override + real PG Explain/Check.
+	ordersNode, err := repo.CreatePermissionNode(ctx, store.CreatePermissionNodeParams{
+		TeamID:   team.ID,
+		Path:     "/team/resources/prod/orders-pg",
+		Name:     "Orders PG",
+		NodeKind: "resource",
+	})
+	if err != nil {
+		t.Fatalf("CreatePermissionNode() error = %v", err)
+	}
+	if _, err := repo.UpsertACLEntry(ctx, store.UpsertACLEntryParams{
+		TeamID:      team.ID,
+		NodeID:      ordersNode.ID,
+		SubjectType: "member",
+		MemberID:    memberRec.ID,
+		Permission:  "read",
+	}); err != nil {
+		t.Fatalf("UpsertACLEntry(member override) error = %v", err)
+	}
+
+	engine.InvalidateTeam(team.ID)
+	eff, err := engine.Explain(ctx, team.ID, memberRec.ID, ordersNode.Path)
+	if err != nil || eff.Permission != acl.PermissionRead || eff.SourceType != acl.SourceMemberOverride {
+		t.Fatalf("Explain(orders-pg) = %+v, err = %v", eff, err)
+	}
+	dec, err := engine.Check(ctx, team.ID, memberRec.ID, acl.Node{Path: ordersNode.Path}, acl.ActionView)
+	if err != nil || !dec.Allowed {
+		t.Fatalf("Check(orders-pg view) = %+v, err = %v", dec, err)
+	}
+
+	// Last Team Owner protection in PG.
+	if _, err := repo.UpdateTeamMemberOwner(ctx, team.ID, team.CurrentMemberID, false); !errors.Is(err, store.ErrLastOwnerProtected) {
+		t.Fatalf("UpdateTeamMemberOwner(demote last owner) err = %v, want ErrLastOwnerProtected", err)
+	}
+
+	// Toggle tree_acl off -> egalitarian without losing roles.
+	egalTeam, err := repo.SetTeamCapability(ctx, team.ID, owner.ID, "tree_acl", false)
+	if err != nil || egalTeam.ACLMode != "egalitarian" {
+		t.Fatalf("SetTeamCapability(tree_acl=false) = %+v, err = %v", egalTeam, err)
+	}
+	engine.InvalidateTeam(team.ID)
 }

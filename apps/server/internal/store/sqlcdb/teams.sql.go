@@ -220,6 +220,52 @@ func (q *Queries) GetTeamMemberByUser(ctx context.Context, arg GetTeamMemberByUs
 	return i, err
 }
 
+const getTeamMemberWithUser = `-- name: GetTeamMemberWithUser :one
+SELECT tm.id,
+       tm.team_id,
+       tm.member_type,
+       tm.user_id,
+       tm.is_owner,
+       tm.created_at,
+       COALESCE(u.display_name, 'Bot') AS display_name,
+       COALESCE(u.email, '') AS email
+FROM hymn.team_members tm
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+WHERE tm.team_id = $1 AND tm.id = $2
+`
+
+type GetTeamMemberWithUserParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+type GetTeamMemberWithUserRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	MemberType  string             `json:"member_type"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	IsOwner     bool               `json:"is_owner"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	DisplayName string             `json:"display_name"`
+	Email       string             `json:"email"`
+}
+
+func (q *Queries) GetTeamMemberWithUser(ctx context.Context, arg GetTeamMemberWithUserParams) (GetTeamMemberWithUserRow, error) {
+	row := q.db.QueryRow(ctx, getTeamMemberWithUser, arg.TeamID, arg.ID)
+	var i GetTeamMemberWithUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberType,
+		&i.UserID,
+		&i.IsOwner,
+		&i.CreatedAt,
+		&i.DisplayName,
+		&i.Email,
+	)
+	return i, err
+}
+
 const getTeamModelConfig = `-- name: GetTeamModelConfig :one
 SELECT team_id, gateway_base_url, default_model, rpm_limit, monthly_budget_cents, updated_at
 FROM hymn.team_model_configs
@@ -427,6 +473,40 @@ func (q *Queries) ListTeamMembers(ctx context.Context, teamID pgtype.UUID) ([]Li
 	return items, nil
 }
 
+const listTeamMembersForUpdate = `-- name: ListTeamMembersForUpdate :many
+SELECT id, team_id, member_type, user_id, is_owner, created_at
+FROM hymn.team_members
+WHERE team_id = $1
+FOR UPDATE
+`
+
+func (q *Queries) ListTeamMembersForUpdate(ctx context.Context, teamID pgtype.UUID) ([]HymnTeamMember, error) {
+	rows, err := q.db.Query(ctx, listTeamMembersForUpdate, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HymnTeamMember
+	for rows.Next() {
+		var i HymnTeamMember
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.MemberType,
+			&i.UserID,
+			&i.IsOwner,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamsForUser = `-- name: ListTeamsForUser :many
 SELECT ts.id,
        ts.name,
@@ -504,6 +584,60 @@ func (q *Queries) RevokeTeamInvite(ctx context.Context, arg RevokeTeamInvitePara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateTeamACLMode = `-- name: UpdateTeamACLMode :one
+UPDATE hymn.team_spaces
+SET acl_mode = $2
+WHERE id = $1
+RETURNING id, name, git_provider, model_auth_mode, byos_account_sharing, acl_mode, created_at
+`
+
+type UpdateTeamACLModeParams struct {
+	ID      pgtype.UUID `json:"id"`
+	AclMode string      `json:"acl_mode"`
+}
+
+func (q *Queries) UpdateTeamACLMode(ctx context.Context, arg UpdateTeamACLModeParams) (HymnTeamSpace, error) {
+	row := q.db.QueryRow(ctx, updateTeamACLMode, arg.ID, arg.AclMode)
+	var i HymnTeamSpace
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.GitProvider,
+		&i.ModelAuthMode,
+		&i.ByosAccountSharing,
+		&i.AclMode,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateTeamMemberOwner = `-- name: UpdateTeamMemberOwner :one
+UPDATE hymn.team_members
+SET is_owner = $3
+WHERE team_id = $1 AND id = $2
+RETURNING id, team_id, member_type, user_id, is_owner, created_at
+`
+
+type UpdateTeamMemberOwnerParams struct {
+	TeamID  pgtype.UUID `json:"team_id"`
+	ID      pgtype.UUID `json:"id"`
+	IsOwner bool        `json:"is_owner"`
+}
+
+func (q *Queries) UpdateTeamMemberOwner(ctx context.Context, arg UpdateTeamMemberOwnerParams) (HymnTeamMember, error) {
+	row := q.db.QueryRow(ctx, updateTeamMemberOwner, arg.TeamID, arg.ID, arg.IsOwner)
+	var i HymnTeamMember
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberType,
+		&i.UserID,
+		&i.IsOwner,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const updateTeamModelAuthMode = `-- name: UpdateTeamModelAuthMode :one

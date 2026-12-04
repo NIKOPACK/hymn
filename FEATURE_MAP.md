@@ -32,6 +32,11 @@
 - `deploy/traefik` & `deploy/docker-compose*.yml`: Wildcard `*.preview.<HYMN_DOMAIN>` routing (priority `100` active preview containers override priority `10` fail-closed `503` Hymn fallback), internal `hymn_db_net` database isolation, and opt-in `docker-compose.tls.yml` DNS-01 wildcard TLS + `docker-compose.dev-db.yml`.
 - `scripts/smoke-compose.sh`: Reproducible end-to-end Docker Compose + Traefik wildcard preview + real PostgreSQL 17 integration & API smoke suite (`make smoke-compose`).
 
+## Implemented Engineering Capabilities (Slice 4)
+
+- `F2.0 (tree_acl)`: Opt-in PostgreSQL-backed Tree ACL schema (`00006_tree_acl.sql`: `permission_nodes`, `team_roles`, `team_member_roles`, `acl_entries`), deterministic `acl.Engine` (`Check`, `Explain`, `InvalidateTeam`, 3-second TTL per-team snapshot cache), Team Owner bypass, personal member override, multi-role union with Explicit Deny Wins (`manage > use > approve > read`), `APPROVAL_REQUIRED` mapping, last `Team Owner` protection (`409 LAST_OWNER_PROTECTED`), and transactional `tree_acl` toggle seeding 10 canonical nodes + 6 editable/deletable preset roles (`Admin`, `Lead`, `Developer`, `QA`, `Doc Writer`, `External Reviewer`).
+- `F2.1 (access_resource_map)`: Full ACL HTTP API (`GET /acl/overview`, `GET /acl/effective`, role CRUD/clone/delete-with-migration, member role bindings, owner promotion/demotion, custom `/team/resources/...` folder nodes, explicit entry upsert/restore-inherit) and dual-view `Access & Resource Map` UI (`Permission Tree` with 5-icon monochrome bar & provenance footer ↔ 3-column interactive SVG `Resource Topology` with Zero-Secret Shield and dynamic L1 navigation clipping).
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
@@ -45,8 +50,8 @@
 | F1.8 | Local IDE Bridge | `local_ide_bridge` | v0.2 | off | planned | My Desk Top Bar |
 | F10.4 | Local LLM Routing | `local_llm` | v0.2 | off | planned | Settings -> Model Gateway |
 | F7.5 | AI Context Freshness Engine | `context_freshness` | v0.3 | off | planned | My Desk Doc Tab |
-| F2.0 | Tree ACL & Custom Roles | `tree_acl` | v0.2 | off | planned | L1 Nav: Access & Resource Map |
-| F2.1 | Permission Tree & Resource Map | `access_resource_map` | v0.2 | off | planned | L1 Nav: Access & Resource Map |
+| F2.0 | Tree ACL & Custom Roles | `tree_acl` | v0.2 | off | shipped | L1 Nav: Access & Resource Map |
+| F2.1 | Permission Tree & Resource Map | `access_resource_map` | v0.2 | off | shipped | L1 Nav: Access & Resource Map |
 | F2.2 | Zero-Key SSH Proxy | `ssh_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
 | F2.3 | Zero-Password SQL AST Proxy | `sql_secret_proxy` | v0.2 | off | planned | Access & Resource Map |
 | F2.4 | Container Controlled Actions | `container_action_proxy` | v0.2 | off | planned | Access & Resource Map |

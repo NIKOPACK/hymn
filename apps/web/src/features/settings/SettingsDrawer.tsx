@@ -54,7 +54,6 @@ const OPT_IN_GROUPS: ReadonlyArray<{
   label: string;
   release: "v0.2" | "v0.3";
 }> = [
-  { id: "tree_acl", label: "Tree ACL & Custom Roles", release: "v0.2" },
   {
     id: "secret_proxies",
     label: "Zero-Secret SSH, SQL & Container Proxy",
@@ -257,7 +256,17 @@ export function SettingsDrawer({
       const nextCaps = vars.enabled
         ? Array.from(new Set([...team.enabledCapabilities, vars.key])).sort()
         : team.enabledCapabilities.filter((k) => k !== vars.key);
-      onTeamUpdated({ ...team, enabledCapabilities: nextCaps });
+      const nextACLMode =
+        vars.key === "tree_acl"
+          ? vars.enabled
+            ? "tree_acl"
+            : "egalitarian"
+          : team.aclMode;
+      onTeamUpdated({
+        ...team,
+        aclMode: nextACLMode,
+        enabledCapabilities: nextCaps,
+      });
       return { previous };
     },
     onError: (err, _vars, context) => {
@@ -272,6 +281,15 @@ export function SettingsDrawer({
     onSuccess: (updatedTeam) => {
       onTeamUpdated(updatedTeam);
       void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["acl-overview", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["acl-effective", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-members", team.id],
+      });
     },
   });
 
@@ -432,6 +450,17 @@ export function SettingsDrawer({
   const v01Capabilities = (capabilitiesQuery.data ?? []).filter(
     (c) => c.release === "v0.1",
   );
+  const shippedOptInCapabilities = (capabilitiesQuery.data ?? []).filter(
+    (c) => c.release !== "v0.1" && c.shipped,
+  );
+  const v01ActiveCount =
+    v01Capabilities.length > 0
+      ? v01Capabilities.filter((c) =>
+          team.enabledCapabilities.includes(c.key),
+        ).length
+      : team.enabledCapabilities.filter(
+          (k) => k !== "tree_acl" && k !== "access_resource_map",
+        ).length;
 
   const visibleTabs = [
     {
@@ -528,6 +557,46 @@ export function SettingsDrawer({
                   </span>
                 </div>
                 <ul className="divide-y divide-zinc-900">
+                  {shippedOptInCapabilities.map((cap) => {
+                    const enabled = team.enabledCapabilities.includes(cap.key);
+                    const locked = !team.currentMemberIsOwner;
+                    return (
+                      <li
+                        key={cap.key}
+                        className="flex items-center justify-between py-2.5 text-[13px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono text-xs text-zinc-500">
+                            {cap.featureId}
+                          </span>{" "}
+                          <span className="text-zinc-200">{cap.key}</span>
+                          <span className="ml-2 font-mono text-xs text-zinc-500">
+                            {cap.release}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={`Toggle ${cap.key}`}
+                          disabled={locked}
+                          onClick={() => {
+                            toggleCapabilityMutation.mutate({
+                              key: cap.key,
+                              enabled: !enabled,
+                            });
+                          }}
+                          className={`border px-2 py-0.5 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            enabled
+                              ? "border-emerald-700/70 bg-emerald-950/50 text-emerald-300"
+                              : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                          }`}
+                        >
+                          {enabled ? "on" : "off"}
+                        </button>
+                      </li>
+                    );
+                  })}
                   {OPT_IN_GROUPS.map((group) => (
                     <li
                       key={group.id}
@@ -553,7 +622,7 @@ export function SettingsDrawer({
                     Day-0 core blocks (v0.1)
                   </h3>
                   <span className="font-mono text-xs text-zinc-500">
-                    {String(team.enabledCapabilities.length)}/10 active
+                    {String(v01ActiveCount)}/{String(v01Capabilities.length || 10)} active
                   </span>
                 </div>
 

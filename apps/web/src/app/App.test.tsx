@@ -33,6 +33,20 @@ function requestUrl(input: RequestInfo | URL): string {
   return input.url;
 }
 
+async function readRequestJson<T>(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<T> {
+  if (typeof init?.body === "string") {
+    return JSON.parse(init.body) as T;
+  }
+  if (typeof input !== "string" && !(input instanceof URL)) {
+    const text = await input.clone().text();
+    return (text === "" ? {} : JSON.parse(text)) as T;
+  }
+  return {} as T;
+}
+
 const sampleTeams = [
   {
     id: "11111111-1111-1111-1111-111111111111",
@@ -204,12 +218,14 @@ describe("App Slice 1 shell, onboarding, team switching and model auth", () => {
                   featureId: "F1.1",
                   release: "v0.1",
                   defaultEnabled: true,
+                  shipped: true,
                 },
                 {
                   key: "model_auth_core",
                   featureId: "F2.5",
                   release: "v0.1",
                   defaultEnabled: true,
+                  shipped: true,
                 },
               ],
             }),
@@ -1224,5 +1240,499 @@ describe("App Slice 3 Branch Arena gallery, previews, compare pins/votes, and ad
     const summary = await screen.findByLabelText("Adoption and cleanup summary");
     expect(summary.textContent).toContain("Adopted onto main");
     expect(summary.textContent).not.toContain("commit");
+  });
+});
+
+describe("App Slice 4 Tree ACL, Custom Roles & Access Resource Map", () => {
+  it("enables tree_acl, reveals Access & Resource Map, switches Tree <-> Topology, sets 5-icon override and migrates role deletion", async () => {
+    const baseTeam = sampleTeams[0];
+    if (baseTeam === undefined) {
+      throw new Error("missing sample team");
+    }
+
+    let currentTeam = { ...baseTeam };
+    const nodeRootId = "10000000-0000-4000-8000-000000000001";
+    const nodeWsId = "10000000-0000-4000-8000-000000000002";
+    const nodeResId = "10000000-0000-4000-8000-000000000003";
+    const nodeProdId = "10000000-0000-4000-8000-000000000004";
+    const nodeCodeId = "10000000-0000-4000-8000-000000000005";
+
+    const roleAdminId = "20000000-0000-4000-8000-000000000001";
+    const roleDevId = "20000000-0000-4000-8000-000000000002";
+    const roleQaId = "20000000-0000-4000-8000-000000000003";
+
+    const ownerMemberId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const devMemberId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+    const nodes = [
+      {
+        id: nodeRootId,
+        teamId: currentTeam.id,
+        path: "/team",
+        name: "Team Space",
+        nodeKind: "root",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: nodeWsId,
+        teamId: currentTeam.id,
+        parentId: nodeRootId,
+        path: "/team/workspaces",
+        name: "Workspaces & Snapshots",
+        nodeKind: "folder",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: nodeResId,
+        teamId: currentTeam.id,
+        parentId: nodeRootId,
+        path: "/team/resources",
+        name: "Resources & Proxies",
+        nodeKind: "folder",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: nodeProdId,
+        teamId: currentTeam.id,
+        parentId: nodeResId,
+        path: "/team/resources/prod",
+        name: "Production Targets",
+        nodeKind: "folder",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: nodeCodeId,
+        teamId: currentTeam.id,
+        parentId: nodeRootId,
+        path: "/team/code",
+        name: "Code, Context & Arena",
+        nodeKind: "folder",
+        isSystem: true,
+        createdAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    let roles = [
+      {
+        id: roleAdminId,
+        teamId: currentTeam.id,
+        name: "Admin",
+        slug: "admin",
+        isPreset: true,
+        defaultLandingView: "access",
+        memberCount: 0,
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: roleDevId,
+        teamId: currentTeam.id,
+        name: "Developer",
+        slug: "developer",
+        isPreset: true,
+        defaultLandingView: "desk",
+        memberCount: 1,
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+      {
+        id: roleQaId,
+        teamId: currentTeam.id,
+        name: "QA",
+        slug: "qa",
+        isPreset: true,
+        defaultLandingView: "desk",
+        memberCount: 0,
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    let entries: Array<{
+      id: string;
+      teamId: string;
+      nodeId: string;
+      subjectType: string;
+      roleId?: string;
+      memberId?: string;
+      permission: string;
+      createdAt: string;
+      updatedAt: string;
+    }> = [
+      {
+        id: "30000000-0000-4000-8000-000000000001",
+        teamId: currentTeam.id,
+        nodeId: nodeProdId,
+        subjectType: "role",
+        roleId: roleDevId,
+        permission: "deny",
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    let memberRoles = [roleDevId];
+    let hasProdOverride = false;
+    let deletedWithMigrateTo: string | undefined;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (
+          init?.method ??
+          (typeof input !== "string" && !(input instanceof URL)
+            ? input.method
+            : "GET")
+        ).toUpperCase();
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return jsonResponse({
+            user: {
+              id: "99999999-9999-9999-9999-999999999999",
+              email: "alice@hymn.dev",
+              displayName: "Alice",
+              createdAt: "2026-12-04T00:00:00Z",
+            },
+            teams: [currentTeam],
+          });
+        }
+
+        if (url.endsWith("/api/v1/capabilities")) {
+          return jsonResponse({
+            items: [
+              {
+                key: "team_space_core",
+                featureId: "F1.1",
+                release: "v0.1",
+                defaultEnabled: true,
+                shipped: true,
+              },
+              {
+                key: "tree_acl",
+                featureId: "F2.0",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "access_resource_map",
+                featureId: "F2.1",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+            ],
+          });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/capabilities/tree_acl`) &&
+          method === "PATCH"
+        ) {
+          currentTeam = {
+            ...currentTeam,
+            aclMode: "tree_acl",
+            enabledCapabilities: [
+              ...currentTeam.enabledCapabilities,
+              "tree_acl",
+            ],
+          };
+          return jsonResponse(currentTeam);
+        }
+
+        if (url.includes(`/teams/${currentTeam.id}/acl/effective`)) {
+          const isDev = url.includes(devMemberId);
+          return jsonResponse({
+            aclMode: currentTeam.aclMode,
+            memberId: isDev ? devMemberId : ownerMemberId,
+            items: nodes.map((n) => ({
+              nodeId: n.id,
+              nodePath: n.path,
+              permission: isDev
+                ? n.id === nodeProdId
+                  ? hasProdOverride
+                    ? "read"
+                    : "deny"
+                  : "use"
+                : "manage",
+              sourceType: isDev
+                ? n.id === nodeProdId && hasProdOverride
+                  ? "member_override"
+                  : "role_union"
+                : "owner",
+              sourceNodePath: n.path,
+              sourceRoleNames: isDev && !hasProdOverride ? ["Developer"] : [],
+              inherited: false,
+            })),
+          });
+        }
+
+        if (url.endsWith(`/teams/${currentTeam.id}/acl/overview`)) {
+          return jsonResponse({
+            aclMode: currentTeam.aclMode,
+            nodes,
+            roles,
+            members: [
+              {
+                id: ownerMemberId,
+                teamId: currentTeam.id,
+                memberType: "human",
+                displayName: "Alice",
+                email: "alice@hymn.dev",
+                isOwner: true,
+                roleIds: [],
+                overrideCount: 0,
+                createdAt: "2026-12-04T00:00:00Z",
+              },
+              {
+                id: devMemberId,
+                teamId: currentTeam.id,
+                memberType: "human",
+                displayName: "Bob",
+                email: "bob@hymn.dev",
+                isOwner: false,
+                roleIds: memberRoles,
+                overrideCount: hasProdOverride ? 1 : 0,
+                createdAt: "2026-12-04T00:00:00Z",
+              },
+            ],
+            entries,
+            callerEffective: nodes.map((n) => ({
+              nodeId: n.id,
+              nodePath: n.path,
+              permission: "manage",
+              sourceType: "owner",
+              sourceNodePath: "/team",
+              sourceRoleNames: [],
+              inherited: n.path !== "/team",
+            })),
+            canManage: true,
+          });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/acl/entries`) &&
+          method === "PUT"
+        ) {
+          const parsed = await readRequestJson<{
+            nodeId: string;
+            subjectType: string;
+            memberId?: string;
+            roleId?: string;
+            permission: string;
+          }>(input, init);
+          if (parsed.subjectType === "member" && parsed.nodeId === nodeProdId) {
+            hasProdOverride = true;
+          }
+          const created = {
+            id: "30000000-0000-4000-8000-000000000099",
+            teamId: currentTeam.id,
+            nodeId: parsed.nodeId,
+            subjectType: parsed.subjectType,
+            ...(parsed.memberId !== undefined
+              ? { memberId: parsed.memberId }
+              : {}),
+            ...(parsed.roleId !== undefined ? { roleId: parsed.roleId } : {}),
+            permission: parsed.permission,
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          entries = [...entries, created];
+          return jsonResponse(created);
+        }
+
+        if (
+          url.includes(`/teams/${currentTeam.id}/acl/roles/${roleDevId}`) &&
+          method === "DELETE"
+        ) {
+          const parsed = await readRequestJson<{
+            migrateToRoleId?: string;
+          }>(input, init);
+          deletedWithMigrateTo = parsed.migrateToRoleId;
+          roles = roles.filter((r) => r.id !== roleDevId);
+          if (parsed.migrateToRoleId !== undefined) {
+            memberRoles = [parsed.migrateToRoleId];
+          }
+          return new Response(null, { status: 204 });
+        }
+
+        return jsonResponse({ items: [] });
+      }),
+    );
+
+    const { container } = render(<App />);
+
+    // Initially Access & Resource Map icon is hidden.
+    await screen.findByRole("button", { name: "My Desk" });
+    expect(
+      screen.queryByRole("button", { name: "Access & Resource Map" }),
+    ).toBeNull();
+
+    // Enable tree_acl in SettingsDrawer -> reveals Access & Resource Map L1 Icon 3.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    const treeSwitch = await screen.findByRole("switch", {
+      name: "Toggle tree_acl",
+    });
+    fireEvent.click(treeSwitch);
+    await screen.findByRole("button", { name: "Access & Resource Map" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close settings drawer" }),
+    );
+
+    // Navigate via keyboard chord G 3.
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "3" });
+    await screen.findByRole("heading", { name: "Access & Resource Map" });
+    await screen.findByText("Production Targets");
+
+    // Switch to Members tab, select Bob, and click 5-icon Read button on /team/resources/prod.
+    fireEvent.click(screen.getByRole("tab", { name: /Members/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Bob/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set read on /team/resources/prod" }),
+    );
+    await waitFor(() => {
+      const footer = screen.getByLabelText("Effective permission provenance");
+      expect(footer.textContent).toContain("Member override");
+    });
+
+    // Switch to Resource Topology and connect Developer -> /team/resources/prod.
+    fireEvent.click(screen.getByRole("tab", { name: "Resource Topology" }));
+    await screen.findByText("Zero-Secret Shield");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect subject Developer" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Target resource /team/resources/prod",
+      }),
+    );
+    await screen.findByRole("dialog", {
+      name: "Topology permission selector",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Approve (locked)" }));
+
+    // Switch back to Permission Tree and delete Developer (memberCount=1) -> migration modal opens.
+    fireEvent.click(screen.getByRole("tab", { name: "Permission Tree" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Roles/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete role Developer" }));
+    const deleteDialog = await screen.findByRole("dialog", {
+      name: "Delete role Developer",
+    });
+    expect(deleteDialog.textContent).toContain("1 member is currently bound");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Confirm delete & migrate/i }),
+    );
+    await waitFor(() => {
+      expect(deletedWithMigrateTo).toBe(roleAdminId);
+    });
+
+    // Zero native emoji in production DOM.
+    const emojiPattern = /\p{Extended_Pictographic}/u;
+    expect(emojiPattern.test(container.textContent)).toBe(false);
+  });
+
+  it("clips L1 navigation views dynamically in tree_acl mode based on caller effective permissions", async () => {
+    const reviewerTeam = {
+      ...sampleTeams[0],
+      id: "44444444-4444-4444-4444-444444444444",
+      aclMode: "tree_acl" as const,
+      currentMemberIsOwner: false,
+      enabledCapabilities: [
+        "team_space_core",
+        "my_desk_cli",
+        "simple_task_board",
+        "branch_arena_core",
+        "tree_acl",
+        "access_resource_map",
+      ],
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              user: {
+                id: "99999999-9999-9999-9999-999999999999",
+                email: "reviewer@hymn.dev",
+                displayName: "External Reviewer",
+                createdAt: "2026-12-04T00:00:00Z",
+              },
+              teams: [reviewerTeam],
+            }),
+          );
+        }
+        if (url.includes(`/teams/${reviewerTeam.id}/acl/effective`)) {
+          return Promise.resolve(
+            jsonResponse({
+              aclMode: "tree_acl",
+              memberId: reviewerTeam.currentMemberId,
+              items: [
+                {
+                  nodeId: "n-root",
+                  nodePath: "/team",
+                  permission: "deny",
+                  sourceType: "role_union",
+                  sourceNodePath: "/team",
+                  sourceRoleNames: ["External Reviewer"],
+                  inherited: false,
+                },
+                {
+                  nodeId: "n-ws",
+                  nodePath: "/team/workspaces",
+                  permission: "deny",
+                  sourceType: "role_union",
+                  sourceNodePath: "/team/workspaces",
+                  sourceRoleNames: ["External Reviewer"],
+                  inherited: false,
+                },
+                {
+                  nodeId: "n-res",
+                  nodePath: "/team/resources",
+                  permission: "deny",
+                  sourceType: "role_union",
+                  sourceNodePath: "/team/resources",
+                  sourceRoleNames: ["External Reviewer"],
+                  inherited: false,
+                },
+                {
+                  nodeId: "n-code",
+                  nodePath: "/team/code",
+                  permission: "read",
+                  sourceType: "role_union",
+                  sourceNodePath: "/team/code",
+                  sourceRoleNames: ["External Reviewer"],
+                  inherited: false,
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ items: [] }));
+      }),
+    );
+
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Branch Arena" });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "My Desk" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Access & Resource Map" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Branch Arena" }),
+      ).toBeTruthy();
+    });
   });
 });

@@ -15,6 +15,14 @@ var (
 	ErrInvalidInvite = errors.New("store: invalid invite")
 	// ErrDatabaseUnavailable indicates the database pool is unconfigured or unreachable.
 	ErrDatabaseUnavailable = errors.New("store: database unavailable")
+	// ErrLastOwnerProtected indicates an attempt to demote the last Team Owner.
+	ErrLastOwnerProtected = errors.New("store: cannot demote the last team owner")
+	// ErrSystemNodeProtected indicates an attempt to delete a system permission node.
+	ErrSystemNodeProtected = errors.New("store: cannot delete system permission node")
+	// ErrBotOwnerForbidden indicates a bot member cannot be promoted to Team Owner.
+	ErrBotOwnerForbidden = errors.New("store: bot members cannot be team owner")
+	// ErrInvalidInput indicates invalid store input parameters.
+	ErrInvalidInput = errors.New("store: invalid input")
 )
 
 // UserRecord represents an authenticated platform user.
@@ -452,6 +460,112 @@ type AdoptArenaResult struct {
 	EliminatedCandidates []ArenaCandidateRecord
 }
 
+// PermissionNodeRecord represents a node in a team's permission tree.
+type PermissionNodeRecord struct {
+	ID        string
+	TeamID    string
+	ParentID  string
+	Path      string
+	Name      string
+	NodeKind  string
+	IsSystem  bool
+	CreatedAt time.Time
+}
+
+// TeamRoleRecord represents a team ACL role and its bound member count.
+type TeamRoleRecord struct {
+	ID                 string
+	TeamID             string
+	Name               string
+	Slug               string
+	IsPreset           bool
+	DefaultLandingView string
+	MemberCount        int32
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// TeamMemberRoleRecord represents a binding between a team member and a role.
+type TeamMemberRoleRecord struct {
+	TeamID    string
+	MemberID  string
+	RoleID    string
+	CreatedAt time.Time
+}
+
+// ACLEntryRecord represents an explicit role or member ACL entry on a permission node.
+type ACLEntryRecord struct {
+	ID          string
+	TeamID      string
+	NodeID      string
+	SubjectType string
+	RoleID      string
+	MemberID    string
+	Permission  string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// CreateTeamRoleParams captures inputs for creating a team ACL role.
+type CreateTeamRoleParams struct {
+	TeamID             string
+	Name               string
+	Slug               string
+	DefaultLandingView string
+}
+
+// UpdateTeamRoleParams captures inputs for updating a team ACL role.
+type UpdateTeamRoleParams struct {
+	TeamID             string
+	RoleID             string
+	Name               string
+	Slug               string
+	DefaultLandingView string
+}
+
+// CloneTeamRoleParams captures inputs for cloning a team ACL role and its ACL entries.
+type CloneTeamRoleParams struct {
+	TeamID       string
+	SourceRoleID string
+	Name         string
+	Slug         string
+}
+
+// DeleteTeamRoleParams captures inputs for deleting a team ACL role with optional member migration.
+type DeleteTeamRoleParams struct {
+	TeamID          string
+	RoleID          string
+	MigrateToRoleID string
+	StripRole       bool
+}
+
+// CreatePermissionNodeParams captures inputs for creating a custom resource permission node.
+type CreatePermissionNodeParams struct {
+	TeamID   string
+	Path     string
+	Name     string
+	NodeKind string
+}
+
+// UpsertACLEntryParams captures inputs for setting an explicit ACL entry.
+type UpsertACLEntryParams struct {
+	TeamID      string
+	NodeID      string
+	SubjectType string
+	RoleID      string
+	MemberID    string
+	Permission  string
+}
+
+// DeleteACLEntryParams captures inputs for removing an explicit ACL entry (restoring inheritance).
+type DeleteACLEntryParams struct {
+	TeamID      string
+	NodeID      string
+	SubjectType string
+	RoleID      string
+	MemberID    string
+}
+
 // Repository defines transactional persistence operations for Hymn control plane.
 type Repository interface {
 	Ping(ctx context.Context) error
@@ -525,4 +639,22 @@ type Repository interface {
 	BeginArenaAdoption(ctx context.Context, teamID, topicID, candidateID string, lease time.Duration) (ArenaTopicRecord, ArenaCandidateRecord, error)
 	AbortArenaAdoption(ctx context.Context, teamID, topicID, candidateID string) error
 	AdoptArenaCandidate(ctx context.Context, params AdoptArenaParams) (AdoptArenaResult, error)
+
+	ListPermissionNodes(ctx context.Context, teamID string) ([]PermissionNodeRecord, error)
+	CreatePermissionNode(ctx context.Context, params CreatePermissionNodeParams) (PermissionNodeRecord, error)
+	DeletePermissionNode(ctx context.Context, teamID, nodeID string) error
+
+	ListTeamRoles(ctx context.Context, teamID string) ([]TeamRoleRecord, error)
+	CreateTeamRole(ctx context.Context, params CreateTeamRoleParams) (TeamRoleRecord, error)
+	UpdateTeamRole(ctx context.Context, params UpdateTeamRoleParams) (TeamRoleRecord, error)
+	CloneTeamRole(ctx context.Context, params CloneTeamRoleParams) (TeamRoleRecord, error)
+	DeleteTeamRole(ctx context.Context, params DeleteTeamRoleParams) error
+
+	ListTeamMemberRoles(ctx context.Context, teamID string) ([]TeamMemberRoleRecord, error)
+	SetTeamMemberRoles(ctx context.Context, teamID, memberID string, roleIDs []string) ([]string, error)
+	UpdateTeamMemberOwner(ctx context.Context, teamID, memberID string, isOwner bool) (TeamMemberRecord, error)
+
+	ListACLEntries(ctx context.Context, teamID string) ([]ACLEntryRecord, error)
+	UpsertACLEntry(ctx context.Context, params UpsertACLEntryParams) (ACLEntryRecord, error)
+	DeleteACLEntry(ctx context.Context, params DeleteACLEntryParams) error
 }
