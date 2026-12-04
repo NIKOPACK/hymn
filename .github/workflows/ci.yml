@@ -3,7 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
 
 jobs:
   verify:
@@ -32,3 +36,46 @@ jobs:
 
       - name: Verify repository
         run: make verify
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_USER: hymn
+          POSTGRES_PASSWORD: hymn_test_password
+          POSTGRES_DB: hymn_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hymn -d hymn_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/server/go.mod
+
+      - name: Run PostgreSQL integration and migration tests
+        working-directory: apps/server
+        env:
+          HYMN_TEST_DATABASE_URL: postgres://hymn:hymn_test_password@127.0.0.1:5432/hymn_test?sslmode=disable
+          HYMN_TEST_CLEAN_DB: "1"
+        run: go test -count=1 -v -race ./internal/store
+
+  compose-smoke:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/server/go.mod
+
+      - name: Run Docker Compose E2E smoke suite
+        run: make smoke-compose
