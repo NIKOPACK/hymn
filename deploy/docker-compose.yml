@@ -1,7 +1,7 @@
-# Note: Pin exact image digests before production release.
+# Third-party images are pinned to multi-arch OCI index digests for reproducible deployments.
 services:
   traefik:
-    image: traefik:v3
+    image: traefik:v3@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     restart: unless-stopped
     command:
       - "--providers.docker=true"
@@ -27,7 +27,7 @@ services:
       retries: 10
 
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-hymn}
@@ -81,7 +81,7 @@ services:
 
   coder:
     profiles: ["workspaces"]
-    image: ghcr.io/coder/coder:latest
+    image: ghcr.io/coder/coder:latest@sha256:175abc3dde31fdfa258069c30c23b168a02add283cac732bcefda58a0519a0ef
     restart: unless-stopped
     group_add:
       - "${DOCKER_GROUP_ID:-991}"
@@ -103,7 +103,7 @@ services:
 
   litellm:
     profiles: ["litellm"]
-    image: ghcr.io/berriai/litellm:main-stable
+    image: ghcr.io/berriai/litellm:main-stable@sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2
     restart: unless-stopped
     depends_on:
       postgres:
@@ -119,7 +119,7 @@ services:
 
   forgejo:
     profiles: ["forgejo"]
-    image: codeberg.org/forgejo/forgejo:10
+    image: codeberg.org/forgejo/forgejo:10@sha256:99b6c15a1bc98e623103a83a04023662a93fd035dac4f0a856d781afa9d71095
     restart: unless-stopped
     depends_on:
       postgres:
