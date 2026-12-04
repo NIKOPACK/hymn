@@ -289,6 +289,15 @@ func (a *CoderAdapter) Stop(ctx context.Context, externalWorkspaceID string) err
 	return a.Sleep(ctx, externalWorkspaceID)
 }
 
+// CheckAvailable verifies Coder is configured and reachable.
+func (a *CoderAdapter) CheckAvailable(ctx context.Context) error {
+	if err := a.ensureConfigured(); err != nil {
+		return err
+	}
+	endpoint := fmt.Sprintf("%s/api/v2/users/me", a.baseURL)
+	return a.doJSON(ctx, http.MethodGet, endpoint, nil, nil)
+}
+
 // UpdateLimits synchronizes idle TTL and (when running) CPU/memory limits to Coder.
 func (a *CoderAdapter) UpdateLimits(ctx context.Context, externalWorkspaceID string, limits LimitsUpdate) error {
 	if err := a.ensureConfigured(); err != nil {

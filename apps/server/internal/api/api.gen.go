@@ -454,6 +454,7 @@ const (
 	BUDGETEXCEEDED     ErrorCode = "BUDGET_EXCEEDED"
 	CAPABILITYDISABLED ErrorCode = "CAPABILITY_DISABLED"
 	CONFLICT           ErrorCode = "CONFLICT"
+	DCOCHECKFAILED     ErrorCode = "DCO_CHECK_FAILED"
 	INVALIDARGUMENT    ErrorCode = "INVALID_ARGUMENT"
 	LASTOWNERPROTECTED ErrorCode = "LAST_OWNER_PROTECTED"
 	NOTFOUND           ErrorCode = "NOT_FOUND"
@@ -474,6 +475,8 @@ func (e ErrorCode) Valid() bool {
 	case CAPABILITYDISABLED:
 		return true
 	case CONFLICT:
+		return true
+	case DCOCHECKFAILED:
 		return true
 	case INVALIDARGUMENT:
 		return true
@@ -756,6 +759,57 @@ func (e ModelUsageProviderKind) Valid() bool {
 	case ModelUsageProviderKindLitellmGateway:
 		return true
 	case ModelUsageProviderKindLocalLlm:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineStatus.
+const (
+	PipelineStatusFailed  PipelineStatus = "failed"
+	PipelineStatusPassed  PipelineStatus = "passed"
+	PipelineStatusPending PipelineStatus = "pending"
+	PipelineStatusRunning PipelineStatus = "running"
+	PipelineStatusWarning PipelineStatus = "warning"
+)
+
+// Valid indicates whether the value is a known member of the PipelineStatus enum.
+func (e PipelineStatus) Valid() bool {
+	switch e {
+	case PipelineStatusFailed:
+		return true
+	case PipelineStatusPassed:
+		return true
+	case PipelineStatusPending:
+		return true
+	case PipelineStatusRunning:
+		return true
+	case PipelineStatusWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PipelineTriggerSource.
+const (
+	ArenaAdopt PipelineTriggerSource = "arena_adopt"
+	Ci         PipelineTriggerSource = "ci"
+	Manual     PipelineTriggerSource = "manual"
+	Webhook    PipelineTriggerSource = "webhook"
+)
+
+// Valid indicates whether the value is a known member of the PipelineTriggerSource enum.
+func (e PipelineTriggerSource) Valid() bool {
+	switch e {
+	case ArenaAdopt:
+		return true
+	case Ci:
+		return true
+	case Manual:
+		return true
+	case Webhook:
 		return true
 	default:
 		return false
@@ -1445,6 +1499,27 @@ type CreatePermissionNodeRequest struct {
 	Path     string       `json:"path"`
 }
 
+// CreatePipelineRunRequest defines model for CreatePipelineRunRequest.
+type CreatePipelineRunRequest struct {
+	BaseBranch    *string                     `json:"baseBranch,omitempty"`
+	BranchName    string                      `json:"branchName"`
+	CommitSha     *string                     `json:"commitSha,omitempty"`
+	RawConfigYaml *string                     `json:"rawConfigYaml,omitempty"`
+	RepoId        *openapi_types.UUID         `json:"repoId,omitempty"`
+	Stages        *[]CreatePipelineStageInput `json:"stages,omitempty"`
+	TriggerSource *PipelineTriggerSource      `json:"triggerSource,omitempty"`
+}
+
+// CreatePipelineStageInput defines model for CreatePipelineStageInput.
+type CreatePipelineStageInput struct {
+	Label        string          `json:"label"`
+	MetadataJson *string         `json:"metadataJson,omitempty"`
+	RawLog       *string         `json:"rawLog,omitempty"`
+	StageKey     string          `json:"stageKey"`
+	Status       *PipelineStatus `json:"status,omitempty"`
+	Summary      *string         `json:"summary,omitempty"`
+}
+
 // CreateTaskRequest defines model for CreateTaskRequest.
 type CreateTaskRequest struct {
 	AssigneeMemberId *openapi_types.UUID `json:"assigneeMemberId,omitempty"`
@@ -1536,6 +1611,58 @@ type CreateWorkspaceSnapshotRequest struct {
 
 // CredentialMountPolicy defines model for CredentialMountPolicy.
 type CredentialMountPolicy string
+
+// DCOCheckCommitInput defines model for DCOCheckCommitInput.
+type DCOCheckCommitInput struct {
+	AuthorEmail *string `json:"authorEmail,omitempty"`
+	AuthorName  *string `json:"authorName,omitempty"`
+	Message     string  `json:"message"`
+	ParentCount *int32  `json:"parentCount,omitempty"`
+	Sha         string  `json:"sha"`
+}
+
+// DCOCheckListResponse defines model for DCOCheckListResponse.
+type DCOCheckListResponse struct {
+	Items []DCOCheckResult `json:"items"`
+}
+
+// DCOCheckResult defines model for DCOCheckResult.
+type DCOCheckResult struct {
+	BaseBranch         string              `json:"baseBranch"`
+	BranchName         string              `json:"branchName"`
+	CheckedAt          time.Time           `json:"checkedAt"`
+	Id                 openapi_types.UUID  `json:"id"`
+	Passed             bool                `json:"passed"`
+	PipelineRun        *PipelineRun        `json:"pipelineRun,omitempty"`
+	RemediationCommand string              `json:"remediationCommand"`
+	RepoId             *openapi_types.UUID `json:"repoId,omitempty"`
+	RunId              *openapi_types.UUID `json:"runId,omitempty"`
+	SignedCount        int32               `json:"signedCount"`
+	TeamId             openapi_types.UUID  `json:"teamId"`
+	TotalCommits       int32               `json:"totalCommits"`
+	UnsignedCommits    []UnsignedCommit    `json:"unsignedCommits"`
+}
+
+// DCOSignoffRequest defines model for DCOSignoffRequest.
+type DCOSignoffRequest struct {
+	BaseBranch          *string             `json:"baseBranch,omitempty"`
+	BranchName          string              `json:"branchName"`
+	DispatchToWorkspace *bool               `json:"dispatchToWorkspace,omitempty"`
+	RepoId              *openapi_types.UUID `json:"repoId,omitempty"`
+	UnsignedCommits     *[]UnsignedCommit   `json:"unsignedCommits,omitempty"`
+	WorkspaceId         *openapi_types.UUID `json:"workspaceId,omitempty"`
+}
+
+// DCOSignoffResponse defines model for DCOSignoffResponse.
+type DCOSignoffResponse struct {
+	BaseBranch      string              `json:"baseBranch"`
+	BranchName      string              `json:"branchName"`
+	Command         string              `json:"command"`
+	Dispatched      bool                `json:"dispatched"`
+	Message         string              `json:"message"`
+	UnsignedCommits []UnsignedCommit    `json:"unsignedCommits"`
+	WorkspaceId     *openapi_types.UUID `json:"workspaceId,omitempty"`
+}
 
 // DeleteTeamRoleRequest defines model for DeleteTeamRoleRequest.
 type DeleteTeamRoleRequest struct {
@@ -1851,6 +1978,48 @@ type PersonalWorkspaceListResponse struct {
 	Items []PersonalWorkspace `json:"items"`
 }
 
+// PipelineRun defines model for PipelineRun.
+type PipelineRun struct {
+	BaseBranch          string                `json:"baseBranch"`
+	BranchName          string                `json:"branchName"`
+	CommitSha           string                `json:"commitSha"`
+	CreatedAt           time.Time             `json:"createdAt"`
+	Id                  openapi_types.UUID    `json:"id"`
+	RawConfigYaml       string                `json:"rawConfigYaml"`
+	RepoId              *openapi_types.UUID   `json:"repoId,omitempty"`
+	Stages              []PipelineStage       `json:"stages"`
+	Status              PipelineStatus        `json:"status"`
+	TeamId              openapi_types.UUID    `json:"teamId"`
+	TriggerSource       PipelineTriggerSource `json:"triggerSource"`
+	TriggeredByMemberId *openapi_types.UUID   `json:"triggeredByMemberId,omitempty"`
+	UpdatedAt           time.Time             `json:"updatedAt"`
+}
+
+// PipelineRunListResponse defines model for PipelineRunListResponse.
+type PipelineRunListResponse struct {
+	Items []PipelineRun `json:"items"`
+}
+
+// PipelineStage defines model for PipelineStage.
+type PipelineStage struct {
+	Id           openapi_types.UUID `json:"id"`
+	Label        string             `json:"label"`
+	MetadataJson string             `json:"metadataJson"`
+	Position     int32              `json:"position"`
+	RawLog       string             `json:"rawLog"`
+	RunId        openapi_types.UUID `json:"runId"`
+	StageKey     string             `json:"stageKey"`
+	Status       PipelineStatus     `json:"status"`
+	Summary      string             `json:"summary"`
+	UpdatedAt    time.Time          `json:"updatedAt"`
+}
+
+// PipelineStatus defines model for PipelineStatus.
+type PipelineStatus string
+
+// PipelineTriggerSource defines model for PipelineTriggerSource.
+type PipelineTriggerSource string
+
 // PreviewArtifact defines model for PreviewArtifact.
 type PreviewArtifact struct {
 	ArtifactType        PreviewArtifactType   `json:"artifactType"`
@@ -2013,6 +2182,15 @@ type RotateCIWebhookSecretResponse struct {
 	CiWebhookSecret    string             `json:"ciWebhookSecret"`
 	HasCiWebhookSecret bool               `json:"hasCiWebhookSecret"`
 	RepoId             openapi_types.UUID `json:"repoId"`
+}
+
+// RunDCOCheckRequest defines model for RunDCOCheckRequest.
+type RunDCOCheckRequest struct {
+	BaseBranch *string                `json:"baseBranch,omitempty"`
+	Commits    *[]DCOCheckCommitInput `json:"commits,omitempty"`
+	HeadBranch *string                `json:"headBranch,omitempty"`
+	RepoId     *openapi_types.UUID    `json:"repoId,omitempty"`
+	RunId      *openapi_types.UUID    `json:"runId,omitempty"`
 }
 
 // SQLProxyQueryRequest defines model for SQLProxyQueryRequest.
@@ -2199,6 +2377,14 @@ type ToggleArenaVoteRequest struct {
 	Voted bool `json:"voted"`
 }
 
+// UnsignedCommit defines model for UnsignedCommit.
+type UnsignedCommit struct {
+	AuthorEmail string `json:"authorEmail"`
+	AuthorName  string `json:"authorName"`
+	Sha         string `json:"sha"`
+	Subject     string `json:"subject"`
+}
+
 // UpdateArenaPinCommentRequest defines model for UpdateArenaPinCommentRequest.
 type UpdateArenaPinCommentRequest struct {
 	Body     *string `json:"body,omitempty"`
@@ -2227,6 +2413,14 @@ type UpdateManagedResourceRequest struct {
 	TargetHost         *string                `json:"targetHost,omitempty"`
 	TargetPort         *int32                 `json:"targetPort,omitempty"`
 	TargetUser         *string                `json:"targetUser,omitempty"`
+}
+
+// UpdatePipelineStageRequest defines model for UpdatePipelineStageRequest.
+type UpdatePipelineStageRequest struct {
+	MetadataJson *string         `json:"metadataJson,omitempty"`
+	RawLog       *string         `json:"rawLog,omitempty"`
+	Status       *PipelineStatus `json:"status,omitempty"`
+	Summary      *string         `json:"summary,omitempty"`
 }
 
 // UpdateTaskRequest defines model for UpdateTaskRequest.
@@ -2507,6 +2701,18 @@ type UpdateTeamModelAuthJSONRequestBody = UpdateTeamModelAuthRequest
 // RecordTeamModelUsageJSONRequestBody defines body for RecordTeamModelUsage for application/json ContentType.
 type RecordTeamModelUsageJSONRequestBody = RecordModelUsageRequest
 
+// CreatePipelineRunJSONRequestBody defines body for CreatePipelineRun for application/json ContentType.
+type CreatePipelineRunJSONRequestBody = CreatePipelineRunRequest
+
+// RunDCOCheckJSONRequestBody defines body for RunDCOCheck for application/json ContentType.
+type RunDCOCheckJSONRequestBody = RunDCOCheckRequest
+
+// SignoffDCOJSONRequestBody defines body for SignoffDCO for application/json ContentType.
+type SignoffDCOJSONRequestBody = DCOSignoffRequest
+
+// UpdatePipelineStageJSONRequestBody defines body for UpdatePipelineStage for application/json ContentType.
+type UpdatePipelineStageJSONRequestBody = UpdatePipelineStageRequest
+
 // ConnectTeamRepoJSONRequestBody defines body for ConnectTeamRepo for application/json ContentType.
 type ConnectTeamRepoJSONRequestBody = ConnectGitRepoRequest
 
@@ -2728,6 +2934,27 @@ type ServerInterface interface {
 	// RecordTeamModelUsage Record model usage in the ledger while enforcing monthly budget and RPM quotas fail-closed
 	// (POST /api/v1/teams/{teamId}/model-auth/usage)
 	RecordTeamModelUsage(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// ListTeamPipelines List visual pipeline runs for a team space
+	// (GET /api/v1/teams/{teamId}/pipelines)
+	ListTeamPipelines(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// CreatePipelineRun Create a visual pipeline run with ordered block stages
+	// (POST /api/v1/teams/{teamId}/pipelines)
+	CreatePipelineRun(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// RunDCOCheck Verify Signed-off-by trailers for a branch or inline commit list
+	// (POST /api/v1/teams/{teamId}/pipelines/dco/check)
+	RunDCOCheck(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// ListDCOChecks List recent DCO commit sign-off check results for a team
+	// (GET /api/v1/teams/{teamId}/pipelines/dco/checks)
+	ListDCOChecks(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// SignoffDCO Prepare a deterministic DCO sign-off remediation command and optionally verify workspace readiness
+	// (POST /api/v1/teams/{teamId}/pipelines/dco/signoff)
+	SignoffDCO(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID)
+	// GetPipelineRun Get a single visual pipeline run with stages
+	// (GET /api/v1/teams/{teamId}/pipelines/{runId})
+	GetPipelineRun(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, runId openapi_types.UUID)
+	// UpdatePipelineStage Update a pipeline stage status, summary, log, or metadata
+	// (PATCH /api/v1/teams/{teamId}/pipelines/{runId}/stages/{stageId})
+	UpdatePipelineStage(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, runId openapi_types.UUID, stageId openapi_types.UUID)
 	// ListProxyAuditLogs List proxy execution and policy audit logs for a team
 	// (GET /api/v1/teams/{teamId}/proxy-audit)
 	ListProxyAuditLogs(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, params ListProxyAuditLogsParams)
@@ -4490,6 +4717,215 @@ func (siw *ServerInterfaceWrapper) RecordTeamModelUsage(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListTeamPipelines operation middleware
+func (siw *ServerInterfaceWrapper) ListTeamPipelines(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTeamPipelines(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePipelineRun operation middleware
+func (siw *ServerInterfaceWrapper) CreatePipelineRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePipelineRun(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RunDCOCheck operation middleware
+func (siw *ServerInterfaceWrapper) RunDCOCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RunDCOCheck(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDCOChecks operation middleware
+func (siw *ServerInterfaceWrapper) ListDCOChecks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDCOChecks(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignoffDCO operation middleware
+func (siw *ServerInterfaceWrapper) SignoffDCO(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignoffDCO(w, r, teamId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPipelineRun operation middleware
+func (siw *ServerInterfaceWrapper) GetPipelineRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPipelineRun(w, r, teamId, runId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePipelineStage operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePipelineStage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "teamId" -------------
+	var teamId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "teamId", r.PathValue("teamId"), &teamId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "teamId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "runId" -------------
+	var runId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "runId", r.PathValue("runId"), &runId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "stageId" -------------
+	var stageId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "stageId", r.PathValue("stageId"), &stageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePipelineStage(w, r, teamId, runId, stageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProxyAuditLogs operation middleware
 func (siw *ServerInterfaceWrapper) ListProxyAuditLogs(w http.ResponseWriter, r *http.Request) {
 
@@ -5762,6 +6198,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/bugs", wrapper.CreateBugReport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/bugs/{bugId}", wrapper.GetBugReport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bug-ball/sdk.js", wrapper.GetBugBallSDK)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines", wrapper.ListTeamPipelines)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines", wrapper.CreatePipelineRun)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines/{runId}", wrapper.GetPipelineRun)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines/{runId}/stages/{stageId}", wrapper.UpdatePipelineStage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines/dco/checks", wrapper.ListDCOChecks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines/dco/check", wrapper.RunDCOCheck)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/teams/{teamId}/pipelines/dco/signoff", wrapper.SignoffDCO)
 
 	return m
 }
@@ -10287,6 +10730,573 @@ func (response RecordTeamModelUsage503JSONResponse) VisitRecordTeamModelUsageRes
 	return err
 }
 
+type ListTeamPipelinesRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListTeamPipelinesResponseObject interface {
+	VisitListTeamPipelinesResponse(w http.ResponseWriter) error
+}
+
+type ListTeamPipelines200JSONResponse PipelineRunListResponse
+
+func (response ListTeamPipelines200JSONResponse) VisitListTeamPipelinesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamPipelines401JSONResponse Error
+
+func (response ListTeamPipelines401JSONResponse) VisitListTeamPipelinesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamPipelines403JSONResponse Error
+
+func (response ListTeamPipelines403JSONResponse) VisitListTeamPipelinesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamPipelines503JSONResponse Error
+
+func (response ListTeamPipelines503JSONResponse) VisitListTeamPipelinesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePipelineRunRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *CreatePipelineRunJSONRequestBody
+}
+
+type CreatePipelineRunResponseObject interface {
+	VisitCreatePipelineRunResponse(w http.ResponseWriter) error
+}
+
+type CreatePipelineRun201JSONResponse PipelineRun
+
+func (response CreatePipelineRun201JSONResponse) VisitCreatePipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePipelineRun400JSONResponse Error
+
+func (response CreatePipelineRun400JSONResponse) VisitCreatePipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePipelineRun401JSONResponse Error
+
+func (response CreatePipelineRun401JSONResponse) VisitCreatePipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePipelineRun403JSONResponse Error
+
+func (response CreatePipelineRun403JSONResponse) VisitCreatePipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePipelineRun503JSONResponse Error
+
+func (response CreatePipelineRun503JSONResponse) VisitCreatePipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunDCOCheckRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *RunDCOCheckJSONRequestBody
+}
+
+type RunDCOCheckResponseObject interface {
+	VisitRunDCOCheckResponse(w http.ResponseWriter) error
+}
+
+type RunDCOCheck200JSONResponse DCOCheckResult
+
+func (response RunDCOCheck200JSONResponse) VisitRunDCOCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunDCOCheck400JSONResponse Error
+
+func (response RunDCOCheck400JSONResponse) VisitRunDCOCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunDCOCheck401JSONResponse Error
+
+func (response RunDCOCheck401JSONResponse) VisitRunDCOCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunDCOCheck403JSONResponse Error
+
+func (response RunDCOCheck403JSONResponse) VisitRunDCOCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunDCOCheck404JSONResponse Error
+
+func (response RunDCOCheck404JSONResponse) VisitRunDCOCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunDCOCheck503JSONResponse Error
+
+func (response RunDCOCheck503JSONResponse) VisitRunDCOCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDCOChecksRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
+type ListDCOChecksResponseObject interface {
+	VisitListDCOChecksResponse(w http.ResponseWriter) error
+}
+
+type ListDCOChecks200JSONResponse DCOCheckListResponse
+
+func (response ListDCOChecks200JSONResponse) VisitListDCOChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDCOChecks401JSONResponse Error
+
+func (response ListDCOChecks401JSONResponse) VisitListDCOChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDCOChecks403JSONResponse Error
+
+func (response ListDCOChecks403JSONResponse) VisitListDCOChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDCOChecks503JSONResponse Error
+
+func (response ListDCOChecks503JSONResponse) VisitListDCOChecksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignoffDCORequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	Body   *SignoffDCOJSONRequestBody
+}
+
+type SignoffDCOResponseObject interface {
+	VisitSignoffDCOResponse(w http.ResponseWriter) error
+}
+
+type SignoffDCO200JSONResponse DCOSignoffResponse
+
+func (response SignoffDCO200JSONResponse) VisitSignoffDCOResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignoffDCO400JSONResponse Error
+
+func (response SignoffDCO400JSONResponse) VisitSignoffDCOResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignoffDCO401JSONResponse Error
+
+func (response SignoffDCO401JSONResponse) VisitSignoffDCOResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignoffDCO403JSONResponse Error
+
+func (response SignoffDCO403JSONResponse) VisitSignoffDCOResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignoffDCO404JSONResponse Error
+
+func (response SignoffDCO404JSONResponse) VisitSignoffDCOResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignoffDCO503JSONResponse Error
+
+func (response SignoffDCO503JSONResponse) VisitSignoffDCOResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPipelineRunRequestObject struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+	RunId  openapi_types.UUID `json:"runId"`
+}
+
+type GetPipelineRunResponseObject interface {
+	VisitGetPipelineRunResponse(w http.ResponseWriter) error
+}
+
+type GetPipelineRun200JSONResponse PipelineRun
+
+func (response GetPipelineRun200JSONResponse) VisitGetPipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPipelineRun401JSONResponse Error
+
+func (response GetPipelineRun401JSONResponse) VisitGetPipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPipelineRun403JSONResponse Error
+
+func (response GetPipelineRun403JSONResponse) VisitGetPipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPipelineRun404JSONResponse Error
+
+func (response GetPipelineRun404JSONResponse) VisitGetPipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPipelineRun503JSONResponse Error
+
+func (response GetPipelineRun503JSONResponse) VisitGetPipelineRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePipelineStageRequestObject struct {
+	TeamId  openapi_types.UUID `json:"teamId"`
+	RunId   openapi_types.UUID `json:"runId"`
+	StageId openapi_types.UUID `json:"stageId"`
+	Body    *UpdatePipelineStageJSONRequestBody
+}
+
+type UpdatePipelineStageResponseObject interface {
+	VisitUpdatePipelineStageResponse(w http.ResponseWriter) error
+}
+
+type UpdatePipelineStage200JSONResponse PipelineRun
+
+func (response UpdatePipelineStage200JSONResponse) VisitUpdatePipelineStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePipelineStage400JSONResponse Error
+
+func (response UpdatePipelineStage400JSONResponse) VisitUpdatePipelineStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePipelineStage401JSONResponse Error
+
+func (response UpdatePipelineStage401JSONResponse) VisitUpdatePipelineStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePipelineStage403JSONResponse Error
+
+func (response UpdatePipelineStage403JSONResponse) VisitUpdatePipelineStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePipelineStage404JSONResponse Error
+
+func (response UpdatePipelineStage404JSONResponse) VisitUpdatePipelineStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePipelineStage503JSONResponse Error
+
+func (response UpdatePipelineStage503JSONResponse) VisitUpdatePipelineStageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProxyAuditLogsRequestObject struct {
 	TeamId openapi_types.UUID `json:"teamId"`
 	Params ListProxyAuditLogsParams
@@ -13212,6 +14222,27 @@ type StrictServerInterface interface {
 	// RecordTeamModelUsage Record model usage in the ledger while enforcing monthly budget and RPM quotas fail-closed
 	// (POST /api/v1/teams/{teamId}/model-auth/usage)
 	RecordTeamModelUsage(ctx context.Context, request RecordTeamModelUsageRequestObject) (RecordTeamModelUsageResponseObject, error)
+	// ListTeamPipelines List visual pipeline runs for a team space
+	// (GET /api/v1/teams/{teamId}/pipelines)
+	ListTeamPipelines(ctx context.Context, request ListTeamPipelinesRequestObject) (ListTeamPipelinesResponseObject, error)
+	// CreatePipelineRun Create a visual pipeline run with ordered block stages
+	// (POST /api/v1/teams/{teamId}/pipelines)
+	CreatePipelineRun(ctx context.Context, request CreatePipelineRunRequestObject) (CreatePipelineRunResponseObject, error)
+	// RunDCOCheck Verify Signed-off-by trailers for a branch or inline commit list
+	// (POST /api/v1/teams/{teamId}/pipelines/dco/check)
+	RunDCOCheck(ctx context.Context, request RunDCOCheckRequestObject) (RunDCOCheckResponseObject, error)
+	// ListDCOChecks List recent DCO commit sign-off check results for a team
+	// (GET /api/v1/teams/{teamId}/pipelines/dco/checks)
+	ListDCOChecks(ctx context.Context, request ListDCOChecksRequestObject) (ListDCOChecksResponseObject, error)
+	// SignoffDCO Prepare a deterministic DCO sign-off remediation command and optionally verify workspace readiness
+	// (POST /api/v1/teams/{teamId}/pipelines/dco/signoff)
+	SignoffDCO(ctx context.Context, request SignoffDCORequestObject) (SignoffDCOResponseObject, error)
+	// GetPipelineRun Get a single visual pipeline run with stages
+	// (GET /api/v1/teams/{teamId}/pipelines/{runId})
+	GetPipelineRun(ctx context.Context, request GetPipelineRunRequestObject) (GetPipelineRunResponseObject, error)
+	// UpdatePipelineStage Update a pipeline stage status, summary, log, or metadata
+	// (PATCH /api/v1/teams/{teamId}/pipelines/{runId}/stages/{stageId})
+	UpdatePipelineStage(ctx context.Context, request UpdatePipelineStageRequestObject) (UpdatePipelineStageResponseObject, error)
 	// ListProxyAuditLogs List proxy execution and policy audit logs for a team
 	// (GET /api/v1/teams/{teamId}/proxy-audit)
 	ListProxyAuditLogs(ctx context.Context, request ListProxyAuditLogsRequestObject) (ListProxyAuditLogsResponseObject, error)
@@ -15036,6 +16067,219 @@ func (sh *strictHandler) RecordTeamModelUsage(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RecordTeamModelUsageResponseObject); ok {
 		if err := validResponse.VisitRecordTeamModelUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTeamPipelines operation middleware
+func (sh *strictHandler) ListTeamPipelines(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListTeamPipelinesRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTeamPipelines(ctx, request.(ListTeamPipelinesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTeamPipelines")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTeamPipelinesResponseObject); ok {
+		if err := validResponse.VisitListTeamPipelinesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePipelineRun operation middleware
+func (sh *strictHandler) CreatePipelineRun(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request CreatePipelineRunRequestObject
+
+	request.TeamId = teamId
+
+	var body CreatePipelineRunJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePipelineRun(ctx, request.(CreatePipelineRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePipelineRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePipelineRunResponseObject); ok {
+		if err := validResponse.VisitCreatePipelineRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RunDCOCheck operation middleware
+func (sh *strictHandler) RunDCOCheck(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request RunDCOCheckRequestObject
+
+	request.TeamId = teamId
+
+	var body RunDCOCheckJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RunDCOCheck(ctx, request.(RunDCOCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RunDCOCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RunDCOCheckResponseObject); ok {
+		if err := validResponse.VisitRunDCOCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDCOChecks operation middleware
+func (sh *strictHandler) ListDCOChecks(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request ListDCOChecksRequestObject
+
+	request.TeamId = teamId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDCOChecks(ctx, request.(ListDCOChecksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDCOChecks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDCOChecksResponseObject); ok {
+		if err := validResponse.VisitListDCOChecksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignoffDCO operation middleware
+func (sh *strictHandler) SignoffDCO(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID) {
+	var request SignoffDCORequestObject
+
+	request.TeamId = teamId
+
+	var body SignoffDCOJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SignoffDCO(ctx, request.(SignoffDCORequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignoffDCO")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignoffDCOResponseObject); ok {
+		if err := validResponse.VisitSignoffDCOResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPipelineRun operation middleware
+func (sh *strictHandler) GetPipelineRun(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, runId openapi_types.UUID) {
+	var request GetPipelineRunRequestObject
+
+	request.TeamId = teamId
+	request.RunId = runId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPipelineRun(ctx, request.(GetPipelineRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPipelineRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPipelineRunResponseObject); ok {
+		if err := validResponse.VisitGetPipelineRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePipelineStage operation middleware
+func (sh *strictHandler) UpdatePipelineStage(w http.ResponseWriter, r *http.Request, teamId openapi_types.UUID, runId openapi_types.UUID, stageId openapi_types.UUID) {
+	var request UpdatePipelineStageRequestObject
+
+	request.TeamId = teamId
+	request.RunId = runId
+	request.StageId = stageId
+
+	var body UpdatePipelineStageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdatePipelineStage(ctx, request.(UpdatePipelineStageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePipelineStage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePipelineStageResponseObject); ok {
+		if err := validResponse.VisitUpdatePipelineStageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

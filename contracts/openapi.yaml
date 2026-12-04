@@ -4322,6 +4322,347 @@ paths:
             application/javascript:
               schema:
                 type: string
+  /api/v1/teams/{teamId}/pipelines:
+    get:
+      operationId: listTeamPipelines
+      summary: List visual pipeline runs for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team pipeline runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRunListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createPipelineRun
+      summary: Create a visual pipeline run with ordered block stages
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePipelineRunRequest"
+      responses:
+        "201":
+          description: Created pipeline run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "400":
+          description: Invalid pipeline request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/{runId}:
+    get:
+      operationId: getPipelineRun
+      summary: Get a single visual pipeline run with stages
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Pipeline run detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Pipeline run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/{runId}/stages/{stageId}:
+    patch:
+      operationId: updatePipelineStage
+      summary: Update a pipeline stage status, summary, log, or metadata
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: stageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePipelineStageRequest"
+      responses:
+        "200":
+          description: Updated pipeline run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "400":
+          description: Invalid stage update payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Pipeline run or stage not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/dco/checks:
+    get:
+      operationId: listDCOChecks
+      summary: List recent DCO commit sign-off check results for a team
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: DCO check results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DCOCheckListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/dco/check:
+    post:
+      operationId: runDCOCheck
+      summary: Verify Signed-off-by trailers for a branch or inline commit list
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunDCOCheckRequest"
+      responses:
+        "200":
+          description: DCO check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DCOCheckResult"
+        "400":
+          description: Invalid DCO check request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Pipeline run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or upstream git provider unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/dco/signoff:
+    post:
+      operationId: signoffDCO
+      summary: Prepare a deterministic DCO sign-off remediation command and optionally verify workspace readiness
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DCOSignoffRequest"
+      responses:
+        "200":
+          description: DCO remediation plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DCOSignoffResponse"
+        "400":
+          description: Invalid sign-off request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace or Coder backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -7558,6 +7899,337 @@ components:
           type: string
         networkErrorsJson:
           type: string
+    PipelineStatus:
+      type: string
+      enum:
+        - pending
+        - running
+        - passed
+        - warning
+        - failed
+    PipelineTriggerSource:
+      type: string
+      enum:
+        - manual
+        - arena_adopt
+        - webhook
+        - ci
+    PipelineStage:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - runId
+        - stageKey
+        - label
+        - position
+        - status
+        - summary
+        - rawLog
+        - metadataJson
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        stageKey:
+          type: string
+        label:
+          type: string
+        position:
+          type: integer
+          format: int32
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        summary:
+          type: string
+        rawLog:
+          type: string
+        metadataJson:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    PipelineRun:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - branchName
+        - baseBranch
+        - commitSha
+        - status
+        - triggerSource
+        - rawConfigYaml
+        - stages
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        commitSha:
+          type: string
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        triggerSource:
+          $ref: "#/components/schemas/PipelineTriggerSource"
+        rawConfigYaml:
+          type: string
+        triggeredByMemberId:
+          type: string
+          format: uuid
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipelineStage"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PipelineRunListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipelineRun"
+    CreatePipelineStageInput:
+      type: object
+      additionalProperties: false
+      required:
+        - stageKey
+        - label
+      properties:
+        stageKey:
+          type: string
+        label:
+          type: string
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        summary:
+          type: string
+        rawLog:
+          type: string
+        metadataJson:
+          type: string
+    CreatePipelineRunRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        commitSha:
+          type: string
+        triggerSource:
+          $ref: "#/components/schemas/PipelineTriggerSource"
+        rawConfigYaml:
+          type: string
+        stages:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreatePipelineStageInput"
+    UpdatePipelineStageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        summary:
+          type: string
+        rawLog:
+          type: string
+        metadataJson:
+          type: string
+    UnsignedCommit:
+      type: object
+      additionalProperties: false
+      required:
+        - sha
+        - authorName
+        - authorEmail
+        - subject
+      properties:
+        sha:
+          type: string
+        authorName:
+          type: string
+        authorEmail:
+          type: string
+        subject:
+          type: string
+    DCOCheckCommitInput:
+      type: object
+      additionalProperties: false
+      required:
+        - sha
+        - message
+      properties:
+        sha:
+          type: string
+        authorName:
+          type: string
+        authorEmail:
+          type: string
+        message:
+          type: string
+        parentCount:
+          type: integer
+          format: int32
+    RunDCOCheckRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        baseBranch:
+          type: string
+        headBranch:
+          type: string
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/DCOCheckCommitInput"
+    DCOCheckResult:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - branchName
+        - baseBranch
+        - passed
+        - totalCommits
+        - signedCount
+        - unsignedCommits
+        - remediationCommand
+        - checkedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        passed:
+          type: boolean
+        totalCommits:
+          type: integer
+          format: int32
+        signedCount:
+          type: integer
+          format: int32
+        unsignedCommits:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnsignedCommit"
+        remediationCommand:
+          type: string
+        checkedAt:
+          type: string
+          format: date-time
+        pipelineRun:
+          $ref: "#/components/schemas/PipelineRun"
+    DCOCheckListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DCOCheckResult"
+    DCOSignoffRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+      properties:
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        repoId:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        dispatchToWorkspace:
+          type: boolean
+        unsignedCommits:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnsignedCommit"
+    DCOSignoffResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+        - baseBranch
+        - command
+        - dispatched
+        - unsignedCommits
+        - message
+      properties:
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
+        command:
+          type: string
+        dispatched:
+          type: boolean
+        unsignedCommits:
+          type: array
+          items:
+            $ref: "#/components/schemas/UnsignedCommit"
+        message:
+          type: string
     Error:
       type: object
       additionalProperties: false
@@ -7571,6 +8243,7 @@ components:
             - ACL_DENIED
             - APPROVAL_REQUIRED
             - CAPABILITY_DISABLED
+            - DCO_CHECK_FAILED
             - POLICY_BLOCKED
             - BUDGET_EXCEEDED
             - SOURCE_UNAVAILABLE

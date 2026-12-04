@@ -42,6 +42,8 @@ export type ContainerProxyActionResponse =
 export type CreateWorkspaceIDESessionResponse =
   components["schemas"]["CreateWorkspaceIDESessionResponse"];
 export type CredentialMountPolicy = components["schemas"]["CredentialMountPolicy"];
+export type DCOCheckResult = components["schemas"]["DCOCheckResult"];
+export type DCOSignoffResponse = components["schemas"]["DCOSignoffResponse"];
 export type EffectivePermission = components["schemas"]["EffectivePermission"];
 export type GitProvider = components["schemas"]["GitProvider"];
 export type GitRepository = components["schemas"]["GitRepository"];
@@ -67,6 +69,11 @@ export type ModelBudgetStatus = components["schemas"]["ModelBudgetStatus"];
 export type ModelGatewayCheckResponse = components["schemas"]["ModelGatewayCheckResponse"];
 export type PermissionNode = components["schemas"]["PermissionNode"];
 export type PersonalWorkspace = components["schemas"]["PersonalWorkspace"];
+export type PipelineRun = components["schemas"]["PipelineRun"];
+export type PipelineStage = components["schemas"]["PipelineStage"];
+export type PipelineStatus = components["schemas"]["PipelineStatus"];
+export type PipelineTriggerSource =
+  components["schemas"]["PipelineTriggerSource"];
 export type PreviewArtifact = components["schemas"]["PreviewArtifact"];
 export type PreviewArtifactStatus =
   components["schemas"]["PreviewArtifactStatus"];
@@ -93,6 +100,7 @@ export type TeamInvite = components["schemas"]["TeamInvite"];
 export type TeamMember = components["schemas"]["TeamMember"];
 export type TeamModelAuthConfig = components["schemas"]["TeamModelAuthConfig"];
 export type TeamRole = components["schemas"]["TeamRole"];
+export type UnsignedCommit = components["schemas"]["UnsignedCommit"];
 export type User = components["schemas"]["User"];
 export type WorkspaceActionResponse = components["schemas"]["WorkspaceActionResponse"];
 export type WorkspaceBlueprint = components["schemas"]["WorkspaceBlueprint"];

@@ -49,8 +49,21 @@ func TestRegistryInvariants(t *testing.T) {
 		if d.Shipped {
 			shippedCount++
 		}
-		if d.Release == "v0.1" && !d.Shipped {
-			t.Fatalf("v0.1 capability %q must have Shipped=true", d.Key)
+		switch d.Release {
+		case "v0.1":
+			if !d.Shipped || !d.DefaultEnabled {
+				t.Fatalf("v0.1 capability %q must have Shipped=true and DefaultEnabled=true", d.Key)
+			}
+		case "v0.2":
+			if !d.Shipped || d.DefaultEnabled {
+				t.Fatalf("v0.2 capability %q must have Shipped=true and DefaultEnabled=false", d.Key)
+			}
+		case "v0.3":
+			if d.Shipped || d.DefaultEnabled {
+				t.Fatalf("v0.3 capability %q must have Shipped=false and DefaultEnabled=false", d.Key)
+			}
+		default:
+			t.Fatalf("unexpected release %q on capability %q", d.Release, d.Key)
 		}
 
 		if _, ok := capability.Lookup(d.Key); !ok {
@@ -65,7 +78,7 @@ func TestRegistryInvariants(t *testing.T) {
 	if releaseCounts["v0.1"] != 10 || releaseCounts["v0.2"] != 13 || releaseCounts["v0.3"] != 12 {
 		t.Fatalf("release counts = %+v, want v0.1=10 v0.2=13 v0.3=12", releaseCounts)
 	}
-	if shippedCount != 21 {
-		t.Fatalf("shippedCount = %d, want 21 (10 v0.1 + 2 Slice 4 + 4 Slice 5 + 3 Slice 6 + 2 Slice 7 (qa_desk_view, bug_floating_ball))", shippedCount)
+	if shippedCount != 23 {
+		t.Fatalf("shippedCount = %d, want 23 (10 v0.1 + all 13 v0.2)", shippedCount)
 	}
 }

@@ -27,6 +27,7 @@ import {
   JoinTeamForm,
   TeamOnboardingScreen,
 } from "../features/onboarding/TeamOnboardingScreen.tsx";
+import { PipelinesChecksView } from "../features/pipelines/PipelinesChecksView.tsx";
 import {
   SettingsDrawer,
   type SettingsTab,
@@ -49,11 +50,12 @@ import {
   CommandIcon,
   DeskIcon,
   LogOutIcon,
+  PipelineIcon,
   SettingsIcon,
   ShieldIcon,
 } from "../shared/ui/Icons.tsx";
 
-type ViewKey = "desk" | "arena" | "access";
+type ViewKey = "desk" | "arena" | "access" | "pipelines";
 type ArenaSubView = "tasks" | "arena";
 type TeamModalMode = "create" | "join" | null;
 
@@ -170,6 +172,10 @@ function AuthenticatedShell({
     activeTeam !== undefined &&
     (hasCapability(activeTeam, "tree_acl") ||
       hasCapability(activeTeam, "access_resource_map"));
+  const pipelinesEnabled =
+    activeTeam !== undefined &&
+    (hasCapability(activeTeam, "pipeline_track") ||
+      hasCapability(activeTeam, "dco_gate"));
   const modelAuthEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "model_auth_core");
   const blueprintsEnabled =
@@ -222,6 +228,10 @@ function AuthenticatedShell({
     (!shouldClipByTreeACL ||
       findEffectivePermission(callerItems, "/team/resources") !== "deny" ||
       findEffectivePermission(callerItems, "/team/governance/acl") !== "deny");
+  const canSeePipelines =
+    pipelinesEnabled &&
+    (!shouldClipByTreeACL ||
+      findEffectivePermission(callerItems, "/team/delivery") !== "deny");
 
   const effectiveView: ViewKey | null = useMemo(() => {
     if (activeView === "desk" && canSeeDesk) {
@@ -233,6 +243,9 @@ function AuthenticatedShell({
     if (activeView === "access" && canSeeAccess) {
       return "access";
     }
+    if (activeView === "pipelines" && canSeePipelines) {
+      return "pipelines";
+    }
     if (canSeeDesk) {
       return "desk";
     }
@@ -242,8 +255,11 @@ function AuthenticatedShell({
     if (canSeeAccess) {
       return "access";
     }
+    if (canSeePipelines) {
+      return "pipelines";
+    }
     return null;
-  }, [activeView, canSeeAccess, canSeeArena, canSeeDesk]);
+  }, [activeView, canSeeAccess, canSeeArena, canSeeDesk, canSeePipelines]);
 
   const effectiveArenaTab: ArenaSubView = useMemo(() => {
     if (arenaSubView === "tasks" && taskBoardEnabled) {
@@ -325,6 +341,8 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["team-bugs"] });
       void queryClient.invalidateQueries({ queryKey: ["bug-detail"] });
       void queryClient.invalidateQueries({ queryKey: ["bug-by-task"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-pipelines"] });
+      void queryClient.invalidateQueries({ queryKey: ["dco-checks"] });
     },
     [queryClient, session.user.id],
   );
@@ -433,6 +451,11 @@ function AuthenticatedShell({
           setActiveView("access");
         }
       },
+      onNavigatePipelines: () => {
+        if (canSeePipelines) {
+          setActiveView("pipelines");
+        }
+      },
       ...(taskBoardEnabled && canSeeArena && !modalOpen
         ? {
             onCreateTask: openCreateTask,
@@ -471,6 +494,7 @@ function AuthenticatedShell({
       canSeeAccess,
       canSeeArena,
       canSeeDesk,
+      canSeePipelines,
       commandOpen,
       createTaskOpen,
       modalOpen,
@@ -523,6 +547,16 @@ function AuthenticatedShell({
         hint: "G 3",
         onSelect: () => {
           setActiveView("access");
+        },
+      });
+    }
+    if (canSeePipelines) {
+      base.push({
+        id: "nav-pipelines",
+        label: "Go to Pipelines & Checks",
+        hint: "G 4",
+        onSelect: () => {
+          setActiveView("pipelines");
         },
       });
     }
@@ -612,6 +646,7 @@ function AuthenticatedShell({
     canSeeAccess,
     canSeeArena,
     canSeeDesk,
+    canSeePipelines,
     handleSelectTeam,
     modelAuthEnabled,
     openCreateTask,
@@ -694,6 +729,25 @@ function AuthenticatedShell({
               }`}
             >
               <ShieldIcon className="h-4 w-4" />
+            </button>
+          )}
+
+          {canSeePipelines && (
+            <button
+              type="button"
+              aria-label="Pipelines & Checks"
+              title="Pipelines & Checks (G 4)"
+              aria-pressed={effectiveView === "pipelines"}
+              onClick={() => {
+                setActiveView("pipelines");
+              }}
+              className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                effectiveView === "pipelines"
+                  ? "bg-zinc-800 text-zinc-50"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <PipelineIcon className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -787,7 +841,9 @@ function AuthenticatedShell({
                       ? "Branch Arena"
                       : effectiveView === "access"
                         ? "Access & Resource Map"
-                        : "Team Space"}
+                        : effectiveView === "pipelines"
+                          ? "Pipelines & Checks"
+                          : "Team Space"}
                 </h1>
                 <p className="mt-0.5 text-xs text-zinc-400">
                   {effectiveView === "desk"
@@ -796,7 +852,9 @@ function AuthenticatedShell({
                       ? `${activeTeam.name} · task board & branch exploration`
                       : effectiveView === "access"
                         ? `${activeTeam.name} · tree ACL, custom roles & zero-secret resource topology`
-                        : `${activeTeam.name} · enable My Desk or Branch Arena in Capability Blocks`}
+                        : effectiveView === "pipelines"
+                          ? `${activeTeam.name} · visual delivery blocks & DCO sign-off gate`
+                          : `${activeTeam.name} · enable My Desk or Branch Arena in Capability Blocks`}
                 </p>
               </div>
 
@@ -901,6 +959,15 @@ function AuthenticatedShell({
               )
             ) : effectiveView === "access" ? (
               <AccessResourceMapView key={activeTeam.id} team={activeTeam} />
+            ) : effectiveView === "pipelines" ? (
+              <PipelinesChecksView
+                key={activeTeam.id}
+                team={activeTeam}
+                onOpenDeskForWorkspace={(workspaceId) => {
+                  setSelectedWorkspaceId(workspaceId);
+                  setActiveView("desk");
+                }}
+              />
             ) : (
               <div className="max-w-xl space-y-4">
                 <HealthStatusCard />

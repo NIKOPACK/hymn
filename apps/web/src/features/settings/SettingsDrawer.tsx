@@ -66,12 +66,12 @@ const OPT_IN_GROUPS: ReadonlyArray<{
 }> = [
   {
     id: "qa_bug_ball",
-    label: "Preview Bug Ball & 60s Replay",
-    release: "v0.2",
+    label: "60s rrweb Replay & Bug-to-AI Fix",
+    release: "v0.3",
   },
   {
     id: "delivery_gates",
-    label: "Trust Proof Card, DCO & Doc Gates",
+    label: "Trust Proof Card & Doc Gates",
     release: "v0.3",
   },
   {

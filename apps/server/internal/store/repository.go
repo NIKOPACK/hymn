@@ -942,6 +942,148 @@ type CreateWorkspaceIDESessionParams struct {
 	ExpiresAt   time.Time
 }
 
+// PipelineStageRecord represents a single visual block stage in a pipeline run.
+type PipelineStageRecord struct {
+	ID           string
+	RunID        string
+	StageKey     string
+	Label        string
+	Position     int32
+	Status       string
+	Summary      string
+	RawLog       string
+	MetadataJSON string
+	UpdatedAt    time.Time
+}
+
+// PipelineRunRecord represents a visual pipeline run and its ordered stages.
+type PipelineRunRecord struct {
+	ID                  string
+	TeamID              string
+	RepoID              string
+	BranchName          string
+	BaseBranch          string
+	CommitSHA           string
+	Status              string
+	TriggerSource       string
+	RawConfigYAML       string
+	TriggeredByMemberID string
+	Stages              []PipelineStageRecord
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// CreatePipelineStageParams captures inputs for initializing a pipeline stage.
+type CreatePipelineStageParams struct {
+	StageKey     string
+	Label        string
+	Position     int32
+	Status       string
+	Summary      string
+	RawLog       string
+	MetadataJSON string
+}
+
+// CreatePipelineRunParams captures inputs for creating a pipeline run and its stages.
+type CreatePipelineRunParams struct {
+	TeamID              string
+	RepoID              string
+	BranchName          string
+	BaseBranch          string
+	CommitSHA           string
+	TriggerSource       string
+	RawConfigYAML       string
+	TriggeredByMemberID string
+	Stages              []CreatePipelineStageParams
+}
+
+// UpdatePipelineStageParams captures partial updates for a pipeline stage.
+type UpdatePipelineStageParams struct {
+	TeamID          string
+	RunID           string
+	StageID         string
+	Status          string
+	HasStatus       bool
+	Summary         string
+	HasSummary      bool
+	RawLog          string
+	HasRawLog       bool
+	MetadataJSON    string
+	HasMetadataJSON bool
+}
+
+// UpdatePipelineStageByKeyParams updates a named stage (e.g., dco_check) on a pipeline run.
+type UpdatePipelineStageByKeyParams struct {
+	TeamID       string
+	RunID        string
+	StageKey     string
+	Status       string
+	Summary      string
+	RawLog       string
+	MetadataJSON string
+}
+
+// DCOCheckResultRecord represents a persisted DCO commit sign-off check result.
+type DCOCheckResultRecord struct {
+	ID                  string
+	TeamID              string
+	RepoID              string
+	RunID               string
+	BranchName          string
+	BaseBranch          string
+	Passed              bool
+	TotalCommits        int32
+	UnsignedCommitsJSON string
+	CheckedAt           time.Time
+}
+
+// CreateDCOCheckResultParams captures inputs for persisting a DCO check result.
+type CreateDCOCheckResultParams struct {
+	TeamID              string
+	RepoID              string
+	RunID               string
+	BranchName          string
+	BaseBranch          string
+	Passed              bool
+	TotalCommits        int32
+	UnsignedCommitsJSON string
+}
+
+// ComputePipelineRunStatus derives a pipeline run's overall status from its ordered stages.
+func ComputePipelineRunStatus(stages []PipelineStageRecord) string {
+	if len(stages) == 0 {
+		return "pending"
+	}
+	hasRunning := false
+	hasWarning := false
+	allPassed := true
+	for _, st := range stages {
+		switch st.Status {
+		case "failed":
+			return "failed"
+		case "running":
+			hasRunning = true
+			allPassed = false
+		case "warning":
+			hasWarning = true
+			allPassed = false
+		case "passed":
+		default:
+			allPassed = false
+		}
+	}
+	if hasRunning {
+		return "running"
+	}
+	if hasWarning {
+		return "warning"
+	}
+	if allPassed {
+		return "passed"
+	}
+	return "pending"
+}
+
 // Repository defines transactional persistence operations for Hymn control plane.
 type Repository interface {
 	Ping(ctx context.Context) error
@@ -1076,4 +1218,12 @@ type Repository interface {
 	CreateBugReportWithTask(ctx context.Context, params CreateBugReportParams) (BugReportRecord, error)
 	ListBugReports(ctx context.Context, teamID string) ([]BugReportRecord, error)
 	GetBugReport(ctx context.Context, teamID, bugID string) (BugReportRecord, error)
+
+	ListPipelineRuns(ctx context.Context, teamID string) ([]PipelineRunRecord, error)
+	GetPipelineRun(ctx context.Context, teamID, runID string) (PipelineRunRecord, error)
+	CreatePipelineRun(ctx context.Context, params CreatePipelineRunParams) (PipelineRunRecord, error)
+	UpdatePipelineStage(ctx context.Context, params UpdatePipelineStageParams) (PipelineRunRecord, error)
+	UpdatePipelineStageByKey(ctx context.Context, params UpdatePipelineStageByKeyParams) (PipelineRunRecord, error)
+	CreateDCOCheckResult(ctx context.Context, params CreateDCOCheckResultParams) (DCOCheckResultRecord, error)
+	ListDCOCheckResults(ctx context.Context, teamID string) ([]DCOCheckResultRecord, error)
 }

@@ -983,3 +983,207 @@ func (f *fakeRepo) GetBugReport(_ context.Context, teamID, bugID string) (store.
 	}
 	return b, nil
 }
+
+func clonePipelineRun(r store.PipelineRunRecord) store.PipelineRunRecord {
+	stages := make([]store.PipelineStageRecord, len(r.Stages))
+	copy(stages, r.Stages)
+	r.Stages = stages
+	return r
+}
+
+func (f *fakeRepo) ListPipelineRuns(_ context.Context, teamID string) ([]store.PipelineRunRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.PipelineRunRecord
+	for _, r := range f.pipelineRuns {
+		if r.TeamID == teamID {
+			out = append(out, clonePipelineRun(r))
+		}
+	}
+	slices.SortFunc(out, func(a, b store.PipelineRunRecord) int {
+		if cmp := b.CreatedAt.Compare(a.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) GetPipelineRun(_ context.Context, teamID, runID string) (store.PipelineRunRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.PipelineRunRecord{}, store.ErrDatabaseUnavailable
+	}
+	r, ok := f.pipelineRuns[runID]
+	if !ok || r.TeamID != teamID {
+		return store.PipelineRunRecord{}, store.ErrNotFound
+	}
+	return clonePipelineRun(r), nil
+}
+
+func (f *fakeRepo) CreatePipelineRun(_ context.Context, params store.CreatePipelineRunParams) (store.PipelineRunRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.PipelineRunRecord{}, store.ErrDatabaseUnavailable
+	}
+	if params.RepoID != "" {
+		repo, ok := f.repos[params.RepoID]
+		if !ok || repo.TeamID != params.TeamID {
+			return store.PipelineRunRecord{}, store.ErrNotFound
+		}
+	}
+	now := time.Now().UTC()
+	runID := f.nextUUID()
+	stages := make([]store.PipelineStageRecord, 0, len(params.Stages))
+	for _, st := range params.Stages {
+		stages = append(stages, store.PipelineStageRecord{
+			ID:           f.nextUUID(),
+			RunID:        runID,
+			StageKey:     st.StageKey,
+			Label:        st.Label,
+			Position:     st.Position,
+			Status:       defaultNonEmptyFake(st.Status, "pending"),
+			Summary:      st.Summary,
+			RawLog:       st.RawLog,
+			MetadataJSON: defaultNonEmptyFake(st.MetadataJSON, "{}"),
+			UpdatedAt:    now,
+		})
+	}
+	rec := store.PipelineRunRecord{
+		ID:                  runID,
+		TeamID:              params.TeamID,
+		RepoID:              params.RepoID,
+		BranchName:          params.BranchName,
+		BaseBranch:          defaultNonEmptyFake(params.BaseBranch, "main"),
+		CommitSHA:           params.CommitSHA,
+		Status:              store.ComputePipelineRunStatus(stages),
+		TriggerSource:       defaultNonEmptyFake(params.TriggerSource, "manual"),
+		RawConfigYAML:       params.RawConfigYAML,
+		TriggeredByMemberID: params.TriggeredByMemberID,
+		Stages:              stages,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	f.pipelineRuns[runID] = rec
+	return clonePipelineRun(rec), nil
+}
+
+func (f *fakeRepo) UpdatePipelineStage(_ context.Context, params store.UpdatePipelineStageParams) (store.PipelineRunRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.PipelineRunRecord{}, store.ErrDatabaseUnavailable
+	}
+	run, ok := f.pipelineRuns[params.RunID]
+	if !ok || run.TeamID != params.TeamID {
+		return store.PipelineRunRecord{}, store.ErrNotFound
+	}
+	now := time.Now().UTC()
+	found := false
+	for i := range run.Stages {
+		if run.Stages[i].ID == params.StageID {
+			if params.HasStatus {
+				run.Stages[i].Status = params.Status
+			}
+			if params.HasSummary {
+				run.Stages[i].Summary = params.Summary
+			}
+			if params.HasRawLog {
+				run.Stages[i].RawLog = params.RawLog
+			}
+			if params.HasMetadataJSON {
+				run.Stages[i].MetadataJSON = defaultNonEmptyFake(params.MetadataJSON, "{}")
+			}
+			run.Stages[i].UpdatedAt = now
+			found = true
+			break
+		}
+	}
+	if !found {
+		return store.PipelineRunRecord{}, store.ErrNotFound
+	}
+	run.Status = store.ComputePipelineRunStatus(run.Stages)
+	run.UpdatedAt = now
+	f.pipelineRuns[run.ID] = run
+	return clonePipelineRun(run), nil
+}
+
+func (f *fakeRepo) UpdatePipelineStageByKey(_ context.Context, params store.UpdatePipelineStageByKeyParams) (store.PipelineRunRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.PipelineRunRecord{}, store.ErrDatabaseUnavailable
+	}
+	run, ok := f.pipelineRuns[params.RunID]
+	if !ok || run.TeamID != params.TeamID {
+		return store.PipelineRunRecord{}, store.ErrNotFound
+	}
+	now := time.Now().UTC()
+	found := false
+	for i := range run.Stages {
+		if run.Stages[i].StageKey == params.StageKey {
+			run.Stages[i].Status = defaultNonEmptyFake(params.Status, "pending")
+			run.Stages[i].Summary = params.Summary
+			run.Stages[i].RawLog = params.RawLog
+			run.Stages[i].MetadataJSON = defaultNonEmptyFake(params.MetadataJSON, "{}")
+			run.Stages[i].UpdatedAt = now
+			found = true
+			break
+		}
+	}
+	if !found {
+		return store.PipelineRunRecord{}, store.ErrNotFound
+	}
+	run.Status = store.ComputePipelineRunStatus(run.Stages)
+	run.UpdatedAt = now
+	f.pipelineRuns[run.ID] = run
+	return clonePipelineRun(run), nil
+}
+
+func (f *fakeRepo) CreateDCOCheckResult(_ context.Context, params store.CreateDCOCheckResultParams) (store.DCOCheckResultRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.DCOCheckResultRecord{}, store.ErrDatabaseUnavailable
+	}
+	rec := store.DCOCheckResultRecord{
+		ID:                  f.nextUUID(),
+		TeamID:              params.TeamID,
+		RepoID:              params.RepoID,
+		RunID:               params.RunID,
+		BranchName:          params.BranchName,
+		BaseBranch:          defaultNonEmptyFake(params.BaseBranch, "main"),
+		Passed:              params.Passed,
+		TotalCommits:        params.TotalCommits,
+		UnsignedCommitsJSON: defaultNonEmptyFake(params.UnsignedCommitsJSON, "[]"),
+		CheckedAt:           time.Now().UTC(),
+	}
+	f.dcoChecks[rec.ID] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) ListDCOCheckResults(_ context.Context, teamID string) ([]store.DCOCheckResultRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.DCOCheckResultRecord
+	for _, r := range f.dcoChecks {
+		if r.TeamID == teamID {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.DCOCheckResultRecord) int {
+		if cmp := b.CheckedAt.Compare(a.CheckedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}

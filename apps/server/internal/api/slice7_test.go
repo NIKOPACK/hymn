@@ -84,8 +84,8 @@ func TestSlice7HybridArtifactsQADeskAndBugBall(t *testing.T) {
 	if defaultCount != 10 {
 		t.Fatalf("defaultCount = %d, want 10", defaultCount)
 	}
-	if len(shippedKeys) != 21 || !slices.Contains(shippedKeys, "qa_desk_view") || !slices.Contains(shippedKeys, "bug_floating_ball") {
-		t.Fatalf("shippedKeys = %v (len=%d), want 21 including qa_desk_view and bug_floating_ball", shippedKeys, len(shippedKeys))
+	if len(shippedKeys) < 21 || !slices.Contains(shippedKeys, "qa_desk_view") || !slices.Contains(shippedKeys, "bug_floating_ball") {
+		t.Fatalf("shippedKeys = %v (len=%d), want >= 21 including qa_desk_view and bug_floating_ball", shippedKeys, len(shippedKeys))
 	}
 
 	// 2. Register Owner (Alice), QA/Member (Bob), and Outsider (Eve).

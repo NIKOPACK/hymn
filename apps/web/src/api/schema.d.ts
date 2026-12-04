@@ -1229,6 +1229,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/pipelines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visual pipeline runs for a team space */
+        get: operations["listTeamPipelines"];
+        put?: never;
+        /** Create a visual pipeline run with ordered block stages */
+        post: operations["createPipelineRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/{runId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a single visual pipeline run with stages */
+        get: operations["getPipelineRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/{runId}/stages/{stageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a pipeline stage status, summary, log, or metadata */
+        patch: operations["updatePipelineStage"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/dco/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent DCO commit sign-off check results for a team */
+        get: operations["listDCOChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/dco/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Signed-off-by trailers for a branch or inline commit list */
+        post: operations["runDCOCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/dco/signoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare a deterministic DCO sign-off remediation command and optionally verify workspace readiness */
+        post: operations["signoffDCO"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2530,9 +2633,145 @@ export interface components {
             consoleErrorsJson?: string;
             networkErrorsJson?: string;
         };
+        /** @enum {string} */
+        PipelineStatus: "pending" | "running" | "passed" | "warning" | "failed";
+        /** @enum {string} */
+        PipelineTriggerSource: "manual" | "arena_adopt" | "webhook" | "ci";
+        PipelineStage: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            runId: string;
+            stageKey: string;
+            label: string;
+            /** Format: int32 */
+            position: number;
+            status: components["schemas"]["PipelineStatus"];
+            summary: string;
+            rawLog: string;
+            metadataJson: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PipelineRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            branchName: string;
+            baseBranch: string;
+            commitSha: string;
+            status: components["schemas"]["PipelineStatus"];
+            triggerSource: components["schemas"]["PipelineTriggerSource"];
+            rawConfigYaml: string;
+            /** Format: uuid */
+            triggeredByMemberId?: string;
+            stages: components["schemas"]["PipelineStage"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PipelineRunListResponse: {
+            items: components["schemas"]["PipelineRun"][];
+        };
+        CreatePipelineStageInput: {
+            stageKey: string;
+            label: string;
+            status?: components["schemas"]["PipelineStatus"];
+            summary?: string;
+            rawLog?: string;
+            metadataJson?: string;
+        };
+        CreatePipelineRunRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            branchName: string;
+            baseBranch?: string;
+            commitSha?: string;
+            triggerSource?: components["schemas"]["PipelineTriggerSource"];
+            rawConfigYaml?: string;
+            stages?: components["schemas"]["CreatePipelineStageInput"][];
+        };
+        UpdatePipelineStageRequest: {
+            status?: components["schemas"]["PipelineStatus"];
+            summary?: string;
+            rawLog?: string;
+            metadataJson?: string;
+        };
+        UnsignedCommit: {
+            sha: string;
+            authorName: string;
+            authorEmail: string;
+            subject: string;
+        };
+        DCOCheckCommitInput: {
+            sha: string;
+            authorName?: string;
+            authorEmail?: string;
+            message: string;
+            /** Format: int32 */
+            parentCount?: number;
+        };
+        RunDCOCheckRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            runId?: string;
+            baseBranch?: string;
+            headBranch?: string;
+            commits?: components["schemas"]["DCOCheckCommitInput"][];
+        };
+        DCOCheckResult: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            runId?: string;
+            branchName: string;
+            baseBranch: string;
+            passed: boolean;
+            /** Format: int32 */
+            totalCommits: number;
+            /** Format: int32 */
+            signedCount: number;
+            unsignedCommits: components["schemas"]["UnsignedCommit"][];
+            remediationCommand: string;
+            /** Format: date-time */
+            checkedAt: string;
+            pipelineRun?: components["schemas"]["PipelineRun"];
+        };
+        DCOCheckListResponse: {
+            items: components["schemas"]["DCOCheckResult"][];
+        };
+        DCOSignoffRequest: {
+            branchName: string;
+            baseBranch?: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            dispatchToWorkspace?: boolean;
+            unsignedCommits?: components["schemas"]["UnsignedCommit"][];
+        };
+        DCOSignoffResponse: {
+            branchName: string;
+            baseBranch: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            command: string;
+            dispatched: boolean;
+            unsignedCommits: components["schemas"]["UnsignedCommit"][];
+            message: string;
+        };
         Error: {
             /** @enum {string} */
-            code: "ACL_DENIED" | "APPROVAL_REQUIRED" | "CAPABILITY_DISABLED" | "POLICY_BLOCKED" | "BUDGET_EXCEEDED" | "SOURCE_UNAVAILABLE" | "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAUTHENTICATED" | "CONFLICT" | "LAST_OWNER_PROTECTED";
+            code: "ACL_DENIED" | "APPROVAL_REQUIRED" | "CAPABILITY_DISABLED" | "DCO_CHECK_FAILED" | "POLICY_BLOCKED" | "BUDGET_EXCEEDED" | "SOURCE_UNAVAILABLE" | "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAUTHENTICATED" | "CONFLICT" | "LAST_OWNER_PROTECTED";
             message: string;
         };
     };
@@ -8066,6 +8305,440 @@ export interface operations {
                 };
                 content: {
                     "application/javascript": string;
+                };
+            };
+        };
+    };
+    listTeamPipelines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team pipeline runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRunListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createPipelineRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePipelineRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Created pipeline run */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description Invalid pipeline request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPipelineRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pipeline run detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Pipeline run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updatePipelineStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                runId: string;
+                stageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePipelineStageRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated pipeline run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description Invalid stage update payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Pipeline run or stage not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listDCOChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description DCO check results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DCOCheckListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    runDCOCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDCOCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description DCO check result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DCOCheckResult"];
+                };
+            };
+            /** @description Invalid DCO check request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Pipeline run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or upstream git provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    signoffDCO: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DCOSignoffRequest"];
+            };
+        };
+        responses: {
+            /** @description DCO remediation plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DCOSignoffResponse"];
+                };
+            };
+            /** @description Invalid sign-off request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace or Coder backend unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

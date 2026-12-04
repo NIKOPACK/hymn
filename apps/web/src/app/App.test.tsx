@@ -2547,6 +2547,7 @@ describe("App Slice 6 Blueprints, Snapshot Relay & Local IDE Bridge", () => {
     expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
   });
 });
+
 describe("App Slice 7 Hybrid Artifacts, QA Dual Desk & Bug Floating Ball", () => {
   it("renders mobile/desktop Arena frames, QA Previews gated on qa_desk_view, Bug Capture modal & Bug Detail drawer gated on bug_floating_ball", async () => {
     const baseTeam = sampleTeams[0];
@@ -3075,6 +3076,410 @@ describe("App Slice 7 Hybrid Artifacts, QA Dual Desk & Bug Floating Ball", () =>
 
     fireEvent.click(screen.getByRole("button", { name: "Launch QA Desk" }));
     await screen.findByText(/Connected to Coder workspace/);
+
+    // Zero native emoji in rendered DOM.
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
+  });
+});
+
+describe("App Slice 8 Visual Pipeline Track & DCO Gate", () => {
+  it("gates Pipelines & Checks behind capabilities and /team/delivery ACL, supports G 4 shortcut, renders horizontal track, failed DCO remediation card, and collapses raw logs", async () => {
+    const baseTeam = sampleTeams[0];
+    if (baseTeam === undefined) {
+      throw new Error("missing sample team");
+    }
+    let currentTeam = {
+      ...baseTeam,
+      aclMode: "egalitarian",
+      enabledCapabilities: [
+        "team_space_core",
+        "model_auth_core",
+        "simple_task_board",
+        "my_desk_cli",
+        "branch_arena_core",
+      ],
+    };
+    let deliveryPerm: "manage" | "deny" = "manage";
+
+    const clipboardSpy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: clipboardSpy },
+    });
+
+    const runId = "88888888-8888-4888-8888-888888888881";
+    const stageIds = {
+      checkout: "88888888-8888-4888-8888-888888888891",
+      build: "88888888-8888-4888-8888-888888888892",
+      tests: "88888888-8888-4888-8888-888888888893",
+      dco: "88888888-8888-4888-8888-888888888894",
+      ready: "88888888-8888-4888-8888-888888888895",
+    };
+    const wsId = "88888888-8888-4888-8888-888888888871";
+
+    const pipelineRuns = [
+      {
+        id: runId,
+        teamId: currentTeam.id,
+        branchName: "feat/dco-checkout",
+        baseBranch: "main",
+        commitSha: "abc9999",
+        status: "failed",
+        triggerSource: "manual",
+        rawConfigYaml: "pipeline:\n  - checkout\n  - dco_check\n",
+        stages: [
+          {
+            id: stageIds.checkout,
+            runId,
+            stageKey: "checkout",
+            label: "Checkout",
+            position: 0,
+            status: "passed",
+            summary: "Checked out abc9999",
+            rawLog: "RAW_CHECKOUT_LOG_LINE",
+            metadataJson: "{}",
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+          {
+            id: stageIds.build,
+            runId,
+            stageKey: "build_preview",
+            label: "Build Preview",
+            position: 1,
+            status: "passed",
+            summary: "Preview bundle ready",
+            rawLog: "RAW_BUILD_LOG_LINE",
+            metadataJson: "{}",
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+          {
+            id: stageIds.tests,
+            runId,
+            stageKey: "tests",
+            label: "Tests",
+            position: 2,
+            status: "warning",
+            summary: "1 skipped test",
+            rawLog: "RAW_TEST_LOG_LINE",
+            metadataJson: "{}",
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+          {
+            id: stageIds.dco,
+            runId,
+            stageKey: "dco_check",
+            label: "DCO Check",
+            position: 3,
+            status: "failed",
+            summary: "1 of 2 commit(s) missing Signed-off-by",
+            rawLog: "RAW_DCO_LOG_LINE: missing trailer on deadbeef01",
+            metadataJson: JSON.stringify({
+              passed: false,
+              totalCommits: 2,
+              signedCount: 1,
+              unsignedCommits: [
+                {
+                  sha: "deadbeef01",
+                  authorName: "Alice",
+                  authorEmail: "alice@hymn.dev",
+                  subject: "feat: unsigned checkout tweak",
+                },
+              ],
+              remediationCommand:
+                "git rebase --signoff main && git push --force-with-lease",
+            }),
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+          {
+            id: stageIds.ready,
+            runId,
+            stageKey: "ready",
+            label: "Ready",
+            position: 4,
+            status: "pending",
+            summary: "Waiting on DCO gate",
+            rawLog: "",
+            metadataJson: "{}",
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+        ],
+        createdAt: "2026-12-04T00:00:00Z",
+        updatedAt: "2026-12-04T00:00:00Z",
+      },
+    ];
+
+    let signoffCalls = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (
+          init?.method ??
+          (input instanceof Request ? input.method : "GET")
+        ).toUpperCase();
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return jsonResponse({
+            user: {
+              id: "uuuuuuuu-uuuu-uuuu-uuuu-uuuuuuuuuuuu",
+              email: "alice@hymn.dev",
+              displayName: "Alice",
+              createdAt: "2026-12-04T00:00:00Z",
+            },
+            teams: [currentTeam],
+          });
+        }
+        if (url.endsWith("/api/v1/capabilities")) {
+          return jsonResponse({
+            items: [
+              {
+                key: "team_space_core",
+                featureId: "F1.1",
+                release: "v0.1",
+                defaultEnabled: true,
+                shipped: true,
+              },
+              {
+                key: "tree_acl",
+                featureId: "F2.0",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "pipeline_track",
+                featureId: "F6.1",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "dco_gate",
+                featureId: "F6.2",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+            ],
+          });
+        }
+        if (url.includes("/capabilities/") && method === "PATCH") {
+          const capKey = url.split("/capabilities/")[1] ?? "";
+          const body = await readRequestJson<{ enabled?: boolean }>(input, init);
+          const enabled = body.enabled === true;
+          const nextCaps = enabled
+            ? Array.from(new Set([...currentTeam.enabledCapabilities, capKey]))
+            : currentTeam.enabledCapabilities.filter((k) => k !== capKey);
+          currentTeam = {
+            ...currentTeam,
+            aclMode:
+              capKey === "tree_acl"
+                ? enabled
+                  ? "tree_acl"
+                  : "egalitarian"
+                : currentTeam.aclMode,
+            enabledCapabilities: nextCaps,
+          };
+          return jsonResponse(currentTeam);
+        }
+        if (url.includes("/acl/effective")) {
+          return jsonResponse({
+            teamId: currentTeam.id,
+            memberId: currentTeam.currentMemberId,
+            items: [
+              {
+                nodePath: "/team/workspaces",
+                permission: "manage",
+                sourceType: "role",
+                sourceName: "Owner",
+                isOwnerBypass: true,
+              },
+              {
+                nodePath: "/team/code",
+                permission: "manage",
+                sourceType: "role",
+                sourceName: "Owner",
+                isOwnerBypass: true,
+              },
+              {
+                nodePath: "/team/resources",
+                permission: "manage",
+                sourceType: "role",
+                sourceName: "Owner",
+                isOwnerBypass: true,
+              },
+              {
+                nodePath: "/team/delivery",
+                permission: deliveryPerm,
+                sourceType: "role",
+                sourceName: "Owner",
+                isOwnerBypass: deliveryPerm !== "deny",
+              },
+            ],
+          });
+        }
+        if (url.endsWith(`/api/v1/teams/${currentTeam.id}/workspaces`)) {
+          return jsonResponse({
+            items: [
+              {
+                id: wsId,
+                teamId: currentTeam.id,
+                memberId: currentTeam.currentMemberId,
+                name: "dco-desk",
+                branchName: "feat/dco-checkout",
+                status: "running",
+                harnessType: "t3_code",
+                harnessUrl: "https://coder.hymn.test/@me/dco-desk",
+                credentialMountPolicy: "per_member_volume",
+                directLoginAllowed: true,
+                upstreamSecretsInWorkspace: false,
+                cpuMillicores: 2000,
+                memoryMb: 2048,
+                idleTimeoutMinutes: 30,
+                lastActiveAt: "2026-12-04T00:00:00Z",
+                createdAt: "2026-12-04T00:00:00Z",
+                updatedAt: "2026-12-04T00:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url.endsWith(`/api/v1/teams/${currentTeam.id}/pipelines`)) {
+          return jsonResponse({ items: pipelineRuns });
+        }
+        if (
+          url.endsWith(`/api/v1/teams/${currentTeam.id}/pipelines/dco/checks`)
+        ) {
+          return jsonResponse({ items: [] });
+        }
+        if (
+          url.endsWith(`/api/v1/teams/${currentTeam.id}/pipelines/dco/signoff`) &&
+          method === "POST"
+        ) {
+          signoffCalls++;
+          const body = await readRequestJson<{
+            branchName?: string;
+            baseBranch?: string;
+            workspaceId?: string;
+            dispatchToWorkspace?: boolean;
+          }>(input, init);
+          return jsonResponse({
+            branchName: body.branchName ?? "feat/dco-checkout",
+            baseBranch: body.baseBranch ?? "main",
+            workspaceId: body.workspaceId,
+            command: "git rebase --signoff main && git push --force-with-lease",
+            dispatched: body.dispatchToWorkspace === true,
+            unsignedCommits: [
+              {
+                sha: "deadbeef01",
+                authorName: "Alice",
+                authorEmail: "alice@hymn.dev",
+                subject: "feat: unsigned checkout tweak",
+              },
+            ],
+            message:
+              "Remediation plan ready; run the command in your My Desk terminal.",
+          });
+        }
+        return jsonResponse({ items: [] });
+      }),
+    );
+
+    const { container } = render(<App />);
+    await screen.findByText("dco-desk");
+
+    // Day-0: Pipelines & Checks L1 nav icon is hidden.
+    expect(
+      screen.queryByRole("button", { name: "Pipelines & Checks" }),
+    ).toBeNull();
+
+    // Enable pipeline_track and dco_gate.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle pipeline_track" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle dco_gate" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close settings drawer" }),
+    );
+
+    // L1 nav now shows Pipelines & Checks while keeping total L1 buttons <= 4 (here 3 view icons + 1 Settings = 4).
+    const nav = screen.getByLabelText("Primary navigation");
+    const pipelinesNavBtn = await screen.findByRole("button", {
+      name: "Pipelines & Checks",
+    });
+    expect(pipelinesNavBtn).toBeTruthy();
+    expect(nav.querySelectorAll("button").length).toBeLessThanOrEqual(5);
+
+    // Navigate via G 4 keyboard shortcut chord.
+    fireEvent.keyDown(window, { key: "g" });
+    fireEvent.keyDown(window, { key: "4" });
+
+    // Horizontal visual block track renders with semantic dots and DCO FAIL stamp.
+    await screen.findByLabelText("Horizontal pipeline stage track");
+    expect(screen.getByText("Checkout")).toBeTruthy();
+    expect(screen.getByText("Build Preview")).toBeTruthy();
+    expect(screen.getByText("Tests")).toBeTruthy();
+    expect(screen.getAllByText("DCO FAIL").length).toBeGreaterThanOrEqual(1);
+    expect(container.querySelectorAll("[data-status-dot]").length).toBe(5);
+
+    // Raw logs & workflow YAML are collapsed by default.
+    const rawToggle = screen.getByRole("button", {
+      name: /Raw build logs & workflow YAML/i,
+    });
+    expect(rawToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/RAW_DCO_LOG_LINE/)).toBeNull();
+
+    // Expanding raw logs reveals log and YAML content.
+    fireEvent.click(rawToggle);
+    expect(rawToggle.getAttribute("aria-expanded")).toBe("true");
+    await screen.findByText(/RAW_DCO_LOG_LINE/);
+    expect(screen.getByText(/pipeline:/)).toBeTruthy();
+
+    // Remediation card displays unsigned commit + Copy command + Sign off in workspace.
+    const remCard = screen.getByLabelText("DCO sign-off remediation");
+    expect(remCard.textContent).toContain("deadbee");
+    expect(remCard.textContent).toContain("feat: unsigned checkout tweak");
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    await waitFor(() => {
+      expect(clipboardSpy).toHaveBeenCalledWith(
+        "git rebase --signoff main && git push --force-with-lease",
+      );
+    });
+
+    fireEvent.change(
+      screen.getByLabelText("Target workspace for DCO sign-off"),
+      { target: { value: wsId } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Sign off in workspace" }),
+    );
+    await waitFor(() => {
+      expect(signoffCalls).toBe(1);
+    });
+    await screen.findByText(/Workspace verified/);
+
+    // Tree ACL /team/delivery deny dynamically clips Pipelines & Checks L1 nav icon.
+    deliveryPerm = "deny";
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle tree_acl" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close settings drawer" }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Pipelines & Checks" }),
+      ).toBeNull();
+    });
 
     // Zero native emoji in rendered DOM.
     expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);

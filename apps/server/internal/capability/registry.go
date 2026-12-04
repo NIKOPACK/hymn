@@ -42,8 +42,8 @@ var registry = []Definition{
 	{Key: "bug_to_ai_fix", FeatureID: "F5.4", Release: "v0.3", DefaultEnabled: false, Shipped: false},
 	{Key: "team_bots", FeatureID: "F8.1", Release: "v0.3", DefaultEnabled: false, Shipped: false},
 	{Key: "trust_proof_card", FeatureID: "F3.7", Release: "v0.3", DefaultEnabled: false, Shipped: false},
-	{Key: "pipeline_track", FeatureID: "F6.1", Release: "v0.2", DefaultEnabled: false, Shipped: false},
-	{Key: "dco_gate", FeatureID: "F6.2", Release: "v0.2", DefaultEnabled: false, Shipped: false},
+	{Key: "pipeline_track", FeatureID: "F6.1", Release: "v0.2", DefaultEnabled: false, Shipped: true},
+	{Key: "dco_gate", FeatureID: "F6.2", Release: "v0.2", DefaultEnabled: false, Shipped: true},
 	{Key: "doc_check", FeatureID: "F6.4", Release: "v0.3", DefaultEnabled: false, Shipped: false},
 	{Key: "release_gate_rollback", FeatureID: "F6.5", Release: "v0.3", DefaultEnabled: false, Shipped: false},
 }

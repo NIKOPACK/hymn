@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
+	"github.com/hymn-dev/hymn/apps/server/internal/dco"
 	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
 	"github.com/hymn-dev/hymn/apps/server/internal/preview"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
@@ -775,6 +777,12 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
 
+	dcoEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "dco_gate")
+	if capErr != nil {
+		_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify dco_gate capability"}, nil
+	}
+
 	var mergeRes gitadapter.MergeBranchResult
 	if topic.RepoID != "" {
 		repoRec, repoErr := s.repo.GetGitRepository(ctx, teamID, topic.RepoID)
@@ -786,6 +794,51 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 		if decErr != nil {
 			_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to decrypt repository access token"}, nil
+		}
+		if dcoEnabled {
+			commits, listErr := s.gitAdapter.ListBranchCommits(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, winner.BranchName)
+			if listErr != nil {
+				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				slog.WarnContext(ctx, "arena adopt DCO check failed upstream", "topic_id", topic.ID, "winner_id", winner.ID, "error", listErr)
+				return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "upstream git provider unavailable for DCO check"}, nil
+			}
+			dcoInputs := make([]dco.CommitInfo, 0, len(commits))
+			for _, c := range commits {
+				dcoInputs = append(dcoInputs, dco.CommitInfo{
+					SHA:         c.SHA,
+					AuthorName:  c.AuthorName,
+					AuthorEmail: c.AuthorEmail,
+					Message:     c.Message,
+					ParentCount: c.ParentCount,
+				})
+			}
+			dcoRes := dco.CheckCommits(dcoInputs)
+			unsignedJSON, _ := json.Marshal(dcoRes.UnsignedCommits)
+			if _, recErr := s.repo.CreateDCOCheckResult(ctx, store.CreateDCOCheckResultParams{
+				TeamID:              teamID,
+				RepoID:              topic.RepoID,
+				BranchName:          winner.BranchName,
+				BaseBranch:          topic.BaseBranch,
+				Passed:              dcoRes.Passed,
+				TotalCommits:        int32(dcoRes.TotalCommits),
+				UnsignedCommitsJSON: string(unsignedJSON),
+			}); recErr != nil {
+				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+			}
+			if !dcoRes.Passed {
+				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				shas := make([]string, 0, len(dcoRes.UnsignedCommits))
+				for _, u := range dcoRes.UnsignedCommits {
+					if u.SHA != "" {
+						shas = append(shas, u.SHA)
+					}
+				}
+				return AdoptArenaCandidate409JSONResponse{
+					Code:    DCOCHECKFAILED,
+					Message: fmt.Sprintf("DCO sign-off missing on %d commit(s): %s", len(dcoRes.UnsignedCommits), strings.Join(shas, ", ")),
+				}, nil
+			}
 		}
 		merged, mergeErr := s.gitAdapter.MergeBranch(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, winner.BranchName, commitTitle)
 		if mergeErr != nil {

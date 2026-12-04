@@ -57,6 +57,11 @@
 - `F5.1 (qa_desk_view)`: Opt-in QA Dual Desk & Preview View (`GET /api/v1/teams/{teamId}/qa/previews` gated on `qa_desk_view` + `/team/qa` `ActionView`), surfacing ready/exploring preview candidates across open topics with open bug counts, 1-click `[Launch QA Desk]`, `[Open Preview]`, `[Report Bug]`, and linked bug inspection in `MyDeskView -> QA Previews`.
 - `F5.2 (bug_floating_ball)`: Opt-in Bug Floating Ball & Annotated Bug Capture (`hymn.bug_reports`, `GET/POST /api/v1/teams/{teamId}/bugs`, `GET /api/v1/teams/{teamId}/bugs/{bugId}` atomically creating `kind='bug'` `task_cards` + `bug_reports` with `<= 2 MiB` data URL/SSRF validation & JSON array checks), zero-dependency safe-DOM vanilla JS widget (`GET /api/v1/bug-ball/sdk.js` gated on `bug_floating_ball`, Traefik preview integration comments in `deploy/traefik/dynamic.yml`), `BugCaptureModal` canvas annotation + `BugDetailDrawer` in `App`, `Report Bug` action in `BranchArenaView` / `MyDeskView`, and `Bugs` filter + `Bug Detail` action in `TaskBoardView`.
 
+## Implemented Engineering Capabilities (Slice 8)
+
+- `F6.1 (pipeline_track)`: Opt-in Visual Pipeline Block Track (`00010_pipelines_dco.sql`: `hymn.pipeline_runs`, `hymn.pipeline_stages`, `GET/POST /api/v1/teams/{teamId}/pipelines`, `GET /pipelines/{runId}`, `PATCH /pipelines/{runId}/stages/{stageId}` gated on `pipeline_track` + `/team/delivery` ACL), provisioning default ordered visual blocks (`Checkout` -> `Build Preview` -> `Tests` -> `DCO Check` -> `Ready`) with automatic parent run status rollup (`failed > running > warning > all passed > pending`), L1 Nav Icon 4 (`Pipelines & Checks`, `G 4` chord, dynamically clipped in `tree_acl` mode when `/team/delivery` is `deny`), `6px` semantic CSS status dots, `11px font-mono` `DCO` status stamps, and raw build logs & workflow YAML collapsed by default behind an expandable toggle.
+- `F6.2 (dco_gate)`: Opt-in Pure-Go DCO Sign-off Gate (`internal/dco`, `hymn.dco_check_results`, `gitadapter.ListBranchCommits` for GitHub/GitLab/Forgejo, `GET /pipelines/dco/checks`, `POST /pipelines/dco/check`, `POST /pipelines/dco/signoff` gated on `dco_gate` + `/team/delivery` ACL), validating case-insensitive `Signed-off-by: Name <email>` trailers in the trailing commit paragraph (supporting CRLF, multiple trailers, and `ParentCount > 1` merge commits), persisting check results and updating `dco_check` pipeline stages, enforcing pre-merge DCO sign-off inside `AdoptArenaCandidate` (`409 DCO_CHECK_FAILED` + clean `adopting` lock release; zero extra Git calls when `dco_gate` is off; fail-closed `503 SOURCE_UNAVAILABLE` if Git or workspace/Coder is offline), and surfacing a minimal remediation card with `[Copy command]` (`git rebase --signoff <safeBaseBranch> && git push --force-with-lease`) and `[Sign off in workspace]`.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
@@ -92,7 +97,7 @@
 | F5.4 | Bug-to-AI Fix Handoff | `bug_to_ai_fix` | v0.3 | off | planned | Bug Card Action |
 | F8.1 | Team Bots as Members | `team_bots` | v0.3 | off | planned | Settings -> Team Members |
 | F3.7 | Trust Proof Card | `trust_proof_card` | v0.3 | off | planned | PR / Arena Review Card |
-| F6.1 | Visual Pipeline Track | `pipeline_track` | v0.2 | off | planned | L1 Nav: Pipelines & Checks |
-| F6.2 | DCO Sign-off Gate | `dco_gate` | v0.2 | off | planned | Pipelines & Checks |
+| F6.1 | Visual Pipeline Track | `pipeline_track` | v0.2 | off | shipped | L1 Nav: Pipelines & Checks |
+| F6.2 | DCO Sign-off Gate | `dco_gate` | v0.2 | off | shipped | Pipelines & Checks |
 | F6.4 | Doc Check Gate | `doc_check` | v0.3 | off | planned | Pipelines & Checks |
 | F6.5 | Release Gate & Rollback | `release_gate_rollback` | v0.3 | off | planned | Pipelines & Checks |

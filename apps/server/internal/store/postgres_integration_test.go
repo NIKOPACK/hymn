@@ -1087,4 +1087,86 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if !foundMobPreview {
 		t.Fatalf("ListQAPreviewCandidates() missing mobile candidate with openBugCount=1: %+v", qaPreviews)
 	}
+
+	// Slice 8 PG roundtrips: pipeline_runs, pipeline_stages, stage updates & rollup, dco_check_results.
+	runRec, err := repo.CreatePipelineRun(ctx, store.CreatePipelineRunParams{
+		TeamID:              team.ID,
+		RepoID:              repoRec.ID,
+		BranchName:          "feat/pg-pipeline",
+		BaseBranch:          "main",
+		CommitSHA:           "pgcommit111",
+		TriggerSource:       "manual",
+		RawConfigYAML:       "steps:\n  - checkout\n  - dco_check\n",
+		TriggeredByMemberID: team.CurrentMemberID,
+		Stages: []store.CreatePipelineStageParams{
+			{StageKey: "checkout", Label: "Checkout", Position: 0, Status: "passed", Summary: "Checked out"},
+			{StageKey: "dco_check", Label: "DCO Check", Position: 1, Status: "pending"},
+		},
+	})
+	if err != nil || len(runRec.Stages) != 2 || runRec.Status != "pending" {
+		t.Fatalf("CreatePipelineRun() = %+v, err = %v", runRec, err)
+	}
+
+	updatedByKey, err := repo.UpdatePipelineStageByKey(ctx, store.UpdatePipelineStageByKeyParams{
+		TeamID:       team.ID,
+		RunID:        runRec.ID,
+		StageKey:     "dco_check",
+		Status:       "failed",
+		Summary:      "1 commit unsigned",
+		RawLog:       "Missing Signed-off-by",
+		MetadataJSON: `{"unsignedCommits":[{"sha":"pgcommit111"}]}`,
+	})
+	if err != nil || updatedByKey.Status != "failed" || updatedByKey.Stages[1].Status != "failed" {
+		t.Fatalf("UpdatePipelineStageByKey() = %+v, err = %v", updatedByKey, err)
+	}
+
+	dcoRec, err := repo.CreateDCOCheckResult(ctx, store.CreateDCOCheckResultParams{
+		TeamID:              team.ID,
+		RepoID:              repoRec.ID,
+		RunID:               runRec.ID,
+		BranchName:          "feat/pg-pipeline",
+		BaseBranch:          "main",
+		Passed:              false,
+		TotalCommits:        1,
+		UnsignedCommitsJSON: `[{"sha":"pgcommit111","authorName":"Owner","authorEmail":"owner@hymn.dev","subject":"feat: pg"}]`,
+	})
+	if err != nil || dcoRec.Passed || dcoRec.TotalCommits != 1 {
+		t.Fatalf("CreateDCOCheckResult() = %+v, err = %v", dcoRec, err)
+	}
+
+	dcoList, err := repo.ListDCOCheckResults(ctx, team.ID)
+	if err != nil || len(dcoList) != 1 || dcoList[0].ID != dcoRec.ID {
+		t.Fatalf("ListDCOCheckResults() = %+v, err = %v", dcoList, err)
+	}
+
+	// Cross-team isolation: otherTeam cannot read or mutate team's pipeline run.
+	if _, err := repo.GetPipelineRun(ctx, otherTeam.ID, runRec.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("cross-team GetPipelineRun() err = %v, want ErrNotFound", err)
+	}
+	if _, err := repo.UpdatePipelineStage(ctx, store.UpdatePipelineStageParams{
+		TeamID:    otherTeam.ID,
+		RunID:     runRec.ID,
+		StageID:   runRec.Stages[0].ID,
+		Status:    "failed",
+		HasStatus: true,
+	}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("cross-team UpdatePipelineStage() err = %v, want ErrNotFound", err)
+	}
+
+	passedRun, err := repo.UpdatePipelineStage(ctx, store.UpdatePipelineStageParams{
+		TeamID:     team.ID,
+		RunID:      runRec.ID,
+		StageID:    runRec.Stages[1].ID,
+		Status:     "passed",
+		HasStatus:  true,
+		Summary:    "All commits signed",
+		HasSummary: true,
+	})
+	if err != nil || passedRun.Status != "passed" {
+		t.Fatalf("UpdatePipelineStage(passed) = %+v, err = %v", passedRun, err)
+	}
+	listedRuns, err := repo.ListPipelineRuns(ctx, team.ID)
+	if err != nil || len(listedRuns) != 1 || listedRuns[0].ID != runRec.ID {
+		t.Fatalf("ListPipelineRuns() = %+v, err = %v", listedRuns, err)
+	}
 }

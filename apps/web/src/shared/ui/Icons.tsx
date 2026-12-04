@@ -505,3 +505,14 @@ export function VideoIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function PipelineIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="2.5" y="7.5" width="4" height="5" rx="1" />
+      <rect x="8" y="7.5" width="4" height="5" rx="1" />
+      <rect x="13.5" y="7.5" width="4" height="5" rx="1" />
+      <path d="M6.5 10H8M12 10h1.5" />
+    </svg>
+  );
+}

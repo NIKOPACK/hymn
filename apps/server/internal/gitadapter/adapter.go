@@ -72,12 +72,22 @@ type MergeBranchResult struct {
 	PRURL          string
 }
 
+// CommitInfo describes a commit retrieved when comparing two branches upstream.
+type CommitInfo struct {
+	SHA         string
+	AuthorName  string
+	AuthorEmail string
+	Message     string
+	ParentCount int
+}
+
 // Adapter defines thin upstream Git & issue operations across GitHub, GitLab, and Forgejo.
 type Adapter interface {
 	SyncSince(ctx context.Context, repo Repository, accessToken string, bookmark SyncBookmark) (SyncResult, error)
 	CreateBranch(ctx context.Context, repo Repository, accessToken, baseBranch, baseCommitSHA, branchName string) (BranchResult, error)
 	GetHeadCommitSHA(ctx context.Context, repo Repository, accessToken, branchName string) (string, error)
 	MergeBranch(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch, commitTitle string) (MergeBranchResult, error)
+	ListBranchCommits(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch string) ([]CommitInfo, error)
 }
 
 // ValidateRepoURL validates a repository remote URL with SSRF and query/fragment protections.
@@ -245,6 +255,151 @@ func (a *HTTPAdapter) MergeBranch(ctx context.Context, repo Repository, accessTo
 	default:
 		return MergeBranchResult{}, fmt.Errorf("%w: unsupported provider %q", ErrSourceUnavailable, repo.Provider)
 	}
+}
+
+// ListBranchCommits fetches commits on headBranch ahead of baseBranch from the upstream provider.
+func (a *HTTPAdapter) ListBranchCommits(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch string) ([]CommitInfo, error) {
+	if strings.TrimSpace(baseBranch) == "" {
+		baseBranch = repo.DefaultBranch
+	}
+	if strings.TrimSpace(baseBranch) == "" {
+		baseBranch = "main"
+	}
+	if err := ValidateBranchName(baseBranch); err != nil {
+		return nil, err
+	}
+	if err := ValidateBranchName(headBranch); err != nil {
+		return nil, err
+	}
+	switch repo.Provider {
+	case "github":
+		return a.listGitHubBranchCommits(ctx, repo, accessToken, baseBranch, headBranch)
+	case "gitlab":
+		return a.listGitLabBranchCommits(ctx, repo, accessToken, baseBranch, headBranch)
+	case "forgejo":
+		return a.listForgejoBranchCommits(ctx, repo, accessToken, baseBranch, headBranch)
+	default:
+		return nil, fmt.Errorf("%w: unsupported provider %q", ErrSourceUnavailable, repo.Provider)
+	}
+}
+
+type githubCompareResponse struct {
+	Commits []struct {
+		SHA    string `json:"sha"`
+		Commit struct {
+			Message string `json:"message"`
+			Author  struct {
+				Name  string `json:"name"`
+				Email string `json:"email"`
+			} `json:"author"`
+		} `json:"commit"`
+		Parents []struct {
+			SHA string `json:"sha"`
+		} `json:"parents"`
+	} `json:"commits"`
+}
+
+func (a *HTTPAdapter) listGitHubBranchCommits(ctx context.Context, repo Repository, token, baseBranch, headBranch string) ([]CommitInfo, error) {
+	apiBase, err := githubAPIBase(repo.RemoteURL)
+	if err != nil {
+		return nil, err
+	}
+	compareURL := fmt.Sprintf(
+		"%s/repos/%s/%s/compare/%s...%s",
+		apiBase,
+		url.PathEscape(repo.Owner),
+		url.PathEscape(repo.RepoName),
+		url.PathEscape(baseBranch),
+		url.PathEscape(headBranch),
+	)
+	var resp githubCompareResponse
+	if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "Bearer", nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]CommitInfo, 0, len(resp.Commits))
+	for _, c := range resp.Commits {
+		out = append(out, CommitInfo{
+			SHA:         c.SHA,
+			AuthorName:  c.Commit.Author.Name,
+			AuthorEmail: c.Commit.Author.Email,
+			Message:     c.Commit.Message,
+			ParentCount: len(c.Parents),
+		})
+	}
+	return out, nil
+}
+
+func (a *HTTPAdapter) listGitLabBranchCommits(ctx context.Context, repo Repository, token, baseBranch, headBranch string) ([]CommitInfo, error) {
+	origin, err := originFromRemote(repo.RemoteURL)
+	if err != nil {
+		return nil, err
+	}
+	projectPath := url.PathEscape(repo.Owner + "/" + repo.RepoName)
+	compareURL := fmt.Sprintf(
+		"%s/api/v4/projects/%s/repository/compare?from=%s&to=%s",
+		origin,
+		projectPath,
+		url.QueryEscape(baseBranch),
+		url.QueryEscape(headBranch),
+	)
+	var resp struct {
+		Commits []struct {
+			ID          string   `json:"id"`
+			Title       string   `json:"title"`
+			Message     string   `json:"message"`
+			AuthorName  string   `json:"author_name"`
+			AuthorEmail string   `json:"author_email"`
+			ParentIDs   []string `json:"parent_ids"`
+		} `json:"commits"`
+	}
+	if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "Bearer", nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]CommitInfo, 0, len(resp.Commits))
+	for _, c := range resp.Commits {
+		msg := c.Message
+		if strings.TrimSpace(msg) == "" {
+			msg = c.Title
+		}
+		out = append(out, CommitInfo{
+			SHA:         c.ID,
+			AuthorName:  c.AuthorName,
+			AuthorEmail: c.AuthorEmail,
+			Message:     msg,
+			ParentCount: len(c.ParentIDs),
+		})
+	}
+	return out, nil
+}
+
+func (a *HTTPAdapter) listForgejoBranchCommits(ctx context.Context, repo Repository, token, baseBranch, headBranch string) ([]CommitInfo, error) {
+	origin, err := originFromRemote(repo.RemoteURL)
+	if err != nil {
+		return nil, err
+	}
+	compareURL := fmt.Sprintf(
+		"%s/api/v1/repos/%s/%s/compare/%s...%s",
+		origin,
+		url.PathEscape(repo.Owner),
+		url.PathEscape(repo.RepoName),
+		url.PathEscape(baseBranch),
+		url.PathEscape(headBranch),
+	)
+	var resp githubCompareResponse
+	if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "token", nil, &resp); err != nil {
+		return nil, err
+	}
+	out := make([]CommitInfo, 0, len(resp.Commits))
+	for _, c := range resp.Commits {
+		out = append(out, CommitInfo{
+			SHA:         c.SHA,
+			AuthorName:  c.Commit.Author.Name,
+			AuthorEmail: c.Commit.Author.Email,
+			Message:     c.Commit.Message,
+			ParentCount: len(c.Parents),
+		})
+	}
+	return out, nil
 }
 
 func (a *HTTPAdapter) mergeGitHubBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, commitMsg string) (MergeBranchResult, error) {

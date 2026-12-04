@@ -97,6 +97,19 @@ type HymnBugReport struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
+type HymnDcoCheckResult struct {
+	ID                  pgtype.UUID        `json:"id"`
+	TeamID              pgtype.UUID        `json:"team_id"`
+	RepoID              pgtype.UUID        `json:"repo_id"`
+	RunID               pgtype.UUID        `json:"run_id"`
+	BranchName          string             `json:"branch_name"`
+	BaseBranch          string             `json:"base_branch"`
+	Passed              bool               `json:"passed"`
+	TotalCommits        int32              `json:"total_commits"`
+	UnsignedCommitsJson string             `json:"unsigned_commits_json"`
+	CheckedAt           pgtype.Timestamptz `json:"checked_at"`
+}
+
 type HymnGitRepository struct {
 	ID                       pgtype.UUID        `json:"id"`
 	TeamID                   pgtype.UUID        `json:"team_id"`
@@ -205,6 +218,34 @@ type HymnPersonalWorkspace struct {
 	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
 	BlueprintID                pgtype.UUID        `json:"blueprint_id"`
 	ClonedFromSnapshotID       pgtype.UUID        `json:"cloned_from_snapshot_id"`
+}
+
+type HymnPipelineRun struct {
+	ID                  pgtype.UUID        `json:"id"`
+	TeamID              pgtype.UUID        `json:"team_id"`
+	RepoID              pgtype.UUID        `json:"repo_id"`
+	BranchName          string             `json:"branch_name"`
+	BaseBranch          string             `json:"base_branch"`
+	CommitSha           string             `json:"commit_sha"`
+	Status              string             `json:"status"`
+	TriggerSource       string             `json:"trigger_source"`
+	RawConfigYaml       string             `json:"raw_config_yaml"`
+	TriggeredByMemberID pgtype.UUID        `json:"triggered_by_member_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnPipelineStage struct {
+	ID           pgtype.UUID        `json:"id"`
+	RunID        pgtype.UUID        `json:"run_id"`
+	StageKey     string             `json:"stage_key"`
+	Label        string             `json:"label"`
+	Position     int32              `json:"position"`
+	Status       string             `json:"status"`
+	Summary      string             `json:"summary"`
+	RawLog       string             `json:"raw_log"`
+	MetadataJson string             `json:"metadata_json"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnPreviewArtifact struct {

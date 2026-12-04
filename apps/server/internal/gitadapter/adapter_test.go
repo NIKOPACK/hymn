@@ -501,4 +501,99 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			t.Fatalf("gitlab fork MR err = %v, want ErrMergeConflict", err)
 		}
 	})
+
+	t.Run("list branch commits for github, gitlab, forgejo, and source unavailable", func(t *testing.T) {
+		t.Parallel()
+
+		// GitHub compare
+		ghClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Header.Get("Authorization") != "Bearer tok-gh" {
+					t.Fatalf("unexpected auth header: %q", req.Header.Get("Authorization"))
+				}
+				if !strings.Contains(req.URL.EscapedPath(), "/repos/acme/web/compare/main...feat%2Fdco-gate") {
+					t.Fatalf("unexpected github compare path: %s", req.URL.EscapedPath())
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{
+						"commits":[
+							{"sha":"c1","commit":{"message":"feat: one\n\nSigned-off-by: Alice <alice@example.com>","author":{"name":"Alice","email":"alice@example.com"}},"parents":[{"sha":"p0"}]},
+							{"sha":"c2","commit":{"message":"Merge main","author":{"name":"Alice","email":"alice@example.com"}},"parents":[{"sha":"p1"},{"sha":"p2"}]}
+						]
+					}`)),
+					Header: make(http.Header),
+				}, nil
+			}),
+		}
+		ghCommits, err := gitadapter.NewHTTPAdapter(ghClient).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok-gh", "main", "feat/dco-gate")
+		if err != nil || len(ghCommits) != 2 || ghCommits[0].SHA != "c1" || ghCommits[1].ParentCount != 2 {
+			t.Fatalf("github ListBranchCommits = %+v, err = %v", ghCommits, err)
+		}
+
+		// GitLab compare
+		glClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Query().Get("from") != "main" || req.URL.Query().Get("to") != "feat/dco-gate" {
+					t.Fatalf("unexpected gitlab compare query: %s", req.URL.RawQuery)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{
+						"commits":[
+							{"id":"gl1","title":"fix: bug","message":"fix: bug\n\nSigned-off-by: Bob <bob@example.com>","author_name":"Bob","author_email":"bob@example.com","parent_ids":["p0"]}
+						]
+					}`)),
+					Header: make(http.Header),
+				}, nil
+			}),
+		}
+		glCommits, err := gitadapter.NewHTTPAdapter(glClient).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "gitlab", RemoteURL: "https://gitlab.example.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok-gl", "main", "feat/dco-gate")
+		if err != nil || len(glCommits) != 1 || glCommits[0].SHA != "gl1" || glCommits[0].AuthorEmail != "bob@example.com" {
+			t.Fatalf("gitlab ListBranchCommits = %+v, err = %v", glCommits, err)
+		}
+
+		// Forgejo compare
+		fjClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Header.Get("Authorization") != "token tok-fj" {
+					t.Fatalf("unexpected forgejo auth header: %q", req.Header.Get("Authorization"))
+				}
+				if !strings.Contains(req.URL.EscapedPath(), "/api/v1/repos/acme/web/compare/main...feat%2Fdco-gate") {
+					t.Fatalf("unexpected forgejo compare path: %s", req.URL.EscapedPath())
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{
+						"commits":[
+							{"sha":"fj1","commit":{"message":"docs: readme","author":{"name":"Carol","email":"carol@example.com"}},"parents":[{"sha":"p0"}]}
+						]
+					}`)),
+					Header: make(http.Header),
+				}, nil
+			}),
+		}
+		fjCommits, err := gitadapter.NewHTTPAdapter(fjClient).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "forgejo", RemoteURL: "http://forgejo:3000/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok-fj", "main", "feat/dco-gate")
+		if err != nil || len(fjCommits) != 1 || fjCommits[0].SHA != "fj1" || fjCommits[0].ParentCount != 1 {
+			t.Fatalf("forgejo ListBranchCommits = %+v, err = %v", fjCommits, err)
+		}
+
+		// Error path -> ErrSourceUnavailable
+		errClient := &http.Client{
+			Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(strings.NewReader("down")), Header: make(http.Header)}, nil
+			}),
+		}
+		if _, err := gitadapter.NewHTTPAdapter(errClient).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", "feat/dco-gate"); !errors.Is(err, gitadapter.ErrSourceUnavailable) {
+			t.Fatalf("errClient ListBranchCommits err = %v, want ErrSourceUnavailable", err)
+		}
+	})
 }

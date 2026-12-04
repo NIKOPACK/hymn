@@ -22,16 +22,19 @@ import (
 )
 
 type fakeGitAdapter struct {
-	syncResult      gitadapter.SyncResult
-	syncErr         error
-	createdBranch   []string
-	createdBaseSHAs []string
-	branchErr       error
-	headSHA         string
-	headErr         error
-	mergedBranches  []string
-	mergeResult     gitadapter.MergeBranchResult
-	mergeErr        error
+	syncResult       gitadapter.SyncResult
+	syncErr          error
+	createdBranch    []string
+	createdBaseSHAs  []string
+	branchErr        error
+	headSHA          string
+	headErr          error
+	mergedBranches   []string
+	mergeResult      gitadapter.MergeBranchResult
+	mergeErr         error
+	branchCommits    []gitadapter.CommitInfo
+	branchCommitsErr error
+	listCommitsCalls int
 }
 
 func (f *fakeGitAdapter) SyncSince(_ context.Context, _ gitadapter.Repository, _ string, _ gitadapter.SyncBookmark) (gitadapter.SyncResult, error) {
@@ -72,6 +75,16 @@ func (f *fakeGitAdapter) MergeBranch(_ context.Context, _ gitadapter.Repository,
 		MergeCommitSHA: "mergedsha999",
 		PRURL:          "https://github.com/acme/web/commit/mergedsha999",
 	}, nil
+}
+
+func (f *fakeGitAdapter) ListBranchCommits(_ context.Context, _ gitadapter.Repository, _, _, _ string) ([]gitadapter.CommitInfo, error) {
+	f.listCommitsCalls++
+	if f.branchCommitsErr != nil {
+		return nil, f.branchCommitsErr
+	}
+	out := make([]gitadapter.CommitInfo, len(f.branchCommits))
+	copy(out, f.branchCommits)
+	return out, nil
 }
 
 type fakeWorkspaceAdapter struct {
@@ -136,6 +149,13 @@ func (f *fakeWorkspaceAdapter) UpdateLimits(_ context.Context, _ string, limits 
 		return f.updateLimitsErr
 	}
 	f.limitUpdates = append(f.limitUpdates, limits)
+	return nil
+}
+
+func (f *fakeWorkspaceAdapter) CheckAvailable(_ context.Context) error {
+	if f.startErr != nil {
+		return f.startErr
+	}
 	return nil
 }
 
