@@ -419,3 +419,41 @@ export function BoxIcon(props: IconProps) {
     </svg>
   );
 }
+
+export function LayersIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <polygon points="10,3.25 16.75,6.75 10,10.25 3.25,6.75" />
+      <path d="M3.25 10.25 10 13.75l6.75-3.5" />
+      <path d="M3.25 13.5 10 17l6.75-3.5" />
+    </svg>
+  );
+}
+
+export function CameraIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M3.25 7.25A1.5 1.5 0 0 1 4.75 5.75h2l1.25-1.5h4l1.25 1.5h2a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-10.5a1.5 1.5 0 0 1-1.5-1.5v-7Z" />
+      <circle cx="10" cy="10.75" r="2.5" />
+    </svg>
+  );
+}
+
+export function LaptopIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="4" y="4.5" width="12" height="8.5" rx="1.25" />
+      <path d="M2.5 15.5h15" />
+    </svg>
+  );
+}
+
+export function FileTextIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M5.5 3.25h6l3.25 3.25v10.25a1.25 1.25 0 0 1-1.25 1.25h-8a1.25 1.25 0 0 1-1.25-1.25V4.5a1.25 1.25 0 0 1 1.25-1.25Z" />
+      <path d="M11.5 3.25V6.5h3.25" />
+      <path d="M7 9.75h6M7 12.75h4.5" />
+    </svg>
+  );
+}

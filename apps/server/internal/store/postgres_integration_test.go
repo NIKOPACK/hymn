@@ -859,4 +859,104 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if err := repo.DeleteManagedResource(ctx, team.ID, res.ID); err != nil {
 		t.Fatalf("DeleteManagedResource() error = %v", err)
 	}
+
+	// Slice 6 PG roundtrips: workspace_blueprints, workspace_snapshots, workspace_ide_sessions, and personal_workspaces linkage.
+	bp, err := repo.CreateWorkspaceBlueprint(ctx, store.CreateWorkspaceBlueprintParams{
+		TeamID:             team.ID,
+		Name:               "PG Dev Blueprint",
+		RolePreset:         "dev",
+		LanguageStacks:     []string{"go", "ts"},
+		ExposedPorts:       []int32{8080, 5173},
+		AIToolsJSON:        []byte(`{"t3Code":true,"claudeCode":true}`),
+		SharedCachePaths:   []string{"/home/coder/.cache/go-build"},
+		CPUMillicores:      3000,
+		MemoryMB:           3072,
+		IdleTimeoutMinutes: 45,
+		CreatedByMemberID:  team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspaceBlueprint() error = %v", err)
+	}
+	bpUpdated, err := repo.UpdateWorkspaceBlueprint(ctx, store.UpdateWorkspaceBlueprintParams{
+		TeamID:             team.ID,
+		BlueprintID:        bp.ID,
+		Name:               "PG Dev Blueprint v2",
+		RolePreset:         "qa",
+		LanguageStacks:     []string{"go"},
+		ExposedPorts:       []int32{8080},
+		AIToolsJSON:        []byte(`{"t3Code":true}`),
+		SharedCachePaths:   []string{"/home/coder/.cache/go-build"},
+		CPUMillicores:      2000,
+		MemoryMB:           2048,
+		IdleTimeoutMinutes: 30,
+	})
+	if err != nil || bpUpdated.Name != "PG Dev Blueprint v2" || bpUpdated.RolePreset != "qa" {
+		t.Fatalf("UpdateWorkspaceBlueprint() = %+v, err = %v", bpUpdated, err)
+	}
+
+	snap, err := repo.CreateWorkspaceSnapshot(ctx, store.CreateWorkspaceSnapshotParams{
+		TeamID:               team.ID,
+		SourceWorkspaceID:    wsRec.ID,
+		CreatorMemberID:      team.CurrentMemberID,
+		BranchName:           wsRec.BranchName,
+		CommitSHA:            "abc1234",
+		HandoffNote:          "PG handoff",
+		DirtyDiffSummary:     "diff --git a/main.go b/main.go",
+		UntrackedFiles:       []string{"notes.md"},
+		CachePaths:           []string{"/home/coder/.cache/go-build"},
+		SanitizedT3StateJSON: []byte(`{"threadId":"t-1"}`),
+		StrippedSecretPaths:  []string{"~/.claude"},
+		SizeBytes:            1024,
+		Status:               "ready",
+	})
+	if err != nil || snap.Status != "ready" {
+		t.Fatalf("CreateWorkspaceSnapshot() = %+v, err = %v", snap, err)
+	}
+	snapPromoted, err := repo.UpdateWorkspaceSnapshotStatus(ctx, team.ID, snap.ID, "promoted")
+	if err != nil || snapPromoted.Status != "promoted" {
+		t.Fatalf("UpdateWorkspaceSnapshotStatus() = %+v, err = %v", snapPromoted, err)
+	}
+
+	clonedWS, err := repo.CreatePersonalWorkspace(ctx, store.CreateWorkspaceParams{
+		TeamID:                team.ID,
+		MemberID:              team.CurrentMemberID,
+		BlueprintID:           bpUpdated.ID,
+		ClonedFromSnapshotID:  snap.ID,
+		Name:                  "cloned-pg-ws",
+		BranchName:            "feat/cloned-pg",
+		Status:                "running",
+		HarnessType:           "t3_code",
+		CredentialMountPolicy: "per_member_volume",
+		DirectLoginAllowed:    true,
+		CPUMillicores:         2000,
+		MemoryMB:              2048,
+		IdleTimeoutMinutes:    30,
+	})
+	if err != nil || clonedWS.BlueprintID != bpUpdated.ID || clonedWS.ClonedFromSnapshotID != snap.ID {
+		t.Fatalf("CreatePersonalWorkspace(blueprint+snapshot) = %+v, err = %v", clonedWS, err)
+	}
+
+	ideSess, err := repo.CreateWorkspaceIDESession(ctx, store.CreateWorkspaceIDESessionParams{
+		TeamID:      team.ID,
+		WorkspaceID: clonedWS.ID,
+		MemberID:    team.CurrentMemberID,
+		ClientKind:  "vscode",
+		TokenHash:   "sha256-test-hash",
+		ExpiresAt:   time.Now().UTC().Add(2 * time.Hour),
+	})
+	if err != nil || ideSess.RevokedAt != nil {
+		t.Fatalf("CreateWorkspaceIDESession() = %+v, err = %v", ideSess, err)
+	}
+	ideRevoked, err := repo.RevokeWorkspaceIDESession(ctx, team.ID, clonedWS.ID, ideSess.ID)
+	if err != nil || ideRevoked.RevokedAt == nil {
+		t.Fatalf("RevokeWorkspaceIDESession() = %+v, err = %v", ideRevoked, err)
+	}
+	ideList, err := repo.ListWorkspaceIDESessions(ctx, team.ID, clonedWS.ID)
+	if err != nil || len(ideList) != 1 || ideList[0].RevokedAt == nil {
+		t.Fatalf("ListWorkspaceIDESessions() = %+v, err = %v", ideList, err)
+	}
+
+	if err := repo.DeleteWorkspaceBlueprint(ctx, team.ID, bpUpdated.ID); err != nil {
+		t.Fatalf("DeleteWorkspaceBlueprint() error = %v", err)
+	}
 }

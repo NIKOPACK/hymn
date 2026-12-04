@@ -253,6 +253,8 @@ type WorkspaceRecord struct {
 	TeamID                     string
 	MemberID                   string
 	RepoID                     string
+	BlueprintID                string
+	ClonedFromSnapshotID       string
 	Name                       string
 	BranchName                 string
 	Status                     string
@@ -276,6 +278,8 @@ type CreateWorkspaceParams struct {
 	TeamID                     string
 	MemberID                   string
 	RepoID                     string
+	BlueprintID                string
+	ClonedFromSnapshotID       string
 	Name                       string
 	BranchName                 string
 	Status                     string
@@ -739,6 +743,117 @@ type UpdateLocalLLMProviderHealthParams struct {
 	ModelIDs         []string
 }
 
+// WorkspaceBlueprintRecord represents a reusable team workspace blueprint template.
+type WorkspaceBlueprintRecord struct {
+	ID                 string
+	TeamID             string
+	Name               string
+	RolePreset         string
+	LanguageStacks     []string
+	ExposedPorts       []int32
+	AIToolsJSON        []byte
+	SharedCachePaths   []string
+	CPUMillicores      int32
+	MemoryMB           int32
+	IdleTimeoutMinutes int32
+	SourceSnapshotID   string
+	CreatedByMemberID  string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// CreateWorkspaceBlueprintParams captures inputs for creating a workspace blueprint.
+type CreateWorkspaceBlueprintParams struct {
+	TeamID             string
+	Name               string
+	RolePreset         string
+	LanguageStacks     []string
+	ExposedPorts       []int32
+	AIToolsJSON        []byte
+	SharedCachePaths   []string
+	CPUMillicores      int32
+	MemoryMB           int32
+	IdleTimeoutMinutes int32
+	SourceSnapshotID   string
+	CreatedByMemberID  string
+}
+
+// UpdateWorkspaceBlueprintParams captures inputs for updating a workspace blueprint.
+type UpdateWorkspaceBlueprintParams struct {
+	TeamID             string
+	BlueprintID        string
+	Name               string
+	RolePreset         string
+	LanguageStacks     []string
+	ExposedPorts       []int32
+	AIToolsJSON        []byte
+	SharedCachePaths   []string
+	CPUMillicores      int32
+	MemoryMB           int32
+	IdleTimeoutMinutes int32
+}
+
+// WorkspaceSnapshotRecord represents a zero-secret frozen workspace handoff snapshot.
+type WorkspaceSnapshotRecord struct {
+	ID                   string
+	TeamID               string
+	SourceWorkspaceID    string
+	CreatorMemberID      string
+	RecipientMemberID    string
+	BranchName           string
+	CommitSHA            string
+	HandoffNote          string
+	DirtyDiffSummary     string
+	UntrackedFiles       []string
+	CachePaths           []string
+	SanitizedT3StateJSON []byte
+	StrippedSecretPaths  []string
+	SizeBytes            int64
+	Status               string
+	CreatedAt            time.Time
+}
+
+// CreateWorkspaceSnapshotParams captures inputs for persisting a sanitized workspace snapshot.
+type CreateWorkspaceSnapshotParams struct {
+	TeamID               string
+	SourceWorkspaceID    string
+	CreatorMemberID      string
+	RecipientMemberID    string
+	BranchName           string
+	CommitSHA            string
+	HandoffNote          string
+	DirtyDiffSummary     string
+	UntrackedFiles       []string
+	CachePaths           []string
+	SanitizedT3StateJSON []byte
+	StrippedSecretPaths  []string
+	SizeBytes            int64
+	Status               string
+}
+
+// WorkspaceIDESessionRecord represents a short-lived local IDE bridge session (token stored as SHA-256 hash only).
+type WorkspaceIDESessionRecord struct {
+	ID          string
+	TeamID      string
+	WorkspaceID string
+	MemberID    string
+	ClientKind  string
+	TokenHash   string
+	ExpiresAt   time.Time
+	RevokedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+// CreateWorkspaceIDESessionParams captures inputs for recording a local IDE bridge session.
+type CreateWorkspaceIDESessionParams struct {
+	TeamID      string
+	WorkspaceID string
+	MemberID    string
+	ClientKind  string
+	TokenHash   string
+	ExpiresAt   time.Time
+}
+
 // Repository defines transactional persistence operations for Hymn control plane.
 type Repository interface {
 	Ping(ctx context.Context) error
@@ -849,4 +964,19 @@ type Repository interface {
 	UpdateLocalLLMProvider(ctx context.Context, params UpdateLocalLLMProviderParams) (LocalLLMProviderRecord, error)
 	UpdateLocalLLMProviderHealth(ctx context.Context, params UpdateLocalLLMProviderHealthParams) (LocalLLMProviderRecord, error)
 	DeleteLocalLLMProvider(ctx context.Context, teamID, providerID string) error
+
+	ListWorkspaceBlueprints(ctx context.Context, teamID string) ([]WorkspaceBlueprintRecord, error)
+	GetWorkspaceBlueprint(ctx context.Context, teamID, blueprintID string) (WorkspaceBlueprintRecord, error)
+	CreateWorkspaceBlueprint(ctx context.Context, params CreateWorkspaceBlueprintParams) (WorkspaceBlueprintRecord, error)
+	UpdateWorkspaceBlueprint(ctx context.Context, params UpdateWorkspaceBlueprintParams) (WorkspaceBlueprintRecord, error)
+	DeleteWorkspaceBlueprint(ctx context.Context, teamID, blueprintID string) error
+
+	ListWorkspaceSnapshots(ctx context.Context, teamID string) ([]WorkspaceSnapshotRecord, error)
+	GetWorkspaceSnapshot(ctx context.Context, teamID, snapshotID string) (WorkspaceSnapshotRecord, error)
+	CreateWorkspaceSnapshot(ctx context.Context, params CreateWorkspaceSnapshotParams) (WorkspaceSnapshotRecord, error)
+	UpdateWorkspaceSnapshotStatus(ctx context.Context, teamID, snapshotID, status string) (WorkspaceSnapshotRecord, error)
+
+	ListWorkspaceIDESessions(ctx context.Context, teamID, workspaceID string) ([]WorkspaceIDESessionRecord, error)
+	CreateWorkspaceIDESession(ctx context.Context, params CreateWorkspaceIDESessionParams) (WorkspaceIDESessionRecord, error)
+	RevokeWorkspaceIDESession(ctx context.Context, teamID, workspaceID, sessionID string) (WorkspaceIDESessionRecord, error)
 }

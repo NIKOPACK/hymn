@@ -445,3 +445,260 @@ func (f *fakeRepo) DeleteLocalLLMProvider(_ context.Context, teamID, providerID 
 	delete(f.localLLMs, providerID)
 	return nil
 }
+
+func (f *fakeRepo) ListWorkspaceBlueprints(_ context.Context, teamID string) ([]store.WorkspaceBlueprintRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.WorkspaceBlueprintRecord
+	for _, bp := range f.blueprints {
+		if bp.TeamID == teamID {
+			out = append(out, bp)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.WorkspaceBlueprintRecord) int {
+		if cmp := a.CreatedAt.Compare(b.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) GetWorkspaceBlueprint(_ context.Context, teamID, blueprintID string) (store.WorkspaceBlueprintRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceBlueprintRecord{}, store.ErrDatabaseUnavailable
+	}
+	bp, ok := f.blueprints[blueprintID]
+	if !ok || bp.TeamID != teamID {
+		return store.WorkspaceBlueprintRecord{}, store.ErrNotFound
+	}
+	return bp, nil
+}
+
+func (f *fakeRepo) CreateWorkspaceBlueprint(_ context.Context, params store.CreateWorkspaceBlueprintParams) (store.WorkspaceBlueprintRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceBlueprintRecord{}, store.ErrDatabaseUnavailable
+	}
+	name := strings.TrimSpace(params.Name)
+	if name == "" {
+		return store.WorkspaceBlueprintRecord{}, store.ErrInvalidInput
+	}
+	for _, existing := range f.blueprints {
+		if existing.TeamID == params.TeamID && existing.Name == name {
+			return store.WorkspaceBlueprintRecord{}, store.ErrConflict
+		}
+	}
+	now := time.Now().UTC()
+	rec := store.WorkspaceBlueprintRecord{
+		ID:                 f.nextUUID(),
+		TeamID:             params.TeamID,
+		Name:               name,
+		RolePreset:         params.RolePreset,
+		LanguageStacks:     append([]string{}, params.LanguageStacks...),
+		ExposedPorts:       append([]int32{}, params.ExposedPorts...),
+		AIToolsJSON:        append([]byte{}, params.AIToolsJSON...),
+		SharedCachePaths:   append([]string{}, params.SharedCachePaths...),
+		CPUMillicores:      params.CPUMillicores,
+		MemoryMB:           params.MemoryMB,
+		IdleTimeoutMinutes: params.IdleTimeoutMinutes,
+		SourceSnapshotID:   params.SourceSnapshotID,
+		CreatedByMemberID:  params.CreatedByMemberID,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	f.blueprints[rec.ID] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) UpdateWorkspaceBlueprint(_ context.Context, params store.UpdateWorkspaceBlueprintParams) (store.WorkspaceBlueprintRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceBlueprintRecord{}, store.ErrDatabaseUnavailable
+	}
+	bp, ok := f.blueprints[params.BlueprintID]
+	if !ok || bp.TeamID != params.TeamID {
+		return store.WorkspaceBlueprintRecord{}, store.ErrNotFound
+	}
+	name := strings.TrimSpace(params.Name)
+	if name == "" {
+		return store.WorkspaceBlueprintRecord{}, store.ErrInvalidInput
+	}
+	for id, other := range f.blueprints {
+		if id != bp.ID && other.TeamID == params.TeamID && other.Name == name {
+			return store.WorkspaceBlueprintRecord{}, store.ErrConflict
+		}
+	}
+	bp.Name = name
+	bp.RolePreset = params.RolePreset
+	bp.LanguageStacks = append([]string{}, params.LanguageStacks...)
+	bp.ExposedPorts = append([]int32{}, params.ExposedPorts...)
+	bp.AIToolsJSON = append([]byte{}, params.AIToolsJSON...)
+	bp.SharedCachePaths = append([]string{}, params.SharedCachePaths...)
+	bp.CPUMillicores = params.CPUMillicores
+	bp.MemoryMB = params.MemoryMB
+	bp.IdleTimeoutMinutes = params.IdleTimeoutMinutes
+	bp.UpdatedAt = time.Now().UTC()
+	f.blueprints[bp.ID] = bp
+	return bp, nil
+}
+
+func (f *fakeRepo) DeleteWorkspaceBlueprint(_ context.Context, teamID, blueprintID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.ErrDatabaseUnavailable
+	}
+	bp, ok := f.blueprints[blueprintID]
+	if !ok || bp.TeamID != teamID {
+		return store.ErrNotFound
+	}
+	delete(f.blueprints, blueprintID)
+	return nil
+}
+
+func (f *fakeRepo) ListWorkspaceSnapshots(_ context.Context, teamID string) ([]store.WorkspaceSnapshotRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.WorkspaceSnapshotRecord
+	for _, snap := range f.snapshots {
+		if snap.TeamID == teamID {
+			out = append(out, snap)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.WorkspaceSnapshotRecord) int {
+		if cmp := b.CreatedAt.Compare(a.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) GetWorkspaceSnapshot(_ context.Context, teamID, snapshotID string) (store.WorkspaceSnapshotRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceSnapshotRecord{}, store.ErrDatabaseUnavailable
+	}
+	snap, ok := f.snapshots[snapshotID]
+	if !ok || snap.TeamID != teamID {
+		return store.WorkspaceSnapshotRecord{}, store.ErrNotFound
+	}
+	return snap, nil
+}
+
+func (f *fakeRepo) CreateWorkspaceSnapshot(_ context.Context, params store.CreateWorkspaceSnapshotParams) (store.WorkspaceSnapshotRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceSnapshotRecord{}, store.ErrDatabaseUnavailable
+	}
+	now := time.Now().UTC()
+	status := params.Status
+	if status == "" {
+		status = "ready"
+	}
+	rec := store.WorkspaceSnapshotRecord{
+		ID:                   f.nextUUID(),
+		TeamID:               params.TeamID,
+		SourceWorkspaceID:    params.SourceWorkspaceID,
+		CreatorMemberID:      params.CreatorMemberID,
+		RecipientMemberID:    params.RecipientMemberID,
+		BranchName:           params.BranchName,
+		CommitSHA:            params.CommitSHA,
+		HandoffNote:          params.HandoffNote,
+		DirtyDiffSummary:     params.DirtyDiffSummary,
+		UntrackedFiles:       append([]string{}, params.UntrackedFiles...),
+		CachePaths:           append([]string{}, params.CachePaths...),
+		SanitizedT3StateJSON: append([]byte{}, params.SanitizedT3StateJSON...),
+		StrippedSecretPaths:  append([]string{}, params.StrippedSecretPaths...),
+		SizeBytes:            params.SizeBytes,
+		Status:               status,
+		CreatedAt:            now,
+	}
+	f.snapshots[rec.ID] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) UpdateWorkspaceSnapshotStatus(_ context.Context, teamID, snapshotID, status string) (store.WorkspaceSnapshotRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceSnapshotRecord{}, store.ErrDatabaseUnavailable
+	}
+	snap, ok := f.snapshots[snapshotID]
+	if !ok || snap.TeamID != teamID {
+		return store.WorkspaceSnapshotRecord{}, store.ErrNotFound
+	}
+	snap.Status = status
+	f.snapshots[snap.ID] = snap
+	return snap, nil
+}
+
+func (f *fakeRepo) ListWorkspaceIDESessions(_ context.Context, teamID, workspaceID string) ([]store.WorkspaceIDESessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	var out []store.WorkspaceIDESessionRecord
+	for _, s := range f.ideSessions {
+		if s.TeamID == teamID && s.WorkspaceID == workspaceID {
+			out = append(out, s)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.WorkspaceIDESessionRecord) int {
+		return b.CreatedAt.Compare(a.CreatedAt)
+	})
+	return out, nil
+}
+
+func (f *fakeRepo) CreateWorkspaceIDESession(_ context.Context, params store.CreateWorkspaceIDESessionParams) (store.WorkspaceIDESessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceIDESessionRecord{}, store.ErrDatabaseUnavailable
+	}
+	now := time.Now().UTC()
+	rec := store.WorkspaceIDESessionRecord{
+		ID:          f.nextUUID(),
+		TeamID:      params.TeamID,
+		WorkspaceID: params.WorkspaceID,
+		MemberID:    params.MemberID,
+		ClientKind:  params.ClientKind,
+		TokenHash:   params.TokenHash,
+		ExpiresAt:   params.ExpiresAt,
+		CreatedAt:   now,
+	}
+	f.ideSessions[rec.ID] = rec
+	return rec, nil
+}
+
+func (f *fakeRepo) RevokeWorkspaceIDESession(_ context.Context, teamID, workspaceID, sessionID string) (store.WorkspaceIDESessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceIDESessionRecord{}, store.ErrDatabaseUnavailable
+	}
+	s, ok := f.ideSessions[sessionID]
+	if !ok || s.TeamID != teamID || s.WorkspaceID != workspaceID {
+		return store.WorkspaceIDESessionRecord{}, store.ErrNotFound
+	}
+	if s.RevokedAt == nil {
+		now := time.Now().UTC()
+		s.RevokedAt = &now
+		f.ideSessions[s.ID] = s
+	}
+	return s, nil
+}

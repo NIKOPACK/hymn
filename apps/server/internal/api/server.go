@@ -453,6 +453,8 @@ func toAPIWorkspace(ws store.WorkspaceRecord) PersonalWorkspace {
 		TeamId:                     parseOpenAPIUUID(ws.TeamID),
 		MemberId:                   parseOpenAPIUUID(ws.MemberID),
 		RepoId:                     parseOptionalOpenAPIUUID(ws.RepoID),
+		BlueprintId:                parseOptionalOpenAPIUUID(ws.BlueprintID),
+		ClonedFromSnapshotId:       parseOptionalOpenAPIUUID(ws.ClonedFromSnapshotID),
 		Name:                       ws.Name,
 		BranchName:                 ws.BranchName,
 		Status:                     WorkspaceStatus(ws.Status),

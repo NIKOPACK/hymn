@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
 import {
   hasCapability,
+  type BlueprintRolePreset,
   type ByosAccountSharing,
   type CapabilityKey,
   type LocalLLMHealthResponse,
@@ -15,9 +16,13 @@ import {
 } from "../../api/types.ts";
 import { BudgetRing } from "../../shared/ui/BudgetRing.tsx";
 import {
+  BoxIcon,
   CheckIcon,
   CloseIcon,
+  CodeIcon,
   CopyIcon,
+  FileTextIcon,
+  LayersIcon,
   PlusIcon,
   RefreshIcon,
   ShieldIcon,
@@ -26,7 +31,7 @@ import {
   UsersIcon,
 } from "../../shared/ui/Icons.tsx";
 
-export type SettingsTab = "capabilities" | "model_auth" | "members";
+export type SettingsTab = "capabilities" | "model_auth" | "blueprints" | "members";
 type InviteStatus = "revoked" | "expired" | "exhausted" | "active";
 
 interface SettingsDrawerProps {
@@ -60,11 +65,6 @@ const OPT_IN_GROUPS: ReadonlyArray<{
   release: "v0.2" | "v0.3";
 }> = [
   {
-    id: "snapshot_blueprints",
-    label: "Workspace Blueprints & Snapshot Relay",
-    release: "v0.2",
-  },
-  {
     id: "qa_bug_ball",
     label: "Preview Bug Ball & 60s Replay",
     release: "v0.2",
@@ -85,6 +85,31 @@ const OPT_IN_GROUPS: ReadonlyArray<{
     release: "v0.3",
   },
 ];
+
+const ROLE_PRESET_OPTIONS: ReadonlyArray<{
+  id: BlueprintRolePreset;
+  label: string;
+}> = [
+  { id: "dev", label: "dev" },
+  { id: "qa", label: "qa" },
+  { id: "doc", label: "doc" },
+  { id: "general", label: "general" },
+];
+
+const STACK_OPTIONS = ["go", "ts", "python", "rust"] as const;
+
+function renderPresetIcon(preset: BlueprintRolePreset) {
+  switch (preset) {
+    case "dev":
+      return <CodeIcon className="h-3.5 w-3.5" />;
+    case "qa":
+      return <ShieldIcon className="h-3.5 w-3.5" />;
+    case "doc":
+      return <FileTextIcon className="h-3.5 w-3.5" />;
+    case "general":
+      return <BoxIcon className="h-3.5 w-3.5" />;
+  }
+}
 
 function getInviteStatus(inv: TeamInvite): InviteStatus {
   if (inv.revoked) {
@@ -146,10 +171,28 @@ export function SettingsDrawer({
     error?: string;
   } | null>(null);
 
+  const [bpName, setBpName] = useState("");
+  const [bpRolePreset, setBpRolePreset] = useState<BlueprintRolePreset>("dev");
+  const [bpStacks, setBpStacks] = useState<string[]>(["go", "ts"]);
+  const [bpPorts, setBpPorts] = useState("8080, 5173");
+  const [bpCaches, setBpCaches] = useState("/home/coder/.cache/go-build");
+  const [bpTools, setBpTools] = useState({
+    t3Code: true,
+    skillshare: false,
+    claudeCode: true,
+    codex: true,
+  });
+  const [bpCpu, setBpCpu] = useState(2000);
+  const [bpRam, setBpRam] = useState(2048);
+  const [bpIdle, setBpIdle] = useState(30);
+  const [bpErrNotice, setBpErrNotice] = useState<ScopedNotice | null>(null);
+
   const modelAuthEnabled = hasCapability(team, "model_auth_core");
   const localLLMEnabled = hasCapability(team, "local_llm");
+  const blueprintsEnabled = hasCapability(team, "workspace_blueprints");
   const effectiveTab: SettingsTab =
-    !modelAuthEnabled && activeTab === "model_auth"
+    (!modelAuthEnabled && activeTab === "model_auth") ||
+    (!blueprintsEnabled && activeTab === "blueprints")
       ? "capabilities"
       : activeTab;
 
@@ -158,6 +201,7 @@ export function SettingsDrawer({
   const modelErr = readScopedMessage(modelErrNotice, team.id);
   const inviteErr = readScopedMessage(inviteErrNotice, team.id);
   const llmErr = readScopedMessage(llmErrNotice, team.id);
+  const bpErr = readScopedMessage(bpErrNotice, team.id);
 
   const capabilitiesQuery = useQuery({
     queryKey: ["capabilities"],
@@ -261,6 +305,22 @@ export function SettingsDrawer({
     },
   });
 
+  const blueprintsQuery = useQuery({
+    queryKey: ["team-blueprints", team.id],
+    enabled: open && blueprintsEnabled && effectiveTab === "blueprints",
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/blueprints", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load blueprints"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
   const baseModelDraft: ModelAuthDraft = {
     teamId: team.id,
     modelMode: modelAuthQuery.data?.modelAuthMode ?? team.modelAuthMode,
@@ -348,6 +408,83 @@ export function SettingsDrawer({
       });
       void queryClient.invalidateQueries({
         queryKey: ["local-llm-providers", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-blueprints", team.id],
+      });
+    },
+  });
+
+  const createBlueprintMutation = useMutation({
+    mutationFn: async () => {
+      const parsedPorts = bpPorts
+        .split(",")
+        .map((p) => Number.parseInt(p.trim(), 10))
+        .filter((n) => !Number.isNaN(n) && n > 0);
+      const parsedCaches = bpCaches
+        .split(",")
+        .map((c) => c.trim())
+        .filter((c) => c !== "");
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/blueprints", {
+        params: { path: { teamId: team.id } },
+        body: {
+          name: bpName.trim(),
+          rolePreset: bpRolePreset,
+          languageStacks: bpStacks,
+          exposedPorts: parsedPorts,
+          aiTools: bpTools,
+          sharedCachePaths: parsedCaches,
+          cpuMillicores: bpCpu,
+          memoryMb: bpRam,
+          idleTimeoutMinutes: bpIdle,
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to create blueprint"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBpErrNotice(null);
+      setBpName("");
+      void queryClient.invalidateQueries({
+        queryKey: ["team-blueprints", team.id],
+      });
+    },
+    onError: (err) => {
+      setBpErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to create blueprint"),
+      });
+    },
+  });
+
+  const deleteBlueprintMutation = useMutation({
+    mutationFn: async (blueprintId: string) => {
+      const res = await apiClient.DELETE(
+        "/api/v1/teams/{teamId}/blueprints/{blueprintId}",
+        {
+          params: { path: { teamId: team.id, blueprintId } },
+        },
+      );
+      if (!res.response.ok) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to delete blueprint"),
+        );
+      }
+    },
+    onSuccess: () => {
+      setBpErrNotice(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["team-blueprints", team.id],
+      });
+    },
+    onError: (err) => {
+      setBpErrNotice({
+        teamId: team.id,
+        message: extractApiErrorMessage(err, "Failed to delete blueprint"),
       });
     },
   });
@@ -680,6 +817,15 @@ export function SettingsDrawer({
           },
         ]
       : []),
+    ...(blueprintsEnabled
+      ? [
+          {
+            id: "blueprints" as const,
+            label: "Blueprints",
+            Icon: LayersIcon,
+          },
+        ]
+      : []),
     {
       id: "members" as const,
       label: "Team & Invites",
@@ -724,7 +870,11 @@ export function SettingsDrawer({
         <nav
           aria-label="Settings sections"
           className={`grid border-b border-zinc-800/80 text-xs ${
-            visibleTabs.length === 3 ? "grid-cols-3" : "grid-cols-2"
+            visibleTabs.length === 4
+              ? "grid-cols-4"
+              : visibleTabs.length === 3
+                ? "grid-cols-3"
+                : "grid-cols-2"
           }`}
         >
           {visibleTabs.map(({ id, label, Icon }) => (
@@ -1413,6 +1563,316 @@ export function SettingsDrawer({
                   )}
                 </>
               )}
+            </div>
+          )}
+
+          {effectiveTab === "blueprints" && (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-zinc-800/70 pb-2">
+                <div>
+                  <h3 className="text-[13px] font-medium text-zinc-100">
+                    Workspace Blueprints (F1.2)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    Standardize language stacks, AI tools, ports, cache paths, and sleep limits.
+                  </p>
+                </div>
+                <span className="font-mono text-xs text-zinc-500">
+                  {String(blueprintsQuery.data?.length ?? 0)}
+                </span>
+              </div>
+
+              {bpErr !== null && (
+                <p role="alert" className="text-xs text-red-400">
+                  {bpErr}
+                </p>
+              )}
+
+              {blueprintsQuery.isPending ? (
+                <p className="text-xs text-zinc-400">Loading blueprints...</p>
+              ) : blueprintsQuery.isError ? (
+                <p role="alert" className="text-xs text-red-400">
+                  {extractApiErrorMessage(
+                    blueprintsQuery.error,
+                    "Failed to load blueprints",
+                  )}
+                </p>
+              ) : blueprintsQuery.data.length === 0 ? (
+                <p className="border border-zinc-800/70 bg-zinc-900/20 px-3 py-2.5 text-xs text-zinc-500">
+                  No workspace blueprints created yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-zinc-900 border border-zinc-800/80 bg-zinc-900/20">
+                  {blueprintsQuery.data.map((bp) => (
+                    <li key={bp.id} className="space-y-1.5 px-3 py-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="text-zinc-300">
+                            {renderPresetIcon(bp.rolePreset)}
+                          </span>
+                          <span className="truncate font-medium text-zinc-100">
+                            {bp.name}
+                          </span>
+                          <span className="border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                            {bp.rolePreset}
+                          </span>
+                          {bp.sourceSnapshotId !== undefined && (
+                            <span className="border border-emerald-800/60 bg-emerald-950/30 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                              from snapshot
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Delete blueprint ${bp.name}`}
+                          onClick={() => {
+                            deleteBlueprintMutation.mutate(bp.id);
+                          }}
+                          className="flex h-6 w-6 items-center justify-center text-zinc-500 hover:text-red-300"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2 font-mono text-[11px] text-zinc-400 tabular-nums">
+                        <span>
+                          {String(bp.cpuMillicores)}m · {String(bp.memoryMb)}MB ·{" "}
+                          {String(bp.idleTimeoutMinutes)}m idle
+                        </span>
+                        {bp.languageStacks.length > 0 && (
+                          <span>stacks: {bp.languageStacks.join(", ")}</span>
+                        )}
+                        {bp.exposedPorts.length > 0 && (
+                          <span>ports: {bp.exposedPorts.join(", ")}</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <form
+                className="space-y-3 border border-zinc-800/80 bg-zinc-900/20 p-3 text-xs"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createBlueprintMutation.mutate();
+                }}
+              >
+                <div>
+                  <label
+                    htmlFor="bp-name"
+                    className="block text-zinc-400"
+                  >
+                    Blueprint name
+                  </label>
+                  <input
+                    id="bp-name"
+                    required
+                    value={bpName}
+                    onChange={(e) => {
+                      setBpName(e.target.value);
+                    }}
+                    placeholder="Go + TS Backend"
+                    className="mt-1 w-full border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-zinc-100 placeholder:text-zinc-600"
+                  />
+                </div>
+
+                <div>
+                  <span className="block text-zinc-400">Role preset</span>
+                  <div className="mt-1 grid grid-cols-4 gap-1.5">
+                    {ROLE_PRESET_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={bpRolePreset === opt.id}
+                        onClick={() => {
+                          setBpRolePreset(opt.id);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 border px-2 py-1.5 font-mono ${
+                          bpRolePreset === opt.id
+                            ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                            : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        {renderPresetIcon(opt.id)}
+                        <span>{opt.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-zinc-400">Language stacks</span>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {STACK_OPTIONS.map((stack) => {
+                      const active = bpStacks.includes(stack);
+                      return (
+                        <button
+                          key={stack}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            setBpStacks((prev) =>
+                              prev.includes(stack)
+                                ? prev.filter((s) => s !== stack)
+                                : [...prev, stack],
+                            );
+                          }}
+                          className={`border px-2 py-1 font-mono ${
+                            active
+                              ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                              : "border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300"
+                          }`}
+                        >
+                          {stack}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-zinc-400">AI tools</span>
+                  <div className="mt-1 grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { key: "t3Code", label: "T3 Code" },
+                        { key: "skillshare", label: "skillshare" },
+                        { key: "claudeCode", label: "Claude Code" },
+                        { key: "codex", label: "Codex" },
+                      ] as const
+                    ).map((tool) => (
+                      <label
+                        key={tool.key}
+                        className="flex items-center gap-2 border border-zinc-800/80 bg-zinc-950 px-2 py-1 text-zinc-300"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={bpTools[tool.key]}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setBpTools((prev) => ({
+                              ...prev,
+                              [tool.key]: checked,
+                            }));
+                          }}
+                        />
+                        <span>{tool.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="bp-ports" className="block text-zinc-400">
+                      Exposed ports
+                    </label>
+                    <input
+                      id="bp-ports"
+                      value={bpPorts}
+                      onChange={(e) => {
+                        setBpPorts(e.target.value);
+                      }}
+                      placeholder="8080, 5173"
+                      className="mt-1 w-full border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bp-caches" className="block text-zinc-400">
+                      Shared cache paths
+                    </label>
+                    <input
+                      id="bp-caches"
+                      value={bpCaches}
+                      onChange={(e) => {
+                        setBpCaches(e.target.value);
+                      }}
+                      placeholder="/home/coder/.cache/go-build"
+                      className="mt-1 w-full border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 border-t border-zinc-800/80 pt-2">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="bp-cpu" className="text-zinc-400">
+                      CPU quota
+                    </label>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {String(bpCpu)}m
+                    </span>
+                  </div>
+                  <input
+                    id="bp-cpu"
+                    type="range"
+                    min={500}
+                    max={8000}
+                    step={500}
+                    value={bpCpu}
+                    onChange={(e) => {
+                      setBpCpu(Number.parseInt(e.target.value, 10));
+                    }}
+                    className="w-full"
+                  />
+
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="bp-ram" className="text-zinc-400">
+                      Memory cap
+                    </label>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {String(bpRam)} MB
+                    </span>
+                  </div>
+                  <input
+                    id="bp-ram"
+                    type="range"
+                    min={512}
+                    max={8192}
+                    step={512}
+                    value={bpRam}
+                    onChange={(e) => {
+                      setBpRam(Number.parseInt(e.target.value, 10));
+                    }}
+                    className="w-full"
+                  />
+
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="bp-idle" className="text-zinc-400">
+                      Idle auto-sleep
+                    </label>
+                    <span className="font-mono tabular-nums text-zinc-200">
+                      {String(bpIdle)} min
+                    </span>
+                  </div>
+                  <input
+                    id="bp-idle"
+                    type="range"
+                    min={5}
+                    max={240}
+                    step={5}
+                    value={bpIdle}
+                    onChange={(e) => {
+                      setBpIdle(Number.parseInt(e.target.value, 10));
+                    }}
+                    className="w-full"
+                  />
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={createBlueprintMutation.isPending}
+                    className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    <span>
+                      {createBlueprintMutation.isPending
+                        ? "Saving..."
+                        : "Create Blueprint"}
+                    </span>
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 

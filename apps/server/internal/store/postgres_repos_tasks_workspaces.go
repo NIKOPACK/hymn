@@ -462,10 +462,20 @@ func (r *PostgresRepository) CreatePersonalWorkspace(ctx context.Context, params
 	if err != nil {
 		return WorkspaceRecord{}, ErrNotFound
 	}
+	blueprintUUID, err := parseOptionalUUID(params.BlueprintID)
+	if err != nil {
+		return WorkspaceRecord{}, ErrNotFound
+	}
+	snapshotUUID, err := parseOptionalUUID(params.ClonedFromSnapshotID)
+	if err != nil {
+		return WorkspaceRecord{}, ErrNotFound
+	}
 	row, err := r.queries.CreatePersonalWorkspace(ctx, sqlcdb.CreatePersonalWorkspaceParams{
 		TeamID:                     parsedTeamID,
 		MemberID:                   parsedMemberID,
 		RepoID:                     repoUUID,
+		BlueprintID:                blueprintUUID,
+		ClonedFromSnapshotID:       snapshotUUID,
 		Name:                       params.Name,
 		BranchName:                 params.BranchName,
 		Status:                     params.Status,
@@ -744,6 +754,8 @@ func toWorkspaceRecord(row sqlcdb.HymnPersonalWorkspace) WorkspaceRecord {
 		TeamID:                     formatUUID(row.TeamID),
 		MemberID:                   formatUUID(row.MemberID),
 		RepoID:                     formatUUID(row.RepoID),
+		BlueprintID:                formatUUID(row.BlueprintID),
+		ClonedFromSnapshotID:       formatUUID(row.ClonedFromSnapshotID),
 		Name:                       row.Name,
 		BranchName:                 row.BranchName,
 		Status:                     row.Status,

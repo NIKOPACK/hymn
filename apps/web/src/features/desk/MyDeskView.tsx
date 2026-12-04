@@ -3,15 +3,26 @@ import { useEffect, useMemo, useState, type SubmitEvent } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
 import {
   hasCapability,
+  type BlueprintRolePreset,
+  type CloneWorkspaceSnapshotResponse,
+  type CreateWorkspaceIDESessionResponse,
+  type IDEClientKind,
   type PersonalWorkspace,
   type TaskCard,
   type Team,
+  type WorkspaceSnapshot,
   type WorkspaceStatus,
 } from "../../api/types.ts";
 import {
+  CameraIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
   CpuIcon,
   ExternalLinkIcon,
   GitBranchIcon,
+  LaptopIcon,
+  LayersIcon,
   MoonIcon,
   PlayIcon,
   PlusIcon,
@@ -68,9 +79,33 @@ export function MyDeskView({
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sleptNotice, setSleptNotice] = useState<string | null>(null);
+  const [selectedBlueprintId, setSelectedBlueprintId] = useState("");
+
+  const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
+  const [snapRecipientId, setSnapRecipientId] = useState("");
+  const [snapNote, setSnapNote] = useState("");
+  const [snapDiff, setSnapDiff] = useState("");
+  const [snapUntracked, setSnapUntracked] = useState("");
+  const [cloneNotice, setCloneNotice] = useState<CloneWorkspaceSnapshotResponse | null>(null);
+  const [promoteSnap, setPromoteSnap] = useState<WorkspaceSnapshot | null>(null);
+  const [promoteName, setPromoteName] = useState("");
+  const [promotePreset, setPromotePreset] = useState<BlueprintRolePreset>("dev");
+
+  const [ideModalOpen, setIdeModalOpen] = useState(false);
+  const [ideClientKind, setIdeClientKind] = useState<IDEClientKind>("vscode");
+  const [latestIdeBridge, setLatestIdeBridge] = useState<{
+    workspaceId: string;
+    data: CreateWorkspaceIDESessionResponse;
+  } | null>(null);
+  const [copiedSshSessionId, setCopiedSshSessionId] = useState<string | null>(
+    null,
+  );
 
   const sleepLimitsEnabled = hasCapability(team, "workspace_sleep_limit");
   const taskBoardEnabled = hasCapability(team, "simple_task_board");
+  const blueprintsEnabled = hasCapability(team, "workspace_blueprints");
+  const snapshotHandoffEnabled = hasCapability(team, "workspace_snapshot_handoff");
+  const ideBridgeEnabled = hasCapability(team, "local_ide_bridge");
 
   const workspacesQuery = useQuery({
     queryKey: ["team-workspaces", team.id],
@@ -103,6 +138,52 @@ export function MyDeskView({
     },
   });
 
+  const blueprintsQuery = useQuery({
+    queryKey: ["team-blueprints", team.id],
+    enabled: blueprintsEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/blueprints", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load blueprints"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const snapshotsQuery = useQuery({
+    queryKey: ["team-snapshots", team.id],
+    enabled: snapshotHandoffEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/snapshots", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load snapshots"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const membersQuery = useQuery({
+    queryKey: ["team-members", team.id],
+    enabled: snapshotHandoffEnabled && snapshotModalOpen,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/members", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        return [];
+      }
+      return res.data.items;
+    },
+  });
+
   const workspaces = useMemo(
     () => workspacesQuery.data ?? [],
     [workspacesQuery.data],
@@ -126,6 +207,37 @@ export function MyDeskView({
     activeWorkspace !== undefined &&
     (activeWorkspace.memberId === team.currentMemberId ||
       team.currentMemberIsOwner);
+
+  const ideSessionsQuery = useQuery({
+    queryKey: ["ide-sessions", team.id, activeWorkspaceId ?? ""],
+    enabled:
+      ideBridgeEnabled &&
+      ideModalOpen &&
+      activeWorkspaceId !== undefined &&
+      activeWorkspaceOwnerMatches,
+    queryFn: async () => {
+      if (activeWorkspaceId === undefined) {
+        return [];
+      }
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge",
+        {
+          params: { path: { teamId: team.id, workspaceId: activeWorkspaceId } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load IDE sessions"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const visibleIdeBridge =
+    latestIdeBridge !== null && latestIdeBridge.workspaceId === activeWorkspaceId
+      ? latestIdeBridge.data
+      : null;
 
   useEffect(() => {
     if (
@@ -158,6 +270,9 @@ export function MyDeskView({
         body: {
           name: newName.trim(),
           branchName: newBranch.trim(),
+          ...(selectedBlueprintId !== ""
+            ? { blueprintId: selectedBlueprintId }
+            : {}),
         },
       });
       if (!res.response.ok || res.data === undefined) {
@@ -173,6 +288,7 @@ export function MyDeskView({
       });
       onSelectWorkspace(result.workspace.id);
       setNewName("");
+      setSelectedBlueprintId("");
       setCreateOpen(false);
       setActionError(null);
       if (result.sleptWorkspaceIds.length > 0) {
@@ -184,6 +300,203 @@ export function MyDeskView({
     onError: (err) => {
       setActionError(
         err instanceof Error ? err.message : "Failed to create workspace",
+      );
+    },
+  });
+
+  const createSnapshotMutation = useMutation({
+    mutationFn: async () => {
+      const untracked = snapUntracked
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s !== "");
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/snapshots", {
+        params: { path: { teamId: team.id } },
+        body: {
+          ...(activeWorkspace !== undefined
+            ? {
+                sourceWorkspaceId: activeWorkspace.id,
+                branchName: activeWorkspace.branchName,
+              }
+            : {}),
+          ...(snapRecipientId !== ""
+            ? { recipientMemberId: snapRecipientId }
+            : {}),
+          handoffNote: snapNote.trim(),
+          dirtyDiffSummary: snapDiff,
+          untrackedFiles: untracked,
+          sizeBytes: snapDiff.length,
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to freeze snapshot"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["team-snapshots", team.id],
+      });
+      setSnapshotModalOpen(false);
+      setSnapRecipientId("");
+      setSnapNote("");
+      setSnapDiff("");
+      setSnapUntracked("");
+      setActionError(null);
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to freeze snapshot",
+      );
+    },
+  });
+
+  const cloneSnapshotMutation = useMutation({
+    mutationFn: async (snapshotId: string) => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/snapshots/{snapshotId}/clone",
+        {
+          params: { path: { teamId: team.id, snapshotId } },
+          body: {},
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to clone snapshot"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["team-workspaces", team.id],
+      });
+      onSelectWorkspace(result.workspace.id);
+      setCloneNotice(result);
+      setActionError(null);
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to clone snapshot",
+      );
+    },
+  });
+
+  const promoteSnapshotMutation = useMutation({
+    mutationFn: async (vars: {
+      snapshotId: string;
+      name: string;
+      rolePreset: BlueprintRolePreset;
+    }) => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/snapshots/{snapshotId}/promote",
+        {
+          params: { path: { teamId: team.id, snapshotId: vars.snapshotId } },
+          body: {
+            name: vars.name.trim(),
+            rolePreset: vars.rolePreset,
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to promote snapshot"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["team-blueprints", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-snapshots", team.id],
+      });
+      setPromoteSnap(null);
+      setPromoteName("");
+      setActionError(null);
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to promote snapshot",
+      );
+    },
+  });
+
+  const createIdeSessionMutation = useMutation({
+    mutationFn: async () => {
+      if (activeWorkspace === undefined) {
+        throw new Error("No active workspace");
+      }
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge",
+        {
+          params: {
+            path: { teamId: team.id, workspaceId: activeWorkspace.id },
+          },
+          body: {
+            clientKind: ideClientKind,
+            ttlMinutes: 120,
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to open IDE bridge"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (result) => {
+      if (activeWorkspace !== undefined) {
+        setLatestIdeBridge({ workspaceId: activeWorkspace.id, data: result });
+      }
+      setCopiedSshSessionId(null);
+      setActionError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["ide-sessions", team.id, activeWorkspace?.id ?? ""],
+      });
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to open IDE bridge",
+      );
+    },
+  });
+
+  const revokeIdeSessionMutation = useMutation({
+    mutationFn: async (sessionId: string) => {
+      if (activeWorkspace === undefined) {
+        throw new Error("No active workspace");
+      }
+      const res = await apiClient.DELETE(
+        "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge/{sessionId}",
+        {
+          params: {
+            path: {
+              teamId: team.id,
+              workspaceId: activeWorkspace.id,
+              sessionId,
+            },
+          },
+        },
+      );
+      if (!res.response.ok) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to revoke IDE session"),
+        );
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["ide-sessions", team.id, activeWorkspace?.id ?? ""],
+      });
+    },
+    onError: (err) => {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to revoke IDE session",
       );
     },
   });
@@ -367,6 +680,19 @@ export function MyDeskView({
             <PlusIcon className="h-3.5 w-3.5" />
             <span>New Desk</span>
           </button>
+
+          {snapshotHandoffEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setSnapshotModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
+            >
+              <CameraIcon className="h-3.5 w-3.5" />
+              <span>Snapshot / Handoff</span>
+            </button>
+          )}
         </div>
 
         {activeWorkspace !== undefined &&
@@ -441,6 +767,18 @@ export function MyDeskView({
                   <span>Limits</span>
                 </button>
               )}
+              {ideBridgeEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdeModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
+                >
+                  <LaptopIcon className="h-3 w-3" />
+                  <span>IDE / SSH</span>
+                </button>
+              )}
             </div>
           ) : (
             <span className="border border-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-500">
@@ -481,6 +819,29 @@ export function MyDeskView({
               className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-zinc-100"
             />
           </div>
+          {blueprintsEnabled && (
+            <div className="min-w-[180px] flex-1">
+              <label htmlFor="ws-blueprint" className="block text-zinc-400">
+                Blueprint
+              </label>
+              <select
+                id="ws-blueprint"
+                aria-label="Workspace blueprint"
+                value={selectedBlueprintId}
+                onChange={(e) => {
+                  setSelectedBlueprintId(e.target.value);
+                }}
+                className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-zinc-100"
+              >
+                <option value="">Default (2000m / 2048MB)</option>
+                {(blueprintsQuery.data ?? []).map((bp) => (
+                  <option key={bp.id} value={bp.id}>
+                    {bp.name} ({bp.rolePreset})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <button
             type="submit"
             disabled={createWorkspaceMutation.isPending}
@@ -570,6 +931,34 @@ export function MyDeskView({
         <p className="border border-amber-900/60 bg-amber-950/20 px-3 py-1.5 text-xs text-amber-300">
           {sleptNotice}
         </p>
+      )}
+
+      {cloneNotice !== null && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-emerald-900/70 bg-emerald-950/20 px-3.5 py-2 text-xs text-emerald-300">
+          <div className="space-y-0.5">
+            <p className="font-medium">
+              Cloned snapshot to your My Desk ({cloneNotice.workspace.name})
+            </p>
+            <p className="font-mono text-[11px] text-emerald-400/90">
+              Rebound to caller Tree ACL ({String(cloneNotice.authorizedResourcePaths.length)} authorized resource(s)) ·{" "}
+              {cloneNotice.credentialMountPolicy} · staticCredentialCopyForbidden=
+              {String(cloneNotice.staticCredentialCopyForbidden)}
+              {cloneNotice.strippedSecretPaths.length > 0
+                ? ` · ${String(cloneNotice.strippedSecretPaths.length)} secret path(s) stripped`
+                : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss clone notice"
+            onClick={() => {
+              setCloneNotice(null);
+            }}
+            className="text-emerald-300 hover:text-white"
+          >
+            <CloseIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {actionError !== null && (
@@ -809,6 +1198,488 @@ export function MyDeskView({
           >
             Open Task Board
           </button>
+        </div>
+      )}
+
+      {snapshotHandoffEnabled && (
+        <section className="space-y-2 border border-zinc-800/80 bg-zinc-900/20 p-3.5 text-xs">
+          <div className="flex items-center justify-between border-b border-zinc-800/70 pb-2">
+            <div className="flex items-center gap-2">
+              <CameraIcon className="h-3.5 w-3.5 text-zinc-400" />
+              <span className="font-medium text-zinc-200">
+                Snapshot Relay (F1.4)
+              </span>
+            </div>
+            <span className="font-mono text-[11px] text-zinc-500">
+              Zero-secret sanitized · caller privilege rebound on clone
+            </span>
+          </div>
+
+          {snapshotsQuery.isPending ? (
+            <p className="text-zinc-500">Loading snapshots...</p>
+          ) : snapshotsQuery.isError ? (
+            <p role="alert" className="text-red-400">
+              {extractApiErrorMessage(
+                snapshotsQuery.error,
+                "Failed to load snapshots",
+              )}
+            </p>
+          ) : snapshotsQuery.data.length === 0 ? (
+            <p className="text-zinc-500">
+              No frozen handoff snapshots yet. Use Snapshot / Handoff above to freeze dirty worktree & T3 context.
+            </p>
+          ) : (
+            <ul className="divide-y divide-zinc-800/70">
+              {snapshotsQuery.data.map((snap) => (
+                <li
+                  key={snap.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-zinc-100">
+                        {snap.branchName || "workspace"}
+                      </span>
+                      {snap.commitSha !== "" && (
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          {snap.commitSha.slice(0, 8)}
+                        </span>
+                      )}
+                      <span className="border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                        {snap.status}
+                      </span>
+                      {snap.strippedSecretPaths.length > 0 && (
+                        <span className="border border-emerald-900/60 bg-emerald-950/30 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                          {String(snap.strippedSecretPaths.length)} secret(s) stripped
+                        </span>
+                      )}
+                    </div>
+                    {snap.handoffNote !== "" && (
+                      <p className="truncate text-zinc-400">{snap.handoffNote}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={cloneSnapshotMutation.isPending}
+                      onClick={() => {
+                        cloneSnapshotMutation.mutate(snap.id);
+                      }}
+                      className="border border-zinc-700 bg-zinc-100 px-2.5 py-1 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                    >
+                      Clone to My Desk
+                    </button>
+                    {blueprintsEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPromoteSnap(snap);
+                          setPromoteName(
+                            snap.branchName !== ""
+                              ? `${snap.branchName}-blueprint`
+                              : "snapshot-blueprint",
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
+                      >
+                        <LayersIcon className="h-3 w-3" />
+                        <span>Promote</span>
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {snapshotModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Freeze workspace snapshot"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => {
+            setSnapshotModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md border border-zinc-800 bg-zinc-950 p-5 text-xs text-zinc-100"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-zinc-800/80 pb-2.5">
+              <h2 className="text-[14px] font-semibold">
+                Freeze Workspace Snapshot
+              </h2>
+              <button
+                type="button"
+                aria-label="Close snapshot modal"
+                onClick={() => {
+                  setSnapshotModalOpen(false);
+                }}
+                className="flex h-6 w-6 items-center justify-center text-zinc-400 hover:text-zinc-100"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-3 border border-zinc-800 bg-zinc-900/40 px-2.5 py-2 text-[11px] text-zinc-400">
+              Strips ~/.claude, ~/.codex, ~/.ssh, .env, and *_KEY/*_TOKEN/*_SECRET variables. Clones strictly rebind to the recipient&apos;s own Tree ACL &amp; credentials.
+            </p>
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                createSnapshotMutation.mutate();
+              }}
+            >
+              <div>
+                <label htmlFor="snap-recipient" className="block text-zinc-400">
+                  Target teammate (optional)
+                </label>
+                <select
+                  id="snap-recipient"
+                  value={snapRecipientId}
+                  onChange={(e) => {
+                    setSnapRecipientId(e.target.value);
+                  }}
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
+                >
+                  <option value="">Any team member</option>
+                  {(membersQuery.data ?? []).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName} ({m.email})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="snap-note" className="block text-zinc-400">
+                  Handoff note
+                </label>
+                <input
+                  id="snap-note"
+                  value={snapNote}
+                  onChange={(e) => {
+                    setSnapNote(e.target.value);
+                  }}
+                  placeholder="Debugged OAuth callback; ready for QA"
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 text-zinc-100"
+                />
+              </div>
+              <div>
+                <label htmlFor="snap-diff" className="block text-zinc-400">
+                  Dirty diff summary
+                </label>
+                <textarea
+                  id="snap-diff"
+                  rows={3}
+                  value={snapDiff}
+                  onChange={(e) => {
+                    setSnapDiff(e.target.value);
+                  }}
+                  placeholder="diff --git a/main.go b/main.go"
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
+                />
+              </div>
+              <div>
+                <label htmlFor="snap-untracked" className="block text-zinc-400">
+                  Untracked files (comma-separated)
+                </label>
+                <input
+                  id="snap-untracked"
+                  value={snapUntracked}
+                  onChange={(e) => {
+                    setSnapUntracked(e.target.value);
+                  }}
+                  placeholder="notes.md, tmp/trace.log"
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSnapshotModalOpen(false);
+                  }}
+                  className="border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={createSnapshotMutation.isPending}
+                  className="border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                >
+                  Freeze Snapshot
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {promoteSnap !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Promote snapshot to blueprint"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => {
+            setPromoteSnap(null);
+          }}
+        >
+          <div
+            className="w-full max-w-sm border border-zinc-800 bg-zinc-950 p-5 text-xs text-zinc-100"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <h2 className="mb-3 border-b border-zinc-800/80 pb-2 text-[14px] font-semibold">
+              Promote Snapshot to Blueprint
+            </h2>
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                promoteSnapshotMutation.mutate({
+                  snapshotId: promoteSnap.id,
+                  name: promoteName,
+                  rolePreset: promotePreset,
+                });
+              }}
+            >
+              <div>
+                <label htmlFor="promote-bp-name" className="block text-zinc-400">
+                  Blueprint name
+                </label>
+                <input
+                  id="promote-bp-name"
+                  required
+                  value={promoteName}
+                  onChange={(e) => {
+                    setPromoteName(e.target.value);
+                  }}
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="promote-bp-preset"
+                  className="block text-zinc-400"
+                >
+                  Role preset
+                </label>
+                <select
+                  id="promote-bp-preset"
+                  value={promotePreset}
+                  onChange={(e) => {
+                    setPromotePreset(e.target.value as BlueprintRolePreset);
+                  }}
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
+                >
+                  <option value="dev">dev</option>
+                  <option value="qa">qa</option>
+                  <option value="doc">doc</option>
+                  <option value="general">general</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromoteSnap(null);
+                  }}
+                  className="border border-zinc-800 px-3 py-1.5 text-zinc-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={promoteSnapshotMutation.isPending}
+                  className="border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950"
+                >
+                  Confirm Promote
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {ideModalOpen && activeWorkspace !== undefined && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Local IDE Bridge"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4"
+          onClick={() => {
+            setIdeModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md border border-zinc-800 bg-zinc-950 p-5 text-xs text-zinc-100"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-zinc-800/80 pb-2.5">
+              <h2 className="text-[14px] font-semibold">
+                Local IDE Bridge · {activeWorkspace.name}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close IDE bridge modal"
+                onClick={() => {
+                  setIdeModalOpen(false);
+                }}
+                className="flex h-6 w-6 items-center justify-center text-zinc-400 hover:text-zinc-100"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <span className="block text-zinc-400">Select local client</span>
+                <div className="mt-1 grid grid-cols-4 gap-1.5">
+                  {(["vscode", "cursor", "jetbrains", "ssh_cli"] as const).map(
+                    (kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-pressed={ideClientKind === kind}
+                        onClick={() => {
+                          setIdeClientKind(kind);
+                        }}
+                        className={`border px-2 py-1.5 font-mono ${
+                          ideClientKind === kind
+                            ? "border-zinc-500 bg-zinc-800 text-zinc-100"
+                            : "border-zinc-800 bg-zinc-900/40 text-zinc-400"
+                        }`}
+                      >
+                        {kind}
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={createIdeSessionMutation.isPending}
+                onClick={() => {
+                  createIdeSessionMutation.mutate();
+                }}
+                className="w-full border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+              >
+                {createIdeSessionMutation.isPending
+                  ? "Opening bridge..."
+                  : "Generate Bridge Session"}
+              </button>
+
+              {visibleIdeBridge !== null && (
+                <div className="space-y-2 border border-zinc-800 bg-zinc-900/40 p-3">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-emerald-300">
+                      Zero-secret verified:{" "}
+                      {String(visibleIdeBridge.zeroSecretVerified)}
+                    </span>
+                    <span className="font-mono text-zinc-500">
+                      {String(visibleIdeBridge.mountedSecretPaths.length)} secrets mounted
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <code className="min-w-0 flex-1 truncate border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200">
+                      {visibleIdeBridge.sshCommand}
+                    </code>
+                    <button
+                      type="button"
+                      aria-label="Copy SSH command"
+                      onClick={() => {
+                        if (
+                          typeof navigator !== "undefined" &&
+                          typeof navigator.clipboard !== "undefined"
+                        ) {
+                          void navigator.clipboard
+                            .writeText(visibleIdeBridge.sshCommand)
+                            .then(() => {
+                              setCopiedSshSessionId(visibleIdeBridge.session.id);
+                            });
+                        }
+                      }}
+                      className="border border-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-900"
+                    >
+                      {copiedSshSessionId === visibleIdeBridge.session.id ? (
+                        <CheckIcon className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <CopyIcon className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                    <a
+                      href={visibleIdeBridge.vscodeUri}
+                      className="border border-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-900"
+                    >
+                      VS Code URI
+                    </a>
+                    <a
+                      href={visibleIdeBridge.cursorUri}
+                      className="border border-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-900"
+                    >
+                      Cursor URI
+                    </a>
+                    <a
+                      href={visibleIdeBridge.jetbrainsUri}
+                      className="border border-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-900"
+                    >
+                      JetBrains URI
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              <div className="border-t border-zinc-800/80 pt-2.5">
+                <div className="mb-1.5 flex items-center justify-between text-zinc-400">
+                  <span>Bridge sessions</span>
+                  <span className="font-mono">
+                    {String(ideSessionsQuery.data?.length ?? 0)}
+                  </span>
+                </div>
+                {(ideSessionsQuery.data ?? []).length === 0 ? (
+                  <p className="text-zinc-500">No sessions issued yet.</p>
+                ) : (
+                  <ul className="divide-y divide-zinc-900 border border-zinc-800/70">
+                    {(ideSessionsQuery.data ?? []).map((sess) => (
+                      <li
+                        key={sess.id}
+                        className="flex items-center justify-between px-2.5 py-1.5 font-mono text-[11px]"
+                      >
+                        <span className="text-zinc-300">
+                          {sess.clientKind} ·{" "}
+                          {sess.revoked ? "revoked" : "active"}
+                        </span>
+                        {!sess.revoked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              revokeIdeSessionMutation.mutate(sess.id);
+                            }}
+                            className="border border-zinc-800 px-2 py-0.5 text-zinc-300 hover:border-red-900 hover:text-red-300"
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

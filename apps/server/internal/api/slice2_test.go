@@ -75,20 +75,22 @@ func (f *fakeGitAdapter) MergeBranch(_ context.Context, _ gitadapter.Repository,
 }
 
 type fakeWorkspaceAdapter struct {
-	provisionErr    error
-	startErr        error
-	sleepErr        error
-	stopErr         error
-	updateLimitsErr error
-	sleptExternal   []string
-	stoppedExternal []string
-	limitUpdates    []workspace.LimitsUpdate
-	lastHarnessSpec harness.LaunchEnvSpec
-	counter         int
+	provisionErr     error
+	startErr         error
+	sleepErr         error
+	stopErr          error
+	updateLimitsErr  error
+	sleptExternal    []string
+	stoppedExternal  []string
+	limitUpdates     []workspace.LimitsUpdate
+	lastHarnessSpec  harness.LaunchEnvSpec
+	lastProvisionReq workspace.ProvisionRequest
+	counter          int
 }
 
 func (f *fakeWorkspaceAdapter) Provision(_ context.Context, req workspace.ProvisionRequest) (workspace.InstanceStatus, error) {
 	f.lastHarnessSpec = req.HarnessSpec
+	f.lastProvisionReq = req
 	if f.provisionErr != nil {
 		return workspace.InstanceStatus{}, f.provisionErr
 	}

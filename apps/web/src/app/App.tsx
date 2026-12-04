@@ -160,6 +160,9 @@ function AuthenticatedShell({
       hasCapability(activeTeam, "access_resource_map"));
   const modelAuthEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "model_auth_core");
+  const blueprintsEnabled =
+    activeTeam !== undefined &&
+    hasCapability(activeTeam, "workspace_blueprints");
 
   const callerEffectiveQuery = useQuery({
     queryKey: [
@@ -301,6 +304,9 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["proxy-audit"] });
       void queryClient.invalidateQueries({ queryKey: ["team-model-budget"] });
       void queryClient.invalidateQueries({ queryKey: ["local-llm-providers"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-blueprints"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-snapshots"] });
+      void queryClient.invalidateQueries({ queryKey: ["ide-sessions"] });
     },
     [queryClient, session.user.id],
   );
@@ -517,6 +523,17 @@ function AuthenticatedShell({
       });
     }
 
+    if (blueprintsEnabled) {
+      base.push({
+        id: "open-blueprints",
+        label: "Open Workspace Blueprints",
+        hint: "F1.2",
+        onSelect: () => {
+          openSettings("blueprints");
+        },
+      });
+    }
+
     base.push(
       {
         id: "open-members",
@@ -556,6 +573,7 @@ function AuthenticatedShell({
     return base;
   }, [
     arenaEnabled,
+    blueprintsEnabled,
     canSeeAccess,
     canSeeArena,
     canSeeDesk,

@@ -1003,6 +1003,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/blueprints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reusable workspace blueprints for a team space */
+        get: operations["listWorkspaceBlueprints"];
+        put?: never;
+        /** Create a reusable workspace blueprint template */
+        post: operations["createWorkspaceBlueprint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/blueprints/{blueprintId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a workspace blueprint template */
+        delete: operations["deleteWorkspaceBlueprint"];
+        options?: never;
+        head?: never;
+        /** Update a workspace blueprint template */
+        patch: operations["updateWorkspaceBlueprint"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List sanitized workspace handoff snapshots for a team space */
+        get: operations["listWorkspaceSnapshots"];
+        put?: never;
+        /** Freeze a zero-secret sanitized workspace snapshot for handoff or blueprint promotion */
+        post: operations["createWorkspaceSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/snapshots/{snapshotId}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clone a sanitized snapshot into caller's personal My Desk with strict privilege and credential rebinding */
+        post: operations["cloneWorkspaceSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/snapshots/{snapshotId}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote a verified zero-secret snapshot into a reusable team workspace blueprint */
+        post: operations["promoteWorkspaceSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List local IDE bridge sessions for a personal workspace */
+        get: operations["listWorkspaceIDESessions"];
+        put?: never;
+        /** Create a short-lived zero-secret local IDE / SSH bridge session */
+        post: operations["createWorkspaceIDESession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an active local IDE bridge session */
+        delete: operations["revokeWorkspaceIDESession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1284,6 +1407,8 @@ export interface components {
         };
         LaunchTaskDeskRequest: {
             branchName?: string;
+            /** Format: uuid */
+            blueprintId?: string;
             /** Format: int32 */
             cpuMillicores?: number;
             /** Format: int32 */
@@ -1305,6 +1430,10 @@ export interface components {
             memberId: string;
             /** Format: uuid */
             repoId?: string;
+            /** Format: uuid */
+            blueprintId?: string;
+            /** Format: uuid */
+            clonedFromSnapshotId?: string;
             name: string;
             branchName: string;
             status: components["schemas"]["WorkspaceStatus"];
@@ -1336,6 +1465,8 @@ export interface components {
             branchName: string;
             /** Format: uuid */
             repoId?: string;
+            /** Format: uuid */
+            blueprintId?: string;
             /** Format: int32 */
             cpuMillicores?: number;
             /** Format: int32 */
@@ -1970,6 +2101,196 @@ export interface components {
             discoveredModels: string[];
             /** Format: date-time */
             checkedAt: string;
+        };
+        /** @enum {string} */
+        BlueprintRolePreset: "dev" | "qa" | "doc" | "general";
+        BlueprintAITools: {
+            t3Code?: boolean;
+            skillshare?: boolean;
+            claudeCode?: boolean;
+            codex?: boolean;
+        };
+        WorkspaceBlueprint: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            name: string;
+            rolePreset: components["schemas"]["BlueprintRolePreset"];
+            languageStacks: string[];
+            exposedPorts: number[];
+            aiTools: components["schemas"]["BlueprintAITools"];
+            sharedCachePaths: string[];
+            /** Format: int32 */
+            cpuMillicores: number;
+            /** Format: int32 */
+            memoryMb: number;
+            /** Format: int32 */
+            idleTimeoutMinutes: number;
+            /** Format: uuid */
+            sourceSnapshotId?: string;
+            /** Format: uuid */
+            createdByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WorkspaceBlueprintListResponse: {
+            items: components["schemas"]["WorkspaceBlueprint"][];
+        };
+        CreateWorkspaceBlueprintRequest: {
+            name: string;
+            rolePreset: components["schemas"]["BlueprintRolePreset"];
+            languageStacks?: string[];
+            exposedPorts?: number[];
+            aiTools?: components["schemas"]["BlueprintAITools"];
+            sharedCachePaths?: string[];
+            /** Format: int32 */
+            cpuMillicores?: number;
+            /** Format: int32 */
+            memoryMb?: number;
+            /** Format: int32 */
+            idleTimeoutMinutes?: number;
+        };
+        UpdateWorkspaceBlueprintRequest: {
+            name?: string;
+            rolePreset?: components["schemas"]["BlueprintRolePreset"];
+            languageStacks?: string[];
+            exposedPorts?: number[];
+            aiTools?: components["schemas"]["BlueprintAITools"];
+            sharedCachePaths?: string[];
+            /** Format: int32 */
+            cpuMillicores?: number;
+            /** Format: int32 */
+            memoryMb?: number;
+            /** Format: int32 */
+            idleTimeoutMinutes?: number;
+        };
+        /** @enum {string} */
+        WorkspaceSnapshotStatus: "ready" | "promoted" | "expired";
+        WorkspaceSnapshot: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            sourceWorkspaceId?: string;
+            /** Format: uuid */
+            creatorMemberId: string;
+            /** Format: uuid */
+            recipientMemberId?: string;
+            branchName: string;
+            commitSha: string;
+            handoffNote: string;
+            dirtyDiffSummary: string;
+            untrackedFiles: string[];
+            cachePaths: string[];
+            sanitizedT3State: {
+                [key: string]: unknown;
+            };
+            strippedSecretPaths: string[];
+            /** Format: int64 */
+            sizeBytes: number;
+            status: components["schemas"]["WorkspaceSnapshotStatus"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        WorkspaceSnapshotListResponse: {
+            items: components["schemas"]["WorkspaceSnapshot"][];
+        };
+        CreateWorkspaceSnapshotRequest: {
+            /** Format: uuid */
+            sourceWorkspaceId?: string;
+            /** Format: uuid */
+            recipientMemberId?: string;
+            branchName?: string;
+            commitSha?: string;
+            handoffNote?: string;
+            dirtyDiffSummary?: string;
+            untrackedFiles?: string[];
+            cachePaths?: string[];
+            t3State?: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            sizeBytes?: number;
+        };
+        CloneWorkspaceSnapshotRequest: {
+            name?: string;
+            /** Format: uuid */
+            blueprintId?: string;
+            /** Format: int32 */
+            cpuMillicores?: number;
+            /** Format: int32 */
+            memoryMb?: number;
+            /** Format: int32 */
+            idleTimeoutMinutes?: number;
+        };
+        CloneWorkspaceSnapshotResponse: {
+            workspace: components["schemas"]["PersonalWorkspace"];
+            snapshot: components["schemas"]["WorkspaceSnapshot"];
+            sleptWorkspaceIds: string[];
+            /** Format: uuid */
+            reboundMemberId: string;
+            authorizedResourcePaths: string[];
+            credentialMountPolicy: components["schemas"]["CredentialMountPolicy"];
+            directLoginAllowed: boolean;
+            staticCredentialCopyForbidden: boolean;
+            strippedSecretPaths: string[];
+        };
+        PromoteSnapshotToBlueprintRequest: {
+            name: string;
+            rolePreset: components["schemas"]["BlueprintRolePreset"];
+            languageStacks?: string[];
+            exposedPorts?: number[];
+            aiTools?: components["schemas"]["BlueprintAITools"];
+            sharedCachePaths?: string[];
+            /** Format: int32 */
+            cpuMillicores?: number;
+            /** Format: int32 */
+            memoryMb?: number;
+            /** Format: int32 */
+            idleTimeoutMinutes?: number;
+        };
+        /** @enum {string} */
+        IDEClientKind: "vscode" | "cursor" | "jetbrains" | "ssh_cli";
+        WorkspaceIDESession: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            memberId: string;
+            clientKind: components["schemas"]["IDEClientKind"];
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            revoked: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        WorkspaceIDESessionListResponse: {
+            items: components["schemas"]["WorkspaceIDESession"][];
+        };
+        CreateWorkspaceIDESessionRequest: {
+            clientKind: components["schemas"]["IDEClientKind"];
+            /** Format: int32 */
+            ttlMinutes?: number;
+        };
+        CreateWorkspaceIDESessionResponse: {
+            session: components["schemas"]["WorkspaceIDESession"];
+            sshCommand: string;
+            vscodeUri: string;
+            cursorUri: string;
+            jetbrainsUri: string;
+            /** Format: date-time */
+            expiresAt: string;
+            zeroSecretVerified: boolean;
+            mountedSecretPaths: string[];
         };
         Error: {
             /** @enum {string} */
@@ -6380,6 +6701,737 @@ export interface operations {
                 };
             };
             /** @description Local LLM endpoint unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listWorkspaceBlueprints: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace blueprints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBlueprintListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createWorkspaceBlueprint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkspaceBlueprintRequest"];
+            };
+        };
+        responses: {
+            /** @description Workspace blueprint created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBlueprint"];
+                };
+            };
+            /** @description Invalid blueprint request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Blueprint name already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteWorkspaceBlueprint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                blueprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Blueprint deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Blueprint not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateWorkspaceBlueprint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                blueprintId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkspaceBlueprintRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated blueprint */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBlueprint"];
+                };
+            };
+            /** @description Invalid blueprint update */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Blueprint not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Blueprint name conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listWorkspaceSnapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSnapshotListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createWorkspaceSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkspaceSnapshotRequest"];
+            };
+        };
+        responses: {
+            /** @description Sanitized snapshot created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSnapshot"];
+                };
+            };
+            /** @description Invalid snapshot payload or size limit exceeded */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Source workspace not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cloneWorkspaceSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                snapshotId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CloneWorkspaceSnapshotRequest"];
+            };
+        };
+        responses: {
+            /** @description Workspace cloned with caller-rebound ACL and model auth policy */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloneWorkspaceSnapshotResponse"];
+                };
+            };
+            /** @description Invalid clone request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Snapshot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Host memory budget exceeded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace or authorization backend unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    promoteWorkspaceSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                snapshotId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteSnapshotToBlueprintRequest"];
+            };
+        };
+        responses: {
+            /** @description Blueprint promoted from snapshot */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBlueprint"];
+                };
+            };
+            /** @description Invalid promotion request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Snapshot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Blueprint name conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listWorkspaceIDESessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description IDE bridge sessions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceIDESessionListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createWorkspaceIDESession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkspaceIDESessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Ephemeral IDE bridge session issued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateWorkspaceIDESessionResponse"];
+                };
+            };
+            /** @description Invalid client kind or TTL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeWorkspaceIDESession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                workspaceId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked IDE session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceIDESession"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace or session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

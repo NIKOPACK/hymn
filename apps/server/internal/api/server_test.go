@@ -56,6 +56,9 @@ type fakeRepo struct {
 	auditLogs   []store.ProxyAuditLogRecord
 	modelUsage  []store.ModelUsageRecord
 	localLLMs   map[string]store.LocalLLMProviderRecord
+	blueprints  map[string]store.WorkspaceBlueprintRecord
+	snapshots   map[string]store.WorkspaceSnapshotRecord
+	ideSessions map[string]store.WorkspaceIDESessionRecord
 	lastArtTime time.Time
 	failAdoptDB bool
 }
@@ -87,6 +90,9 @@ func newFakeRepo() *fakeRepo {
 		aclEntries:  make(map[string]store.ACLEntryRecord),
 		resources:   make(map[string]store.ManagedResourceRecord),
 		localLLMs:   make(map[string]store.LocalLLMProviderRecord),
+		blueprints:  make(map[string]store.WorkspaceBlueprintRecord),
+		snapshots:   make(map[string]store.WorkspaceSnapshotRecord),
+		ideSessions: make(map[string]store.WorkspaceIDESessionRecord),
 	}
 }
 
@@ -857,6 +863,8 @@ func (f *fakeRepo) CreatePersonalWorkspace(_ context.Context, params store.Creat
 		TeamID:                     params.TeamID,
 		MemberID:                   params.MemberID,
 		RepoID:                     params.RepoID,
+		BlueprintID:                params.BlueprintID,
+		ClonedFromSnapshotID:       params.ClonedFromSnapshotID,
 		Name:                       params.Name,
 		BranchName:                 params.BranchName,
 		Status:                     params.Status,

@@ -45,17 +45,23 @@
 - `F2.5 Full (model_auth_core)`: SSRF-safe reverse HTTP API proxy (`internal/secretproxy/httpproxy`, `POST /api/v1/teams/{teamId}/resources/{resourceId}/http/proxy`) injecting sealed upstream auth headers and stripping `Authorization`/`Cookie`/`Set-Cookie`, plus monthly AI spend & RPM quota tracking (`hymn.model_usage_ledger`, `GET /model-auth/budget`, `POST /model-auth/usage` fail-closed `429 BUDGET_EXCEEDED`), `BudgetRing` SVG threshold indicator (`>= 80%` amber, `>= 100%` red), and `+ Register Resource` / Controlled Execution Console & Proxy Audit UI drawer.
 - `F10.4 (local_llm)`: Local & LAN LLM Routing (`hymn.local_llm_providers`, `internal/secretproxy/localllm`, `GET/POST/PATCH/DELETE /local-llm`, `POST /local-llm/{providerId}/check`) supporting Ollama, vLLM, and OpenAI-compatible endpoints with cloud-metadata SSRF blocking, connectivity/model discovery probes, `Settings -> Model Gateway` management UI, and `T3CodeAdapter` workspace `air_gapped_fallback` integration with zero secret leakage.
 
+## Implemented Engineering Capabilities (Slice 6)
+
+- `F1.2 (workspace_blueprints)`: Team workspace blueprint templates (`00008_blueprints_snapshots_ide.sql`: `hymn.workspace_blueprints`, `GET/POST /blueprints`, `PATCH/DELETE /blueprints/{blueprintId}`) with `dev`/`qa`/`doc`/`general` role presets, language stacks, exposed ports, AI tool toggles, shared cache paths (rejecting forbidden credential paths), CPU/RAM/idle sleep quotas, Tree ACL `/team/workspaces` `ActionManage` gate, `Settings -> Blueprints` tab, and optional `blueprintId` selection in `POST /workspaces` & `POST /tasks/{taskId}/launch`.
+- `F1.4 (workspace_snapshot_handoff)`: Zero-secret workspace snapshot freeze & relay (`hymn.workspace_snapshots`, `workspace.SanitizeSnapshotPayload` enforcing `<= 2 GB` budget and recursively stripping `~/.claude`, `~/.codex`, `~/.ssh`, `.env*`, `.netrc`, `id_rsa`/`id_ed25519`, `*_KEY`/`*_SECRET`/`*_TOKEN`/`*_PASSWORD`/`*_CREDENTIAL`, `DATABASE_URL`, `LITELLM_VIRTUAL_KEY`, `CODER_SESSION_TOKEN`, PEM keys, and creator privilege metadata while logging key/path names only in `strippedSecretPaths`), 1-click `POST /snapshots/{snapshotId}/clone` with **strict caller privilege & credential rebinding** (recomputing caller's own Tree ACL `authorizedResourcePaths`, `per_member_volume` / `team_shared_locked_volume` with `staticCredentialCopyForbidden=true` or fresh caller-scoped `LITELLM_VIRTUAL_KEY` + `local_llm`), `POST /snapshots/{snapshotId}/promote` to blueprint, and `My Desk` Snapshot Relay UI.
+- `F1.8 (local_ide_bridge)`: Ephemeral Local IDE & SSH Bridge (`hymn.workspace_ide_sessions`, `GET/POST /workspaces/{workspaceId}/ide-bridge`, `DELETE .../ide-bridge/{sessionId}`) issuing short-lived SHA-256 hashed bridge sessions for `vscode`, `cursor`, `jetbrains`, and `ssh_cli` with zero server SSH keys/DB secrets mounted (`zeroSecretVerified: true`, `mountedSecretPaths: []`), workspace ownership enforcement, and `My Desk -> IDE / SSH` modal.
+
 ## 35 Locked Capabilities (Single Source of Truth)
 
 | Feature ID | Name | Capability Key | Release | Default | Status | Entry Point |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | F1.1 | Team Space & Auth | `team_space_core` | v0.1 | on | shipped | Top-bar Team Switcher |
-| F1.2 | Workspace Blueprints | `workspace_blueprints` | v0.2 | off | planned | Settings -> Capability Blocks |
+| F1.2 | Workspace Blueprints | `workspace_blueprints` | v0.2 | off | shipped | Settings -> Blueprints |
 | F1.3 | Personal Workspace (`My Desk`) | `my_desk_cli` | v0.1 | on | shipped | L1 Nav: My Desk |
-| F1.4 | Workspace Snapshot & Handoff | `workspace_snapshot_handoff` | v0.2 | off | planned | My Desk Top Bar |
+| F1.4 | Workspace Snapshot & Handoff | `workspace_snapshot_handoff` | v0.2 | off | shipped | My Desk Top Bar |
 | F1.5 | Workspace Sleep & Limits | `workspace_sleep_limit` | v0.1 | on | shipped | My Desk Top Bar |
 | F1.6 | Skillshare Sync | `skillshare_sync` | v0.3 | off | planned | Settings -> Capability Blocks |
-| F1.8 | Local IDE Bridge | `local_ide_bridge` | v0.2 | off | planned | My Desk Top Bar |
+| F1.8 | Local IDE Bridge | `local_ide_bridge` | v0.2 | off | shipped | My Desk Top Bar |
 | F10.4 | Local LLM Routing | `local_llm` | v0.2 | off | shipped | Settings -> Model Gateway |
 | F7.5 | AI Context Freshness Engine | `context_freshness` | v0.3 | off | planned | My Desk Doc Tab |
 | F2.0 | Tree ACL & Custom Roles | `tree_acl` | v0.2 | off | shipped | L1 Nav: Access & Resource Map |

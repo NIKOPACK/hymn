@@ -28,16 +28,18 @@ var ErrWorkspaceBackendUnavailable = errors.New("workspace: coder backend unavai
 
 // ProvisionRequest describes inputs required to provision a Coder My Desk workspace.
 type ProvisionRequest struct {
-	TeamID             string
-	MemberID           string
-	WorkspaceID        string
-	Name               string
-	RepoRemoteURL      string
-	BranchName         string
-	CPUMillicores      int32
-	MemoryMB           int32
-	IdleTimeoutMinutes int32
-	HarnessSpec        harness.LaunchEnvSpec
+	TeamID               string
+	MemberID             string
+	WorkspaceID          string
+	Name                 string
+	RepoRemoteURL        string
+	BranchName           string
+	BlueprintPreset      string
+	ClonedFromSnapshotID string
+	CPUMillicores        int32
+	MemoryMB             int32
+	IdleTimeoutMinutes   int32
+	HarnessSpec          harness.LaunchEnvSpec
 }
 
 // InstanceStatus represents the provisioned or transitioned workspace state returned by Coder.
@@ -152,13 +154,20 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 		return InstanceStatus{}, err
 	}
 
-	richParams := buildHarnessRichParams(req.HarnessSpec, map[string]string{
+	baseMap := map[string]string{
 		"repo_url":             req.RepoRemoteURL,
 		"branch":               req.BranchName,
 		"cpu_millicores":       strconv.FormatInt(int64(req.CPUMillicores), 10),
 		"memory_mb":            strconv.FormatInt(int64(req.MemoryMB), 10),
 		"idle_timeout_minutes": strconv.FormatInt(int64(req.IdleTimeoutMinutes), 10),
-	})
+	}
+	if strings.TrimSpace(req.BlueprintPreset) != "" {
+		baseMap["hymn_blueprint_preset"] = strings.TrimSpace(req.BlueprintPreset)
+	}
+	if strings.TrimSpace(req.ClonedFromSnapshotID) != "" {
+		baseMap["hymn_cloned_from_snapshot_id"] = strings.TrimSpace(req.ClonedFromSnapshotID)
+	}
+	richParams := buildHarnessRichParams(req.HarnessSpec, baseMap)
 
 	payload := map[string]any{
 		"name":                  sanitizeCoderName(req.Name, req.WorkspaceID),

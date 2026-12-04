@@ -27,13 +27,19 @@ export type ArenaTopicSummary = components["schemas"]["ArenaTopicSummary"];
 export type ArenaVoteResponse = components["schemas"]["ArenaVoteResponse"];
 export type AuthConfig = components["schemas"]["AuthConfig"];
 export type AuthSessionResponse = components["schemas"]["AuthSessionResponse"];
+export type BlueprintAITools = components["schemas"]["BlueprintAITools"];
+export type BlueprintRolePreset = components["schemas"]["BlueprintRolePreset"];
 export type ByosAccountSharing = components["schemas"]["ByosAccountSharing"];
 export type CapabilityDefinition = components["schemas"]["CapabilityDefinition"];
 export type CapabilityKey = components["schemas"]["CapabilityKey"];
+export type CloneWorkspaceSnapshotResponse =
+  components["schemas"]["CloneWorkspaceSnapshotResponse"];
 export type ContainerProxyAction =
   components["schemas"]["ContainerProxyAction"];
 export type ContainerProxyActionResponse =
   components["schemas"]["ContainerProxyActionResponse"];
+export type CreateWorkspaceIDESessionResponse =
+  components["schemas"]["CreateWorkspaceIDESessionResponse"];
 export type CredentialMountPolicy = components["schemas"]["CredentialMountPolicy"];
 export type EffectivePermission = components["schemas"]["EffectivePermission"];
 export type GitProvider = components["schemas"]["GitProvider"];
@@ -41,6 +47,7 @@ export type GitRepository = components["schemas"]["GitRepository"];
 export type HTTPProxyMethod = components["schemas"]["HTTPProxyMethod"];
 export type HTTPProxyResponse = components["schemas"]["HTTPProxyResponse"];
 export type HarnessType = components["schemas"]["HarnessType"];
+export type IDEClientKind = components["schemas"]["IDEClientKind"];
 export type LaunchTaskDeskResponse = components["schemas"]["LaunchTaskDeskResponse"];
 export type LocalLLMHealthResponse =
   components["schemas"]["LocalLLMHealthResponse"];
@@ -84,7 +91,12 @@ export type TeamModelAuthConfig = components["schemas"]["TeamModelAuthConfig"];
 export type TeamRole = components["schemas"]["TeamRole"];
 export type User = components["schemas"]["User"];
 export type WorkspaceActionResponse = components["schemas"]["WorkspaceActionResponse"];
+export type WorkspaceBlueprint = components["schemas"]["WorkspaceBlueprint"];
+export type WorkspaceIDESession = components["schemas"]["WorkspaceIDESession"];
 export type WorkspaceModelPolicy = components["schemas"]["WorkspaceModelPolicy"];
+export type WorkspaceSnapshot = components["schemas"]["WorkspaceSnapshot"];
+export type WorkspaceSnapshotStatus =
+  components["schemas"]["WorkspaceSnapshotStatus"];
 export type WorkspaceStatus = components["schemas"]["WorkspaceStatus"];
 
 export function hasCapability(team: Team, key: CapabilityKey): boolean {

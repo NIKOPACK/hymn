@@ -162,8 +162,8 @@ func TestSlice5ZeroSecretProxiesBudgetAndLocalLLM(t *testing.T) {
 			}
 		}
 	}
-	if len(shippedKeys) != 16 {
-		t.Fatalf("shippedKeys len = %d (%v), want 16", len(shippedKeys), shippedKeys)
+	if len(shippedKeys) < 16 || !slices.Contains(shippedKeys, "ssh_secret_proxy") || !slices.Contains(shippedKeys, "sql_secret_proxy") || !slices.Contains(shippedKeys, "container_action_proxy") || !slices.Contains(shippedKeys, "local_llm") {
+		t.Fatalf("shippedKeys = %v, want >= 16 including Slice 5 capabilities", shippedKeys)
 	}
 
 	// 2. Register Owner (Alice) and Member (Bob), create team, Bob joins.

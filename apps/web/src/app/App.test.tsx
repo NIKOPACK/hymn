@@ -2157,3 +2157,393 @@ describe("App Slice 5 Zero-Secret Proxies, BudgetRing & Local LLM", () => {
     await screen.findByText(/1 models discovered/);
   });
 });
+
+describe("App Slice 6 Blueprints, Snapshot Relay & Local IDE Bridge", () => {
+  it("gates Blueprints tab, Snapshot/Handoff, and IDE Bridge behind capabilities and executes full E2E flows", async () => {
+    const baseTeam = sampleTeams[0];
+    if (baseTeam === undefined) {
+      throw new Error("missing sample team");
+    }
+
+    let currentTeam = {
+      ...baseTeam,
+      enabledCapabilities: [
+        "team_space_core",
+        "my_desk_cli",
+        "workspace_sleep_limit",
+        "model_auth_core",
+      ],
+    };
+
+    const blueprints: Array<Record<string, unknown>> = [];
+    const snapshots: Array<Record<string, unknown>> = [];
+    const workspaces: Array<Record<string, unknown>> = [];
+    const ideSessions: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (
+          init?.method ??
+          (typeof input !== "string" && !(input instanceof URL)
+            ? input.method
+            : "GET")
+        ).toUpperCase();
+
+        if (url.endsWith("/api/v1/auth/me")) {
+          return jsonResponse({
+            user: {
+              id: "99999999-9999-9999-9999-999999999999",
+              email: "alice@hymn.dev",
+              displayName: "Alice",
+              createdAt: "2026-12-04T00:00:00Z",
+            },
+            teams: [currentTeam],
+          });
+        }
+
+        if (url.endsWith("/api/v1/capabilities")) {
+          return jsonResponse({
+            items: [
+              {
+                key: "team_space_core",
+                featureId: "F1.1",
+                release: "v0.1",
+                defaultEnabled: true,
+                shipped: true,
+              },
+              {
+                key: "workspace_blueprints",
+                featureId: "F1.2",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "workspace_snapshot_handoff",
+                featureId: "F1.4",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+              {
+                key: "local_ide_bridge",
+                featureId: "F1.8",
+                release: "v0.2",
+                defaultEnabled: false,
+                shipped: true,
+              },
+            ],
+          });
+        }
+
+        for (const capKey of [
+          "workspace_blueprints",
+          "workspace_snapshot_handoff",
+          "local_ide_bridge",
+        ]) {
+          if (
+            url.endsWith(`/teams/${currentTeam.id}/capabilities/${capKey}`) &&
+            method === "PATCH"
+          ) {
+            currentTeam = {
+              ...currentTeam,
+              enabledCapabilities: [...currentTeam.enabledCapabilities, capKey],
+            };
+            return jsonResponse(currentTeam);
+          }
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/blueprints`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({ items: blueprints });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/blueprints`) &&
+          method === "POST"
+        ) {
+          const body = await readRequestJson<{
+            name: string;
+            rolePreset: string;
+            languageStacks?: string[];
+            exposedPorts?: number[];
+            cpuMillicores?: number;
+            memoryMb?: number;
+            idleTimeoutMinutes?: number;
+          }>(input, init);
+          const created = {
+            id: "bp-11111111-1111-4111-8111-111111111111",
+            teamId: currentTeam.id,
+            name: body.name,
+            rolePreset: body.rolePreset,
+            languageStacks: body.languageStacks ?? [],
+            exposedPorts: body.exposedPorts ?? [],
+            aiTools: { t3Code: true, claudeCode: true, codex: true },
+            sharedCachePaths: [],
+            cpuMillicores: body.cpuMillicores ?? 2000,
+            memoryMb: body.memoryMb ?? 2048,
+            idleTimeoutMinutes: body.idleTimeoutMinutes ?? 30,
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          blueprints.push(created);
+          return jsonResponse(created, 201);
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/workspaces`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({ items: workspaces });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/workspaces`) &&
+          method === "POST"
+        ) {
+          const body = await readRequestJson<{
+            name: string;
+            branchName: string;
+            blueprintId?: string;
+          }>(input, init);
+          const created = {
+            id: "ws-11111111-1111-4111-8111-111111111111",
+            teamId: currentTeam.id,
+            memberId: currentTeam.currentMemberId,
+            ...(body.blueprintId !== undefined
+              ? { blueprintId: body.blueprintId }
+              : {}),
+            name: body.name,
+            branchName: body.branchName,
+            status: "running",
+            harnessType: "t3_code",
+            harnessUrl: "https://coder.test/@me/ws-1",
+            credentialMountPolicy: "per_member_volume",
+            directLoginAllowed: true,
+            upstreamSecretsInWorkspace: false,
+            cpuMillicores: 2000,
+            memoryMb: 2048,
+            idleTimeoutMinutes: 30,
+            lastActiveAt: "2026-12-04T00:00:00Z",
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          workspaces.push(created);
+          return jsonResponse(
+            { workspace: created, sleptWorkspaceIds: [] },
+            201,
+          );
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/snapshots`) &&
+          method === "GET"
+        ) {
+          return jsonResponse({ items: snapshots });
+        }
+
+        if (
+          url.endsWith(`/teams/${currentTeam.id}/snapshots`) &&
+          method === "POST"
+        ) {
+          const body = await readRequestJson<{
+            handoffNote?: string;
+            branchName?: string;
+          }>(input, init);
+          const created = {
+            id: "snap-11111111-1111-4111-8111-111111111111",
+            teamId: currentTeam.id,
+            creatorMemberId: currentTeam.currentMemberId,
+            branchName: body.branchName ?? "feat/desk-work",
+            commitSha: "abc12345",
+            handoffNote: body.handoffNote ?? "",
+            dirtyDiffSummary: "diff --git a/main.go b/main.go",
+            untrackedFiles: [],
+            cachePaths: [],
+            sanitizedT3State: {},
+            strippedSecretPaths: ["~/.claude", "t3State.env.API_KEY"],
+            sizeBytes: 128,
+            status: "ready",
+            createdAt: "2026-12-04T00:00:00Z",
+          };
+          snapshots.push(created);
+          return jsonResponse(created, 201);
+        }
+
+        if (
+          url.endsWith(
+            `/teams/${currentTeam.id}/snapshots/snap-11111111-1111-4111-8111-111111111111/clone`,
+          ) &&
+          method === "POST"
+        ) {
+          const clonedWs = {
+            id: "ws-22222222-2222-4222-8222-222222222222",
+            teamId: currentTeam.id,
+            memberId: currentTeam.currentMemberId,
+            clonedFromSnapshotId: "snap-11111111-1111-4111-8111-111111111111",
+            name: "handoff-snap-111",
+            branchName: "feat/desk-work",
+            status: "running",
+            harnessType: "t3_code",
+            harnessUrl: "https://coder.test/@me/ws-2",
+            credentialMountPolicy: "per_member_volume",
+            directLoginAllowed: true,
+            upstreamSecretsInWorkspace: false,
+            cpuMillicores: 2000,
+            memoryMb: 2048,
+            idleTimeoutMinutes: 30,
+            lastActiveAt: "2026-12-04T00:00:00Z",
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          };
+          workspaces.push(clonedWs);
+          return jsonResponse(
+            {
+              workspace: clonedWs,
+              snapshot: snapshots[0],
+              sleptWorkspaceIds: [],
+              reboundMemberId: currentTeam.currentMemberId,
+              authorizedResourcePaths: ["/team/resources/staging/db"],
+              credentialMountPolicy: "per_member_volume",
+              directLoginAllowed: true,
+              staticCredentialCopyForbidden: true,
+              strippedSecretPaths: ["~/.claude", "t3State.env.API_KEY"],
+            },
+            201,
+          );
+        }
+
+        if (url.includes(`/ide-bridge`) && method === "GET") {
+          return jsonResponse({ items: ideSessions });
+        }
+
+        if (url.endsWith(`/ide-bridge`) && method === "POST") {
+          const sess = {
+            id: "ide-11111111-1111-4111-8111-111111111111",
+            teamId: currentTeam.id,
+            workspaceId: "ws-22222222-2222-4222-8222-222222222222",
+            memberId: currentTeam.currentMemberId,
+            clientKind: "cursor",
+            expiresAt: "2026-12-04T02:00:00Z",
+            revoked: false,
+            createdAt: "2026-12-04T00:00:00Z",
+          };
+          ideSessions.push(sess);
+          return jsonResponse(
+            {
+              session: sess,
+              sshCommand: "coder ssh coder-ws-2 -- -o IdentitiesOnly=yes",
+              vscodeUri: "vscode://coder.coder-remote/open?workspace=coder-ws-2",
+              cursorUri: "cursor://coder.coder-remote/open?workspace=coder-ws-2",
+              jetbrainsUri: "jetbrains-gateway://connect#type=coder&workspace=coder-ws-2",
+              expiresAt: "2026-12-04T02:00:00Z",
+              zeroSecretVerified: true,
+              mountedSecretPaths: [],
+            },
+            201,
+          );
+        }
+
+        if (url.includes(`/ide-bridge/`) && method === "DELETE") {
+          if (ideSessions[0] !== undefined) {
+            ideSessions[0].revoked = true;
+          }
+          return jsonResponse(ideSessions[0]);
+        }
+
+        return jsonResponse({ items: [] });
+      }),
+    );
+
+    const { container } = render(<App />);
+    await screen.findByText("No personal workspace running yet.");
+
+    // Day-0: Snapshot / Handoff and IDE / SSH are hidden.
+    expect(screen.queryByRole("button", { name: "Snapshot / Handoff" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "IDE / SSH" })).toBeNull();
+
+    // Open Settings -> Blueprints tab is hidden until workspace_blueprints is enabled.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capability Blocks Settings" }),
+    );
+    await screen.findByRole("dialog", {
+      name: "Team settings and capability blocks",
+    });
+    expect(screen.queryByRole("button", { name: /^Blueprints$/i })).toBeNull();
+
+    // Enable all 3 Slice 6 capabilities.
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle workspace_blueprints" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Toggle workspace_snapshot_handoff",
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Toggle local_ide_bridge" }),
+    );
+
+    // Open Blueprints tab and create a blueprint.
+    fireEvent.click(screen.getByRole("button", { name: /^Blueprints$/i }));
+    await screen.findByText("Workspace Blueprints (F1.2)");
+    fireEvent.change(screen.getByLabelText("Blueprint name"), {
+      target: { value: "Go + TS Backend" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Blueprint" }));
+    await screen.findByText("Go + TS Backend");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close settings drawer" }),
+    );
+
+    // Create workspace using Blueprint dropdown.
+    fireEvent.click(screen.getByRole("button", { name: "New Desk" }));
+    const bpSelect = await screen.findByLabelText("Workspace blueprint");
+    fireEvent.change(bpSelect, {
+      target: { value: "bp-11111111-1111-4111-8111-111111111111" },
+    });
+    fireEvent.change(screen.getByLabelText("Desk name"), {
+      target: { value: "bp-desk" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Provision T3 Code" }));
+    await screen.findByText(/Connected to Coder workspace/);
+
+    // Freeze a snapshot -> appears in Snapshot Relay strip -> Clone to My Desk.
+    fireEvent.click(screen.getByRole("button", { name: "Snapshot / Handoff" }));
+    await screen.findByRole("dialog", { name: "Freeze workspace snapshot" });
+    fireEvent.change(screen.getByLabelText("Handoff note"), {
+      target: { value: "OAuth callback ready" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Freeze Snapshot" }));
+
+    await screen.findByText("OAuth callback ready");
+    await screen.findByText("2 secret(s) stripped");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clone to My Desk" }));
+    await screen.findByText(/Rebound to caller Tree ACL \(1 authorized resource\(s\)\)/);
+
+    // Open Local IDE Bridge -> generate session for cursor -> verify zero-secret & revoke.
+    fireEvent.click(screen.getByRole("button", { name: "IDE / SSH" }));
+    await screen.findByRole("dialog", { name: "Local IDE Bridge" });
+    fireEvent.click(screen.getByRole("button", { name: "cursor" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate Bridge Session" }),
+    );
+    await screen.findByText(/Zero-secret verified: true/);
+    expect(screen.getByText(/0 secrets mounted/)).toBeTruthy();
+    expect(
+      screen.getByText("coder ssh coder-ws-2 -- -o IdentitiesOnly=yes"),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await screen.findByText(/cursor · revoked/);
+
+    // Zero native emoji in rendered DOM.
+    expect(/\p{Extended_Pictographic}/u.test(container.textContent)).toBe(false);
+  });
+});

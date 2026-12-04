@@ -12,12 +12,12 @@ type Definition struct {
 
 var registry = []Definition{
 	{Key: "team_space_core", FeatureID: "F1.1", Release: "v0.1", DefaultEnabled: true, Shipped: true},
-	{Key: "workspace_blueprints", FeatureID: "F1.2", Release: "v0.2", DefaultEnabled: false, Shipped: false},
+	{Key: "workspace_blueprints", FeatureID: "F1.2", Release: "v0.2", DefaultEnabled: false, Shipped: true},
 	{Key: "my_desk_cli", FeatureID: "F1.3", Release: "v0.1", DefaultEnabled: true, Shipped: true},
-	{Key: "workspace_snapshot_handoff", FeatureID: "F1.4", Release: "v0.2", DefaultEnabled: false, Shipped: false},
+	{Key: "workspace_snapshot_handoff", FeatureID: "F1.4", Release: "v0.2", DefaultEnabled: false, Shipped: true},
 	{Key: "workspace_sleep_limit", FeatureID: "F1.5", Release: "v0.1", DefaultEnabled: true, Shipped: true},
 	{Key: "skillshare_sync", FeatureID: "F1.6", Release: "v0.3", DefaultEnabled: false, Shipped: false},
-	{Key: "local_ide_bridge", FeatureID: "F1.8", Release: "v0.2", DefaultEnabled: false, Shipped: false},
+	{Key: "local_ide_bridge", FeatureID: "F1.8", Release: "v0.2", DefaultEnabled: false, Shipped: true},
 	{Key: "local_llm", FeatureID: "F10.4", Release: "v0.2", DefaultEnabled: false, Shipped: true},
 	{Key: "context_freshness", FeatureID: "F7.5", Release: "v0.3", DefaultEnabled: false, Shipped: false},
 	{Key: "tree_acl", FeatureID: "F2.0", Release: "v0.2", DefaultEnabled: false, Shipped: true},

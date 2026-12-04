@@ -85,16 +85,18 @@ func TestCoderTemplateMatchesAdapterContractAndZeroSecretBaseline(t *testing.T) 
 			t.Fatalf("BuildLaunchSpec(%s/%s) error = %v", tc.mode, tc.sharing, specErr)
 		}
 		if _, provErr := adapter.Provision(context.Background(), workspace.ProvisionRequest{
-			TeamID:             "team-1",
-			MemberID:           "member-1",
-			WorkspaceID:        "ws-1",
-			Name:               "desk-1",
-			RepoRemoteURL:      "https://github.com/acme/repo.git",
-			BranchName:         "feat/test",
-			CPUMillicores:      2000,
-			MemoryMB:           2048,
-			IdleTimeoutMinutes: 30,
-			HarnessSpec:        spec,
+			TeamID:               "team-1",
+			MemberID:             "member-1",
+			WorkspaceID:          "ws-1",
+			Name:                 "desk-1",
+			RepoRemoteURL:        "https://github.com/acme/repo.git",
+			BranchName:           "feat/test",
+			BlueprintPreset:      "dev",
+			ClonedFromSnapshotID: "snap-1",
+			CPUMillicores:        2000,
+			MemoryMB:             2048,
+			IdleTimeoutMinutes:   30,
+			HarnessSpec:          spec,
 		}); provErr != nil {
 			t.Fatalf("Provision(%s/%s) error = %v", tc.mode, tc.sharing, provErr)
 		}

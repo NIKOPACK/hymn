@@ -350,7 +350,7 @@ func (s *Server) CreateTeamTask(ctx context.Context, request CreateTeamTaskReque
 		}, nil
 	}
 
-	kind := string(Task)
+	kind := string(TaskKindTask)
 	if request.Body.Kind != nil {
 		if !request.Body.Kind.Valid() {
 			return CreateTeamTask400JSONResponse{
@@ -685,10 +685,30 @@ func (s *Server) LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskReque
 		}, nil
 	}
 
+	blueprintID := ""
+	blueprintPreset := ""
 	cpuMillicores := int32(2000)
 	memoryMB := int32(2048)
 	idleTimeout := int32(30)
 	if request.Body != nil {
+		if request.Body.BlueprintId != nil {
+			blueprintID = request.Body.BlueprintId.String()
+			bp, bpCode, bpMsg, bpStatus := s.resolveBlueprintForLaunch(ctx, teamID, blueprintID)
+			if bpStatus != http.StatusOK {
+				switch bpStatus {
+				case http.StatusForbidden:
+					return LaunchTaskDesk403JSONResponse{Code: bpCode, Message: bpMsg}, nil
+				case http.StatusBadRequest:
+					return LaunchTaskDesk400JSONResponse{Code: bpCode, Message: bpMsg}, nil
+				default:
+					return LaunchTaskDesk503JSONResponse{Code: bpCode, Message: bpMsg}, nil
+				}
+			}
+			blueprintPreset = bp.RolePreset
+			cpuMillicores = bp.CPUMillicores
+			memoryMB = bp.MemoryMB
+			idleTimeout = bp.IdleTimeoutMinutes
+		}
 		if request.Body.CpuMillicores != nil {
 			cpuMillicores = *request.Body.CpuMillicores
 		}
@@ -734,11 +754,13 @@ func (s *Server) LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskReque
 		}
 	}
 
-	ws, sleptIDs, errCode, errMsg, httpStatus := s.ensureOrStartMemberWorkspace(
+	ws, sleptIDs, errCode, errMsg, httpStatus := s.ensureOrStartMemberWorkspaceWithBlueprint(
 		ctx,
 		teamID,
 		member.ID,
 		task.RepoID,
+		blueprintID,
+		blueprintPreset,
 		branchName,
 		branchName,
 		cpuMillicores,
@@ -875,6 +897,22 @@ func (s *Server) ensureOrStartMemberWorkspace(
 	memoryMB int32,
 	idleTimeout int32,
 ) (store.WorkspaceRecord, []string, ErrorCode, string, int) {
+	return s.ensureOrStartMemberWorkspaceWithBlueprint(ctx, teamID, memberID, repoID, "", "", name, branchName, cpuMillicores, memoryMB, idleTimeout)
+}
+
+func (s *Server) ensureOrStartMemberWorkspaceWithBlueprint(
+	ctx context.Context,
+	teamID string,
+	memberID string,
+	repoID string,
+	blueprintID string,
+	blueprintPreset string,
+	name string,
+	branchName string,
+	cpuMillicores int32,
+	memoryMB int32,
+	idleTimeout int32,
+) (store.WorkspaceRecord, []string, ErrorCode, string, int) {
 	existing, err := s.repo.FindMemberWorkspaceByBranch(ctx, teamID, memberID, branchName)
 	if err == nil {
 		if existing.Status == string(WorkspaceStatusRunning) {
@@ -893,14 +931,18 @@ func (s *Server) ensureOrStartMemberWorkspace(
 
 	ws, sleptIDs, code, msg, status := s.provisionAndStartWorkspace(
 		ctx,
-		teamID,
-		memberID,
-		repoID,
-		name,
-		branchName,
-		cpuMillicores,
-		memoryMB,
-		idleTimeout,
+		provisionWorkspaceOptions{
+			TeamID:             teamID,
+			MemberID:           memberID,
+			RepoID:             repoID,
+			BlueprintID:        blueprintID,
+			BlueprintPreset:    blueprintPreset,
+			Name:               name,
+			BranchName:         branchName,
+			CPUMillicores:      cpuMillicores,
+			MemoryMB:           memoryMB,
+			IdleTimeoutMinutes: idleTimeout,
+		},
 	)
 	if status == http.StatusCreated {
 		status = http.StatusOK

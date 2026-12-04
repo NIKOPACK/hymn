@@ -65,7 +65,7 @@ func TestRegistryInvariants(t *testing.T) {
 	if releaseCounts["v0.1"] != 10 || releaseCounts["v0.2"] != 13 || releaseCounts["v0.3"] != 12 {
 		t.Fatalf("release counts = %+v, want v0.1=10 v0.2=13 v0.3=12", releaseCounts)
 	}
-	if shippedCount != 16 {
-		t.Fatalf("shippedCount = %d, want 16 (10 v0.1 + Slice 4 (tree_acl, access_resource_map) + Slice 5 (ssh_secret_proxy, sql_secret_proxy, container_action_proxy, local_llm))", shippedCount)
+	if shippedCount != 19 {
+		t.Fatalf("shippedCount = %d, want 19 (10 v0.1 + 2 Slice 4 + 4 Slice 5 + 3 Slice 6 (workspace_blueprints, workspace_snapshot_handoff, local_ide_bridge))", shippedCount)
 	}
 }

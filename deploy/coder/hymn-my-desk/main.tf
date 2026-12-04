@@ -291,6 +291,22 @@ data "coder_parameter" "preview_port" {
   }
 }
 
+data "coder_parameter" "hymn_blueprint_preset" {
+  name         = "hymn_blueprint_preset"
+  display_name = "Hymn Workspace Blueprint Preset"
+  type         = "string"
+  default      = ""
+  mutable      = true
+}
+
+data "coder_parameter" "hymn_cloned_from_snapshot_id" {
+  name         = "hymn_cloned_from_snapshot_id"
+  display_name = "Hymn Cloned Snapshot ID"
+  type         = "string"
+  default      = ""
+  mutable      = true
+}
+
 locals {
   is_gateway_mode = data.coder_parameter.credential_mount_policy.value == "gateway_virtual_key_only"
   is_byos_mode = (
@@ -350,6 +366,8 @@ locals {
     "T3_ALLOW_DIRECT_LOGIN=${local.direct_login_flag}",
     "HYMN_PREVIEW_SLUG=${local.clean_preview_slug}",
     "HYMN_PREVIEW_PORT=${data.coder_parameter.preview_port.value}",
+    "HYMN_BLUEPRINT_PRESET=${data.coder_parameter.hymn_blueprint_preset.value}",
+    "HYMN_CLONED_FROM_SNAPSHOT_ID=${data.coder_parameter.hymn_cloned_from_snapshot_id.value}",
   ]
 
   gateway_env = local.is_gateway_mode ? [

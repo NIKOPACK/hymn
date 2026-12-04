@@ -3440,6 +3440,586 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/blueprints:
+    get:
+      operationId: listWorkspaceBlueprints
+      summary: List reusable workspace blueprints for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Workspace blueprints
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceBlueprintListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createWorkspaceBlueprint
+      summary: Create a reusable workspace blueprint template
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkspaceBlueprintRequest"
+      responses:
+        "201":
+          description: Workspace blueprint created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceBlueprint"
+        "400":
+          description: Invalid blueprint request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Blueprint name already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/blueprints/{blueprintId}:
+    patch:
+      operationId: updateWorkspaceBlueprint
+      summary: Update a workspace blueprint template
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: blueprintId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorkspaceBlueprintRequest"
+      responses:
+        "200":
+          description: Updated blueprint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceBlueprint"
+        "400":
+          description: Invalid blueprint update
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Blueprint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Blueprint name conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteWorkspaceBlueprint
+      summary: Delete a workspace blueprint template
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: blueprintId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Blueprint deleted
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Blueprint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/snapshots:
+    get:
+      operationId: listWorkspaceSnapshots
+      summary: List sanitized workspace handoff snapshots for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Workspace snapshots
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceSnapshotListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createWorkspaceSnapshot
+      summary: Freeze a zero-secret sanitized workspace snapshot for handoff or blueprint promotion
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkspaceSnapshotRequest"
+      responses:
+        "201":
+          description: Sanitized snapshot created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceSnapshot"
+        "400":
+          description: Invalid snapshot payload or size limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Source workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/snapshots/{snapshotId}/clone:
+    post:
+      operationId: cloneWorkspaceSnapshot
+      summary: Clone a sanitized snapshot into caller's personal My Desk with strict privilege and credential rebinding
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: snapshotId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloneWorkspaceSnapshotRequest"
+      responses:
+        "201":
+          description: Workspace cloned with caller-rebound ACL and model auth policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloneWorkspaceSnapshotResponse"
+        "400":
+          description: Invalid clone request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Snapshot not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Host memory budget exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace or authorization backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/snapshots/{snapshotId}/promote:
+    post:
+      operationId: promoteWorkspaceSnapshot
+      summary: Promote a verified zero-secret snapshot into a reusable team workspace blueprint
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: snapshotId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromoteSnapshotToBlueprintRequest"
+      responses:
+        "201":
+          description: Blueprint promoted from snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceBlueprint"
+        "400":
+          description: Invalid promotion request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Snapshot not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Blueprint name conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge:
+    get:
+      operationId: listWorkspaceIDESessions
+      summary: List local IDE bridge sessions for a personal workspace
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: IDE bridge sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceIDESessionListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createWorkspaceIDESession
+      summary: Create a short-lived zero-secret local IDE / SSH bridge session
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkspaceIDESessionRequest"
+      responses:
+        "201":
+          description: Ephemeral IDE bridge session issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateWorkspaceIDESessionResponse"
+        "400":
+          description: Invalid client kind or TTL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge/{sessionId}:
+    delete:
+      operationId: revokeWorkspaceIDESession
+      summary: Revoke an active local IDE bridge session
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Revoked IDE session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceIDESession"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace or session not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:
@@ -4178,6 +4758,9 @@ components:
       properties:
         branchName:
           type: string
+        blueprintId:
+          type: string
+          format: uuid
         cpuMillicores:
           type: integer
           format: int32
@@ -4236,6 +4819,12 @@ components:
           type: string
           format: uuid
         repoId:
+          type: string
+          format: uuid
+        blueprintId:
+          type: string
+          format: uuid
+        clonedFromSnapshotId:
           type: string
           format: uuid
         name:
@@ -4297,6 +4886,9 @@ components:
         branchName:
           type: string
         repoId:
+          type: string
+          format: uuid
+        blueprintId:
           type: string
           format: uuid
         cpuMillicores:
@@ -5865,6 +6457,470 @@ components:
         checkedAt:
           type: string
           format: date-time
+    BlueprintRolePreset:
+      type: string
+      enum:
+        - dev
+        - qa
+        - doc
+        - general
+    BlueprintAITools:
+      type: object
+      additionalProperties: false
+      properties:
+        t3Code:
+          type: boolean
+        skillshare:
+          type: boolean
+        claudeCode:
+          type: boolean
+        codex:
+          type: boolean
+    WorkspaceBlueprint:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - name
+        - rolePreset
+        - languageStacks
+        - exposedPorts
+        - aiTools
+        - sharedCachePaths
+        - cpuMillicores
+        - memoryMb
+        - idleTimeoutMinutes
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        rolePreset:
+          $ref: "#/components/schemas/BlueprintRolePreset"
+        languageStacks:
+          type: array
+          items:
+            type: string
+        exposedPorts:
+          type: array
+          items:
+            type: integer
+            format: int32
+        aiTools:
+          $ref: "#/components/schemas/BlueprintAITools"
+        sharedCachePaths:
+          type: array
+          items:
+            type: string
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+        sourceSnapshotId:
+          type: string
+          format: uuid
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WorkspaceBlueprintListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceBlueprint"
+    CreateWorkspaceBlueprintRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - rolePreset
+      properties:
+        name:
+          type: string
+        rolePreset:
+          $ref: "#/components/schemas/BlueprintRolePreset"
+        languageStacks:
+          type: array
+          items:
+            type: string
+        exposedPorts:
+          type: array
+          items:
+            type: integer
+            format: int32
+        aiTools:
+          $ref: "#/components/schemas/BlueprintAITools"
+        sharedCachePaths:
+          type: array
+          items:
+            type: string
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    UpdateWorkspaceBlueprintRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        rolePreset:
+          $ref: "#/components/schemas/BlueprintRolePreset"
+        languageStacks:
+          type: array
+          items:
+            type: string
+        exposedPorts:
+          type: array
+          items:
+            type: integer
+            format: int32
+        aiTools:
+          $ref: "#/components/schemas/BlueprintAITools"
+        sharedCachePaths:
+          type: array
+          items:
+            type: string
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    WorkspaceSnapshotStatus:
+      type: string
+      enum:
+        - ready
+        - promoted
+        - expired
+    WorkspaceSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - creatorMemberId
+        - branchName
+        - commitSha
+        - handoffNote
+        - dirtyDiffSummary
+        - untrackedFiles
+        - cachePaths
+        - sanitizedT3State
+        - strippedSecretPaths
+        - sizeBytes
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        sourceWorkspaceId:
+          type: string
+          format: uuid
+        creatorMemberId:
+          type: string
+          format: uuid
+        recipientMemberId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        commitSha:
+          type: string
+        handoffNote:
+          type: string
+        dirtyDiffSummary:
+          type: string
+        untrackedFiles:
+          type: array
+          items:
+            type: string
+        cachePaths:
+          type: array
+          items:
+            type: string
+        sanitizedT3State:
+          type: object
+          additionalProperties: true
+        strippedSecretPaths:
+          type: array
+          items:
+            type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        status:
+          $ref: "#/components/schemas/WorkspaceSnapshotStatus"
+        createdAt:
+          type: string
+          format: date-time
+    WorkspaceSnapshotListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceSnapshot"
+    CreateWorkspaceSnapshotRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        sourceWorkspaceId:
+          type: string
+          format: uuid
+        recipientMemberId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        commitSha:
+          type: string
+        handoffNote:
+          type: string
+        dirtyDiffSummary:
+          type: string
+        untrackedFiles:
+          type: array
+          items:
+            type: string
+        cachePaths:
+          type: array
+          items:
+            type: string
+        t3State:
+          type: object
+          additionalProperties: true
+        sizeBytes:
+          type: integer
+          format: int64
+    CloneWorkspaceSnapshotRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        blueprintId:
+          type: string
+          format: uuid
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    CloneWorkspaceSnapshotResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - workspace
+        - snapshot
+        - sleptWorkspaceIds
+        - reboundMemberId
+        - authorizedResourcePaths
+        - credentialMountPolicy
+        - directLoginAllowed
+        - staticCredentialCopyForbidden
+        - strippedSecretPaths
+      properties:
+        workspace:
+          $ref: "#/components/schemas/PersonalWorkspace"
+        snapshot:
+          $ref: "#/components/schemas/WorkspaceSnapshot"
+        sleptWorkspaceIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        reboundMemberId:
+          type: string
+          format: uuid
+        authorizedResourcePaths:
+          type: array
+          items:
+            type: string
+        credentialMountPolicy:
+          $ref: "#/components/schemas/CredentialMountPolicy"
+        directLoginAllowed:
+          type: boolean
+        staticCredentialCopyForbidden:
+          type: boolean
+        strippedSecretPaths:
+          type: array
+          items:
+            type: string
+    PromoteSnapshotToBlueprintRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - rolePreset
+      properties:
+        name:
+          type: string
+        rolePreset:
+          $ref: "#/components/schemas/BlueprintRolePreset"
+        languageStacks:
+          type: array
+          items:
+            type: string
+        exposedPorts:
+          type: array
+          items:
+            type: integer
+            format: int32
+        aiTools:
+          $ref: "#/components/schemas/BlueprintAITools"
+        sharedCachePaths:
+          type: array
+          items:
+            type: string
+        cpuMillicores:
+          type: integer
+          format: int32
+        memoryMb:
+          type: integer
+          format: int32
+        idleTimeoutMinutes:
+          type: integer
+          format: int32
+    IDEClientKind:
+      type: string
+      enum:
+        - vscode
+        - cursor
+        - jetbrains
+        - ssh_cli
+    WorkspaceIDESession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - workspaceId
+        - memberId
+        - clientKind
+        - expiresAt
+        - createdAt
+        - revoked
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        clientKind:
+          $ref: "#/components/schemas/IDEClientKind"
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    WorkspaceIDESessionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceIDESession"
+    CreateWorkspaceIDESessionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - clientKind
+      properties:
+        clientKind:
+          $ref: "#/components/schemas/IDEClientKind"
+        ttlMinutes:
+          type: integer
+          format: int32
+    CreateWorkspaceIDESessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - session
+        - sshCommand
+        - vscodeUri
+        - cursorUri
+        - jetbrainsUri
+        - expiresAt
+        - zeroSecretVerified
+        - mountedSecretPaths
+      properties:
+        session:
+          $ref: "#/components/schemas/WorkspaceIDESession"
+        sshCommand:
+          type: string
+        vscodeUri:
+          type: string
+        cursorUri:
+          type: string
+        jetbrainsUri:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        zeroSecretVerified:
+          type: boolean
+        mountedSecretPaths:
+          type: array
+          items:
+            type: string
     Error:
       type: object
       additionalProperties: false

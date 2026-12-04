@@ -190,9 +190,29 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 		}
 	}
 
+	blueprintID := ""
+	blueprintPreset := ""
 	cpuMillicores := int32(2000)
 	memoryMB := int32(2048)
 	idleTimeout := int32(30)
+	if request.Body.BlueprintId != nil {
+		blueprintID = request.Body.BlueprintId.String()
+		bp, bpCode, bpMsg, bpStatus := s.resolveBlueprintForLaunch(ctx, teamID, blueprintID)
+		if bpStatus != http.StatusOK {
+			switch bpStatus {
+			case http.StatusForbidden:
+				return CreateWorkspace403JSONResponse{Code: bpCode, Message: bpMsg}, nil
+			case http.StatusBadRequest:
+				return CreateWorkspace400JSONResponse{Code: bpCode, Message: bpMsg}, nil
+			default:
+				return CreateWorkspace503JSONResponse{Code: bpCode, Message: bpMsg}, nil
+			}
+		}
+		blueprintPreset = bp.RolePreset
+		cpuMillicores = bp.CPUMillicores
+		memoryMB = bp.MemoryMB
+		idleTimeout = bp.IdleTimeoutMinutes
+	}
 	if request.Body.CpuMillicores != nil {
 		cpuMillicores = *request.Body.CpuMillicores
 	}
@@ -211,14 +231,18 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 
 	ws, sleptIDs, code, msg, launchStatus := s.provisionAndStartWorkspace(
 		ctx,
-		teamID,
-		member.ID,
-		repoID,
-		wsName,
-		branchName,
-		cpuMillicores,
-		memoryMB,
-		idleTimeout,
+		provisionWorkspaceOptions{
+			TeamID:             teamID,
+			MemberID:           member.ID,
+			RepoID:             repoID,
+			BlueprintID:        blueprintID,
+			BlueprintPreset:    blueprintPreset,
+			Name:               wsName,
+			BranchName:         branchName,
+			CPUMillicores:      cpuMillicores,
+			MemoryMB:           memoryMB,
+			IdleTimeoutMinutes: idleTimeout,
+		},
 	)
 	if launchStatus != http.StatusCreated {
 		switch launchStatus {
@@ -533,17 +557,33 @@ func (s *Server) HeartbeatWorkspace(ctx context.Context, request HeartbeatWorksp
 	return HeartbeatWorkspace200JSONResponse(toAPIWorkspace(updated)), nil
 }
 
+type provisionWorkspaceOptions struct {
+	TeamID               string
+	MemberID             string
+	RepoID               string
+	BlueprintID          string
+	BlueprintPreset      string
+	ClonedFromSnapshotID string
+	Name                 string
+	BranchName           string
+	CPUMillicores        int32
+	MemoryMB             int32
+	IdleTimeoutMinutes   int32
+}
+
 func (s *Server) provisionAndStartWorkspace(
 	ctx context.Context,
-	teamID string,
-	memberID string,
-	repoID string,
-	name string,
-	branchName string,
-	cpuMillicores int32,
-	memoryMB int32,
-	idleTimeout int32,
+	opts provisionWorkspaceOptions,
 ) (store.WorkspaceRecord, []string, ErrorCode, string, int) {
+	teamID := opts.TeamID
+	memberID := opts.MemberID
+	repoID := opts.RepoID
+	name := opts.Name
+	branchName := opts.BranchName
+	cpuMillicores := opts.CPUMillicores
+	memoryMB := opts.MemoryMB
+	idleTimeout := opts.IdleTimeoutMinutes
+
 	modelAuthCfg, authErr := s.repo.GetTeamModelAuth(ctx, teamID)
 	if authErr != nil {
 		return store.WorkspaceRecord{}, nil, SOURCEUNAVAILABLE, "failed to load team model auth configuration", http.StatusServiceUnavailable
@@ -557,6 +597,8 @@ func (s *Server) provisionAndStartWorkspace(
 		TeamID:                     teamID,
 		MemberID:                   memberID,
 		RepoID:                     repoID,
+		BlueprintID:                opts.BlueprintID,
+		ClonedFromSnapshotID:       opts.ClonedFromSnapshotID,
 		Name:                       name,
 		BranchName:                 branchName,
 		Status:                     string(WorkspaceStatusCreating),
@@ -612,16 +654,18 @@ func (s *Server) provisionAndStartWorkspace(
 	}
 
 	inst, err := s.workspaceAdapter.Provision(ctx, workspace.ProvisionRequest{
-		TeamID:             teamID,
-		MemberID:           memberID,
-		WorkspaceID:        created.ID,
-		Name:               created.Name,
-		RepoRemoteURL:      repoURL,
-		BranchName:         branchName,
-		CPUMillicores:      cpuMillicores,
-		MemoryMB:           memoryMB,
-		IdleTimeoutMinutes: idleTimeout,
-		HarnessSpec:        spec,
+		TeamID:               teamID,
+		MemberID:             memberID,
+		WorkspaceID:          created.ID,
+		Name:                 created.Name,
+		RepoRemoteURL:        repoURL,
+		BranchName:           branchName,
+		BlueprintPreset:      opts.BlueprintPreset,
+		ClonedFromSnapshotID: opts.ClonedFromSnapshotID,
+		CPUMillicores:        cpuMillicores,
+		MemoryMB:             memoryMB,
+		IdleTimeoutMinutes:   idleTimeout,
+		HarnessSpec:          spec,
 	})
 	if err != nil {
 		_, _ = s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{

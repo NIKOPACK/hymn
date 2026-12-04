@@ -16,6 +16,8 @@ INSERT INTO hymn.personal_workspaces (
     team_id,
     member_id,
     repo_id,
+    blueprint_id,
+    cloned_from_snapshot_id,
     name,
     branch_name,
     status,
@@ -29,16 +31,19 @@ INSERT INTO hymn.personal_workspaces (
     memory_mb,
     idle_timeout_minutes
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id
 `
 
 type CreatePersonalWorkspaceParams struct {
 	TeamID                     pgtype.UUID `json:"team_id"`
 	MemberID                   pgtype.UUID `json:"member_id"`
 	RepoID                     pgtype.UUID `json:"repo_id"`
+	BlueprintID                pgtype.UUID `json:"blueprint_id"`
+	ClonedFromSnapshotID       pgtype.UUID `json:"cloned_from_snapshot_id"`
 	Name                       string      `json:"name"`
 	BranchName                 string      `json:"branch_name"`
 	Status                     string      `json:"status"`
@@ -58,6 +63,8 @@ func (q *Queries) CreatePersonalWorkspace(ctx context.Context, arg CreatePersona
 		arg.TeamID,
 		arg.MemberID,
 		arg.RepoID,
+		arg.BlueprintID,
+		arg.ClonedFromSnapshotID,
 		arg.Name,
 		arg.BranchName,
 		arg.Status,
@@ -93,6 +100,8 @@ func (q *Queries) CreatePersonalWorkspace(ctx context.Context, arg CreatePersona
 		&i.LastSleptAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
 	)
 	return i, err
 }
@@ -100,7 +109,8 @@ func (q *Queries) CreatePersonalWorkspace(ctx context.Context, arg CreatePersona
 const findMemberWorkspaceByBranch = `-- name: FindMemberWorkspaceByBranch :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1 AND member_id = $2 AND branch_name = $3
 ORDER BY updated_at DESC
@@ -137,6 +147,8 @@ func (q *Queries) FindMemberWorkspaceByBranch(ctx context.Context, arg FindMembe
 		&i.LastSleptAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
 	)
 	return i, err
 }
@@ -144,7 +156,8 @@ func (q *Queries) FindMemberWorkspaceByBranch(ctx context.Context, arg FindMembe
 const getPersonalWorkspace = `-- name: GetPersonalWorkspace :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1 AND id = $2
 `
@@ -178,6 +191,8 @@ func (q *Queries) GetPersonalWorkspace(ctx context.Context, arg GetPersonalWorks
 		&i.LastSleptAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
 	)
 	return i, err
 }
@@ -185,7 +200,8 @@ func (q *Queries) GetPersonalWorkspace(ctx context.Context, arg GetPersonalWorks
 const listIdleRunningWorkspaces = `-- name: ListIdleRunningWorkspaces :many
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE status = 'running'
   AND last_active_at + make_interval(mins => idle_timeout_minutes) <= $1
@@ -222,6 +238,8 @@ func (q *Queries) ListIdleRunningWorkspaces(ctx context.Context, lastActiveAt pg
 			&i.LastSleptAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.BlueprintID,
+			&i.ClonedFromSnapshotID,
 		); err != nil {
 			return nil, err
 		}
@@ -236,7 +254,8 @@ func (q *Queries) ListIdleRunningWorkspaces(ctx context.Context, lastActiveAt pg
 const listRunningWorkspacesLRU = `-- name: ListRunningWorkspacesLRU :many
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE status = 'running'
 ORDER BY last_active_at ASC, id ASC
@@ -272,6 +291,8 @@ func (q *Queries) ListRunningWorkspacesLRU(ctx context.Context) ([]HymnPersonalW
 			&i.LastSleptAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.BlueprintID,
+			&i.ClonedFromSnapshotID,
 		); err != nil {
 			return nil, err
 		}
@@ -286,7 +307,8 @@ func (q *Queries) ListRunningWorkspacesLRU(ctx context.Context) ([]HymnPersonalW
 const listTeamWorkspaces = `-- name: ListTeamWorkspaces :many
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1
 ORDER BY updated_at DESC, id ASC
@@ -322,6 +344,8 @@ func (q *Queries) ListTeamWorkspaces(ctx context.Context, teamID pgtype.UUID) ([
 			&i.LastSleptAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.BlueprintID,
+			&i.ClonedFromSnapshotID,
 		); err != nil {
 			return nil, err
 		}
@@ -353,7 +377,8 @@ SET last_active_at = now(),
 WHERE team_id = $1 AND id = $2
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id
 `
 
 type TouchWorkspaceHeartbeatParams struct {
@@ -385,6 +410,8 @@ func (q *Queries) TouchWorkspaceHeartbeat(ctx context.Context, arg TouchWorkspac
 		&i.LastSleptAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
 	)
 	return i, err
 }
@@ -398,7 +425,8 @@ SET cpu_millicores = $3,
 WHERE team_id = $1 AND id = $2
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id
 `
 
 type UpdateWorkspaceLimitsParams struct {
@@ -439,6 +467,8 @@ func (q *Queries) UpdateWorkspaceLimits(ctx context.Context, arg UpdateWorkspace
 		&i.LastSleptAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
 	)
 	return i, err
 }
@@ -456,7 +486,8 @@ SET status = $3,
 WHERE team_id = $1 AND id = $2
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id
 `
 
 type UpdateWorkspaceStateParams struct {
@@ -501,6 +532,8 @@ func (q *Queries) UpdateWorkspaceState(ctx context.Context, arg UpdateWorkspaceS
 		&i.LastSleptAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
 	)
 	return i, err
 }

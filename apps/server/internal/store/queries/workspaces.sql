@@ -3,6 +3,8 @@ INSERT INTO hymn.personal_workspaces (
     team_id,
     member_id,
     repo_id,
+    blueprint_id,
+    cloned_from_snapshot_id,
     name,
     branch_name,
     status,
@@ -16,15 +18,17 @@ INSERT INTO hymn.personal_workspaces (
     memory_mb,
     idle_timeout_minutes
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at;
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id;
 
 -- name: ListTeamWorkspaces :many
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1
 ORDER BY updated_at DESC, id ASC;
@@ -32,14 +36,16 @@ ORDER BY updated_at DESC, id ASC;
 -- name: GetPersonalWorkspace :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1 AND id = $2;
 
 -- name: FindMemberWorkspaceByBranch :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1 AND member_id = $2 AND branch_name = $3
 ORDER BY updated_at DESC
@@ -58,7 +64,8 @@ SET status = $3,
 WHERE team_id = $1 AND id = $2
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at;
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id;
 
 -- name: UpdateWorkspaceLimits :one
 UPDATE hymn.personal_workspaces
@@ -69,7 +76,8 @@ SET cpu_millicores = $3,
 WHERE team_id = $1 AND id = $2
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at;
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id;
 
 -- name: TouchWorkspaceHeartbeat :one
 UPDATE hymn.personal_workspaces
@@ -78,7 +86,8 @@ SET last_active_at = now(),
 WHERE team_id = $1 AND id = $2
 RETURNING id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
           external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at;
+          cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+          blueprint_id, cloned_from_snapshot_id;
 
 -- name: SumRunningWorkspaceMemoryMB :one
 SELECT COALESCE(SUM(memory_mb), 0)::BIGINT AS total_memory_mb
@@ -88,7 +97,8 @@ WHERE status = 'running';
 -- name: ListRunningWorkspacesLRU :many
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE status = 'running'
 ORDER BY last_active_at ASC, id ASC;
@@ -96,7 +106,8 @@ ORDER BY last_active_at ASC, id ASC;
 -- name: ListIdleRunningWorkspaces :many
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
-       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE status = 'running'
   AND last_active_at + make_interval(mins => idle_timeout_minutes) <= $1

@@ -183,6 +183,8 @@ type HymnPersonalWorkspace struct {
 	LastSleptAt                pgtype.Timestamptz `json:"last_slept_at"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	BlueprintID                pgtype.UUID        `json:"blueprint_id"`
+	ClonedFromSnapshotID       pgtype.UUID        `json:"cloned_from_snapshot_id"`
 }
 
 type HymnPreviewArtifact struct {
@@ -314,4 +316,53 @@ type HymnUser struct {
 	DisplayName  string             `json:"display_name"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	PasswordHash string             `json:"password_hash"`
+}
+
+type HymnWorkspaceBlueprint struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	Name               string             `json:"name"`
+	RolePreset         string             `json:"role_preset"`
+	LanguageStacks     []string           `json:"language_stacks"`
+	ExposedPorts       []int32            `json:"exposed_ports"`
+	AiToolsJson        []byte             `json:"ai_tools_json"`
+	SharedCachePaths   []string           `json:"shared_cache_paths"`
+	CpuMillicores      int32              `json:"cpu_millicores"`
+	MemoryMb           int32              `json:"memory_mb"`
+	IdleTimeoutMinutes int32              `json:"idle_timeout_minutes"`
+	SourceSnapshotID   pgtype.UUID        `json:"source_snapshot_id"`
+	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnWorkspaceIdeSession struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	MemberID    pgtype.UUID        `json:"member_id"`
+	ClientKind  string             `json:"client_kind"`
+	TokenHash   string             `json:"token_hash"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnWorkspaceSnapshot struct {
+	ID                   pgtype.UUID        `json:"id"`
+	TeamID               pgtype.UUID        `json:"team_id"`
+	SourceWorkspaceID    pgtype.UUID        `json:"source_workspace_id"`
+	CreatorMemberID      pgtype.UUID        `json:"creator_member_id"`
+	RecipientMemberID    pgtype.UUID        `json:"recipient_member_id"`
+	BranchName           string             `json:"branch_name"`
+	CommitSha            string             `json:"commit_sha"`
+	HandoffNote          string             `json:"handoff_note"`
+	DirtyDiffSummary     string             `json:"dirty_diff_summary"`
+	UntrackedFiles       []string           `json:"untracked_files"`
+	CachePaths           []string           `json:"cache_paths"`
+	SanitizedT3StateJson []byte             `json:"sanitized_t3_state_json"`
+	StrippedSecretPaths  []string           `json:"stripped_secret_paths"`
+	SizeBytes            int64              `json:"size_bytes"`
+	Status               string             `json:"status"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
