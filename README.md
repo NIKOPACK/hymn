@@ -1,7 +1,7 @@
 # Hymn — AI-Native Team Workbench
 
 > 面向中小研发团队的**开源 AI 原生云端开发与协作平台**（v3.0 极简定稿版：聚焦“帮助团队进行协作开发，更好地利用 AI”，贯彻 **“一切从简 · 默认人人平权 · 按需分配点亮”**）。  
-> 一条 `docker compose up -d` 启动完整闭环：35 项锁定能力中 **25 项默认无（按需 1 键开启）**，支持**零迁仓直连 GitHub / GitLab 或内置 Forgejo**、**BYOS 订阅防账单休克 / LiteLLM 受控网关双轨可选**，v0.1 聚焦 10 项核心尖刀能力做到 Linear 级细腻手感。
+> 一条 `docker compose up -d` 启动完整闭环：35 项锁定能力中 **25 项默认无（按需 1 键开启）**，支持**零迁仓直连 GitHub / GitLab 或内置 Forgejo**、**BYOS 订阅防账单休克 / LiteLLM 受控网关双轨可选**。当前 **`v0.3.0`** 已全部交付 **35 / 35 项锁定能力**（10 项 v0.1 Day-0 核心能力 + 13 项 v0.2 按需安全治理、蓝图快照、QA 抓 Bug 与交付门禁能力 + 12 项 v0.3 高阶协同、Bot 成员、异构双盲证据卡、Doc 检查与上线回滚能力）。
 
 ---
 
@@ -51,24 +51,29 @@ AI 时代下，团队研发的瓶颈已经从“个人敲代码速度”转移�
 
 ---
 
-## 快速启动（v0.1 Compose + Coder 工位）
+## 快速启动（v0.3.0 Compose + Coder 工位）
+
+> 详细能力交付清单见 [`FEATURE_MAP.md`](./FEATURE_MAP.md)：
+> - **v0.1（10 项默认开启）**：团队空间与认证、双轨模型鉴权、任务板与一键拉分支开桌、`My Desk` 云工位与休眠限额、分支竞技场对比/图钉/投票与一键采纳清理。
+> - **v0.2（13 项按需点亮，Slice 4–8 + 安全加固）**：Tree ACL 与资源连线拓扑图、零密钥 SSH/SQL AST/容器/HTTP 代理与预算环、内网本地 LLM、工位蓝图/零密钥快照交接/工位级隔离 IDE 隧道、混合移动/桌面 CI 产物（含可扫二维码）、QA 视图与抓 Bug 浮球（端口 `3774` 自动注入）、积木流水线轨道与 DCO 签名门禁。
+> - **v0.3.0（12 项全部已交付，Slice 9–14）**：`skillshare` 同步、AI 语境保鲜、高危实时审批、实时文件车道防撞、混合方案融合、免登录评审链接、`rrweb` 回放、Bug 喂给 AI 修复、团队 Bot 成员、异构双盲信任证据卡、Doc 检查与上线回滚门禁。
 
 ```bash
 git clone <repository-url>
 cd TEAM
 cp .env.example .env
-# 可选：生成主密钥（保存加密仓库 Access Token 前必填）
+# 可选：生成主密钥（保存加密仓库 Access Token 或零密钥托管资源前必填）
 # openssl rand -base64 32
 make up
 ```
 
 启动后访问单一入口 `http://localhost`（Traefik 自动反代主站及 `*.preview.localhost` 分支预览）：
-- `*.preview.<HYMN_DOMAIN>` 运行中预览容器由 Traefik Docker 标签接管（返回预览并附加 `X-Hymn-Preview: true`），未启动或已回收分支由 Hymn 控制面 Fail-Closed 返回 `503`（`X-Hymn-Preview-Fallback: true`）。
+- `*.preview.<HYMN_DOMAIN>` 运行中预览容器由 Traefik Docker 标签接管（返回预览并附加 `X-Hymn-Preview: true`，Coder 工位预览经 `:3774` 代理自动注入抓 Bug 浮球 SDK），未启动或已回收分支由 Hymn 控制面 Fail-Closed 返回 `503`（`X-Hymn-Preview-Fallback: true`）。
 - 如需 HTTPS 与泛域名 DNS-01 通配证书，可叠加生产覆盖文件：
   `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.tls.yml --env-file .env up -d`
-- 如需启用 Coder 云端工位 (`hymn-my-desk`)：
+- 如需启用 Coder 云端工位 (`hymn-my-desk:v0.2`)：
   `docker compose -f deploy/docker-compose.yml --profile workspaces --env-file .env up -d && make coder-template-push`
-- 运行完整 Docker Compose + Traefik + PostgreSQL 17 端到端冒烟测试：
+- 运行完整 Docker Compose + Traefik + PostgreSQL 17 端到端冒烟测试（覆盖 v0.1 + v0.2 核心 API 与全量真库迁移）：
   `make smoke-compose`
 
 启动后通过浏览器访问单一入口地址即可完成**注册登录 → 10 秒创建自己的 Team（团队空间 `Team Space`）或受邀加入团队**，即刻开始任务协作、`My Desk` 开发、分支比选采纳与成员切换（支持多团队严格隔离）。

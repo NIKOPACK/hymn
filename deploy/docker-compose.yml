@@ -53,8 +53,10 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      HYMN_VERSION: ${HYMN_VERSION:-0.3.0}
       HYMN_HTTP_ADDR: ${HYMN_HTTP_ADDR:-:8080}
       HYMN_DOMAIN: ${HYMN_DOMAIN:-localhost}
+      HYMN_SESSION_TTL_HOURS: ${HYMN_SESSION_TTL_HOURS:-168}
       HYMN_DATABASE_URL: ${HYMN_COMPOSE_DATABASE_URL:-postgres://${POSTGRES_USER:-hymn}:${POSTGRES_PASSWORD:-hymn_dev_password}@postgres:5432/${POSTGRES_DB:-hymn}?sslmode=disable}
       HYMN_REGISTRATION_MODE: ${HYMN_REGISTRATION_MODE:-invite_only}
       HYMN_TRUSTED_ORIGINS: ${HYMN_TRUSTED_ORIGINS:-}
@@ -69,8 +71,9 @@ services:
       HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB: ${HYMN_WORKSPACE_MAX_TOTAL_MEMORY_MB:-6144}
       HYMN_FORGEJO_BASE_URL: ${HYMN_FORGEJO_BASE_URL:-}
     networks:
-      - hymn_net
-      - hymn_db_net
+      hymn_net:
+        aliases: [hymn-svc-hymn]
+      hymn_db_net: {}
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${HYMN_DOCKER_NETWORK:-hymn_net}"
@@ -98,8 +101,9 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./coder/hymn-my-desk:/opt/hymn/templates/hymn-my-desk:ro
     networks:
-      - hymn_net
-      - hymn_db_net
+      hymn_net:
+        aliases: [hymn-svc-coder]
+      hymn_db_net: {}
 
   litellm:
     profiles: ["litellm"]
@@ -112,10 +116,11 @@ services:
       - "127.0.0.1:${LITELLM_PORT:-4000}:4000"
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-hymn}:${POSTGRES_PASSWORD:-hymn_dev_password}@postgres:5432/litellm
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-hymn-change-me}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
     networks:
-      - hymn_net
-      - hymn_db_net
+      hymn_net:
+        aliases: [hymn-svc-litellm]
+      hymn_db_net: {}
 
   forgejo:
     profiles: ["forgejo"]
@@ -135,8 +140,9 @@ services:
     volumes:
       - forgejo_data:/data
     networks:
-      - hymn_net
-      - hymn_db_net
+      hymn_net:
+        aliases: [hymn-svc-forgejo]
+      hymn_db_net: {}
 
 networks:
   hymn_net:

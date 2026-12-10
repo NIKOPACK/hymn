@@ -6,10 +6,13 @@ http:
           X-Hymn-Preview: "true"
           X-Robots-Tag: "noindex, nofollow"
     # Opt-in Bug Floating Ball (F5.2) integration for *.preview.<HYMN_DOMAIN>:
-    # Preview apps or an optional Traefik response-rewriter plugin can include:
-    #   <script src="http(s)://<HYMN_DOMAIN>/api/v1/bug-ball/sdk.js?teamId=<TEAM_UUID>&slug=<PREVIEW_SLUG>" defer></script>
-    # When bug_floating_ball is disabled on the team, /api/v1/bug-ball/sdk.js returns HTTP 200
-    # with only `/* hymn bug_floating_ball disabled */` (zero runtime overhead).
+    # 1. Coder workspace previews launched via hymn-my-desk inject the SDK automatically via preview proxy/runtime,
+    #    and static/Docker previews may embed:
+    #      <script src="http(s)://<HYMN_DOMAIN>/api/v1/bug-ball/sdk.js?teamId=<TEAM_UUID>&slug=<PREVIEW_SLUG>" defer></script>
+    # 2. The Hymn control plane enables credentialed CORS + CSRF exception strictly on
+    #    OPTIONS/POST /api/v1/teams/{teamId}/bugs for validated *.preview.<HYMN_DOMAIN> origins.
+    # 3. When bug_floating_ball is disabled on the team, /api/v1/bug-ball/sdk.js returns HTTP 200
+    #    with only `/* hymn bug_floating_ball disabled */` (zero runtime overhead).
 
   routers:
     # Low-priority wildcard fallback for *.preview.<HYMN_DOMAIN>.
