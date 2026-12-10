@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 interface KeyboardShortcutsOptions {
   enabled: boolean;
+  triageOpen: boolean;
   onToggleCommandPalette: () => void;
   onNavigateDesk: () => void;
   onNavigateArena: () => void;
@@ -55,6 +56,12 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
       const prev = chordRef.current;
 
       if (prev !== null && prev.key === "g" && now - prev.at < 800) {
+        if (options.triageOpen && /^[1-4]$/.test(lower)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          chordRef.current = null;
+          return;
+        }
         if (lower === "1") {
           event.preventDefault();
           chordRef.current = null;
@@ -87,6 +94,11 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
       }
 
       if (lower === "c" && options.onCreateTask !== undefined) {
+        // Suppress global task-creation modal whenever any modal dialog (top-level or feature-local) is already open.
+        if (document.querySelector('[role="dialog"][aria-modal="true"]') !== null) {
+          chordRef.current = null;
+          return;
+        }
         event.preventDefault();
         chordRef.current = null;
         options.onCreateTask();
@@ -96,9 +108,10 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions): void {
       chordRef.current = null;
     };
 
-    window.addEventListener("keydown", handleKeyDown);
+    // Resolve navigation chords before a dialog can interpret their final digit as a decision.
+    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [options]);
 }

@@ -8,14 +8,16 @@ import { useCallback, useMemo, useState } from "react";
 import { apiClient, extractApiErrorMessage } from "../api/client.ts";
 import {
   hasCapability,
-  type AclPermission,
   type AuthSessionResponse,
   type EffectivePermission,
   type Team,
 } from "../api/types.ts";
 import { AccessResourceMapView } from "../features/access/AccessResourceMapView.tsx";
+import { HighRiskApprovalOverlay } from "../features/approvals/HighRiskApprovalOverlay.tsx";
+import { TriageInboxDrawer } from "../features/approvals/TriageInboxDrawer.tsx";
 import { AuthScreen } from "../features/auth/AuthScreen.tsx";
 import { BranchArenaView } from "../features/arena/BranchArenaView.tsx";
+import { PublicReviewView } from "../features/arena/PublicReviewView.tsx";
 import {
   BugCaptureModal,
   BugDetailDrawer,
@@ -38,6 +40,7 @@ import {
 } from "../features/tasks/TaskBoardView.tsx";
 import { TeamSwitcher } from "../features/teams/TeamSwitcher.tsx";
 import type { BugReportContext } from "../shared/bugs.ts";
+import { dispatchCloseFeatureModals } from "../shared/hooks/useCloseFeatureModals.ts";
 import { useKeyboardShortcuts } from "../shared/hooks/useKeyboardShortcuts.ts";
 import { BudgetRing } from "../shared/ui/BudgetRing.tsx";
 import {
@@ -46,6 +49,7 @@ import {
 } from "../shared/ui/CommandPalette.tsx";
 import {
   ArenaIcon,
+  BellIcon,
   CloseIcon,
   CommandIcon,
   DeskIcon,
@@ -59,30 +63,25 @@ type ViewKey = "desk" | "arena" | "access" | "pipelines";
 type ArenaSubView = "tasks" | "arena";
 type TeamModalMode = "create" | "join" | null;
 
-function findEffectivePermission(
+function hasEffectiveViewAccess(
   items: ReadonlyArray<EffectivePermission> | undefined,
   targetPath: string,
-): AclPermission | null {
+): boolean {
   if (items === undefined || items.length === 0) {
-    return null;
+    return false;
   }
   const byPath = new Map(items.map((it) => [it.nodePath, it.permission]));
-  let cur = targetPath;
-  while (cur !== "") {
-    const match = byPath.get(cur);
-    if (match !== undefined) {
-      return match;
-    }
-    if (cur === "/team" || cur === "/") {
-      break;
-    }
-    const idx = cur.lastIndexOf("/");
-    if (idx <= 0) {
-      break;
-    }
-    cur = cur.slice(0, idx);
+  const direct = byPath.get(targetPath);
+  if (direct !== undefined) {
+    return direct !== "deny";
   }
-  return null;
+  if (targetPath === "/team/governance/acl") {
+    const gov = byPath.get("/team/governance");
+    if (gov !== undefined) {
+      return gov !== "deny";
+    }
+  }
+  return false;
 }
 
 class UnauthenticatedError extends Error {
@@ -147,6 +146,8 @@ function AuthenticatedShell({
     bugId: string | null;
     taskId: string | null;
   } | null>(null);
+  const [triageOpen, setTriageOpen] = useState(false);
+  const [dismissedOverlayIds, setDismissedOverlayIds] = useState<string[]>([]);
 
   const activeTeam: Team | undefined = useMemo(() => {
     if (session.teams.length === 0) {
@@ -175,12 +176,42 @@ function AuthenticatedShell({
   const pipelinesEnabled =
     activeTeam !== undefined &&
     (hasCapability(activeTeam, "pipeline_track") ||
-      hasCapability(activeTeam, "dco_gate"));
+      hasCapability(activeTeam, "dco_gate") ||
+      hasCapability(activeTeam, "doc_check") ||
+      hasCapability(activeTeam, "release_gate_rollback") ||
+      hasCapability(activeTeam, "trust_proof_card"));
   const modelAuthEnabled =
     activeTeam !== undefined && hasCapability(activeTeam, "model_auth_core");
   const blueprintsEnabled =
     activeTeam !== undefined &&
     hasCapability(activeTeam, "workspace_blueprints");
+  const skillshareEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "skillshare_sync");
+  const highRiskApprovalEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "high_risk_approval");
+  const snapshotHandoffEnabled =
+    activeTeam !== undefined &&
+    hasCapability(activeTeam, "workspace_snapshot_handoff");
+  const bugBallEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "bug_floating_ball");
+  const qaDeskEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "qa_desk_view");
+  const rrwebReplayEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "rrweb_replay");
+  const bugToAiFixEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "bug_to_ai_fix");
+  const teamBotsEnabled =
+    activeTeam !== undefined && hasCapability(activeTeam, "team_bots");
+  const releaseGateEnabled =
+    activeTeam !== undefined &&
+    hasCapability(activeTeam, "release_gate_rollback");
+  const triageEnabled =
+    highRiskApprovalEnabled ||
+    snapshotHandoffEnabled ||
+    bugBallEnabled ||
+    qaDeskEnabled ||
+    teamBotsEnabled ||
+    releaseGateEnabled;
 
   const callerEffectiveQuery = useQuery({
     queryKey: [
@@ -188,10 +219,7 @@ function AuthenticatedShell({
       activeTeam?.id ?? "",
       activeTeam?.currentMemberId ?? "",
     ],
-    enabled:
-      activeTeam !== undefined &&
-      activeTeam.aclMode === "tree_acl" &&
-      accessEnabled,
+    enabled: activeTeam !== undefined && activeTeam.aclMode === "tree_acl",
     queryFn: async () => {
       if (activeTeam === undefined) {
         return null;
@@ -203,7 +231,12 @@ function AuthenticatedShell({
         },
       });
       if (!res.response.ok || res.data === undefined) {
-        return null;
+        throw new Error(
+          extractApiErrorMessage(
+            res.error,
+            "Failed to load effective permissions",
+          ),
+        );
       }
       return res.data;
     },
@@ -213,25 +246,25 @@ function AuthenticatedShell({
   const shouldClipByTreeACL =
     activeTeam !== undefined &&
     activeTeam.aclMode === "tree_acl" &&
-    callerItems !== undefined;
+    (!activeTeam.currentMemberIsOwner || callerItems !== undefined);
 
   const canSeeDesk =
     deskEnabled &&
     (!shouldClipByTreeACL ||
-      findEffectivePermission(callerItems, "/team/workspaces") !== "deny");
+      hasEffectiveViewAccess(callerItems, "/team/workspaces"));
   const canSeeArena =
     view2Enabled &&
     (!shouldClipByTreeACL ||
-      findEffectivePermission(callerItems, "/team/code") !== "deny");
+      hasEffectiveViewAccess(callerItems, "/team/code"));
   const canSeeAccess =
     accessEnabled &&
     (!shouldClipByTreeACL ||
-      findEffectivePermission(callerItems, "/team/resources") !== "deny" ||
-      findEffectivePermission(callerItems, "/team/governance/acl") !== "deny");
+      hasEffectiveViewAccess(callerItems, "/team/resources") ||
+      hasEffectiveViewAccess(callerItems, "/team/governance/acl"));
   const canSeePipelines =
     pipelinesEnabled &&
     (!shouldClipByTreeACL ||
-      findEffectivePermission(callerItems, "/team/delivery") !== "deny");
+      hasEffectiveViewAccess(callerItems, "/team/delivery"));
 
   const effectiveView: ViewKey | null = useMemo(() => {
     if (activeView === "desk" && canSeeDesk) {
@@ -313,12 +346,60 @@ function AuthenticatedShell({
     },
   });
 
+  const triageQuery = useQuery({
+    queryKey: ["team-triage", activeTeam?.id ?? ""],
+    enabled: activeTeam !== undefined && triageEnabled,
+    refetchInterval: highRiskApprovalEnabled ? 15000 : false,
+    queryFn: async () => {
+      if (activeTeam === undefined) {
+        return { pendingApprovalsCount: 0, items: [] };
+      }
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/triage", {
+        params: { path: { teamId: activeTeam.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load triage inbox"),
+        );
+      }
+      if (!Array.isArray(res.data.items)) {
+        return { pendingApprovalsCount: 0, items: [] };
+      }
+      return res.data;
+    },
+  });
+
+  const approvalsQuery = useQuery({
+    queryKey: ["team-approvals", activeTeam?.id ?? ""],
+    enabled: activeTeam !== undefined && highRiskApprovalEnabled,
+    refetchInterval: highRiskApprovalEnabled ? 15000 : false,
+    queryFn: async () => {
+      if (activeTeam === undefined) {
+        return [];
+      }
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/approvals", {
+        params: { path: { teamId: activeTeam.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load approval requests"),
+        );
+      }
+      if (!Array.isArray(res.data.items)) {
+        return [];
+      }
+      return res.data.items;
+    },
+  });
+
   const handleSelectTeam = useCallback(
     (teamId: string) => {
       setSelectedTeamId(teamId);
       setSelectedWorkspaceId(null);
       setBugCaptureCtx(null);
       setBugDetailTarget(null);
+      setTriageOpen(false);
+      setDismissedOverlayIds([]);
       writeStoredTeamId(session.user.id, teamId);
       void queryClient.invalidateQueries({ queryKey: ["team-members"] });
       void queryClient.invalidateQueries({ queryKey: ["team-invites"] });
@@ -343,6 +424,24 @@ function AuthenticatedShell({
       void queryClient.invalidateQueries({ queryKey: ["bug-by-task"] });
       void queryClient.invalidateQueries({ queryKey: ["team-pipelines"] });
       void queryClient.invalidateQueries({ queryKey: ["dco-checks"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-triage"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-approvals"] });
+      void queryClient.invalidateQueries({ queryKey: ["skillshare-config"] });
+      void queryClient.invalidateQueries({ queryKey: ["skillshare-audits"] });
+      void queryClient.invalidateQueries({ queryKey: ["context-freshness"] });
+      void queryClient.invalidateQueries({ queryKey: ["file-lanes"] });
+      void queryClient.invalidateQueries({ queryKey: ["arena-syntheses"] });
+      void queryClient.invalidateQueries({ queryKey: ["arena-share-links"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-guest-feedback"],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["team-bots"] });
+      void queryClient.invalidateQueries({ queryKey: ["bot-jobs"] });
+      void queryClient.invalidateQueries({ queryKey: ["rule-proposals"] });
+      void queryClient.invalidateQueries({ queryKey: ["proof-cards"] });
+      void queryClient.invalidateQueries({ queryKey: ["doc-check-rules"] });
+      void queryClient.invalidateQueries({ queryKey: ["doc-check-results"] });
+      void queryClient.invalidateQueries({ queryKey: ["team-releases"] });
     },
     [queryClient, session.user.id],
   );
@@ -391,6 +490,8 @@ function AuthenticatedShell({
     setSettingsOpen(false);
     setBugCaptureCtx(null);
     setBugDetailTarget(null);
+    setTriageOpen(false);
+    dispatchCloseFeatureModals();
   }, []);
 
   const toggleCommandPalette = useCallback(() => {
@@ -430,11 +531,13 @@ function AuthenticatedShell({
     teamModal !== null ||
     createTaskOpen ||
     bugCaptureCtx !== null ||
-    bugDetailTarget !== null;
+    bugDetailTarget !== null ||
+    triageOpen;
 
   const shortcutOptions = useMemo(
     () => ({
       enabled: activeTeam !== undefined,
+      triageOpen,
       onToggleCommandPalette: toggleCommandPalette,
       onNavigateDesk: () => {
         if (canSeeDesk) {
@@ -484,7 +587,13 @@ function AuthenticatedShell({
         }
         if (bugDetailTarget !== null) {
           setBugDetailTarget(null);
+          return;
         }
+        if (triageOpen) {
+          setTriageOpen(false);
+          return;
+        }
+        dispatchCloseFeatureModals();
       },
     }),
     [
@@ -503,6 +612,7 @@ function AuthenticatedShell({
       taskBoardEnabled,
       teamModal,
       toggleCommandPalette,
+      triageOpen,
     ],
   );
 
@@ -510,7 +620,7 @@ function AuthenticatedShell({
 
   const commands: CommandItem[] = useMemo(() => {
     const base: CommandItem[] = [];
-    if (taskBoardEnabled) {
+    if (taskBoardEnabled && canSeeArena) {
       base.push({
         id: "create-task",
         label: "Create task",
@@ -603,6 +713,29 @@ function AuthenticatedShell({
       });
     }
 
+    if (skillshareEnabled) {
+      base.push({
+        id: "open-skillshare",
+        label: "Open Skillshare Sync",
+        hint: "F1.6",
+        onSelect: () => {
+          openSettings("skillshare");
+        },
+      });
+    }
+
+    if (triageEnabled) {
+      base.push({
+        id: "open-triage",
+        label: "Open Triage Inbox",
+        hint: "F2.6",
+        onSelect: () => {
+          closeAllModals();
+          setTriageOpen(true);
+        },
+      });
+    }
+
     base.push(
       {
         id: "open-members",
@@ -647,14 +780,50 @@ function AuthenticatedShell({
     canSeeArena,
     canSeeDesk,
     canSeePipelines,
+    closeAllModals,
     handleSelectTeam,
     modelAuthEnabled,
     openCreateTask,
     openSettings,
     openTeamModal,
     session.teams,
+    skillshareEnabled,
     taskBoardEnabled,
+    triageEnabled,
   ]);
+
+  const activeOverlayApproval = useMemo(() => {
+    if (!highRiskApprovalEnabled || triageOpen) {
+      return null;
+    }
+    const list = approvalsQuery.data ?? [];
+    return (
+      list.find(
+        (a) =>
+          a.status === "pending" &&
+          a.canDecide &&
+          !dismissedOverlayIds.includes(a.id),
+      ) ?? null
+    );
+  }, [
+    approvalsQuery.data,
+    dismissedOverlayIds,
+    highRiskApprovalEnabled,
+    triageOpen,
+  ]);
+
+  const triageItems = triageQuery.data?.items ?? [];
+  const triagePendingCount = triageQuery.data?.pendingApprovalsCount ?? 0;
+  const triageBadgeCount =
+    triagePendingCount > 0 ? triagePendingCount : triageItems.length;
+  const triageErrorMessage = triageQuery.isError
+    ? extractApiErrorMessage(triageQuery.error, "Failed to load triage inbox")
+    : highRiskApprovalEnabled && approvalsQuery.isError
+      ? extractApiErrorMessage(
+          approvalsQuery.error,
+          "Failed to load approval requests",
+        )
+      : null;
 
   if (activeTeam === undefined) {
     return (
@@ -955,6 +1124,13 @@ function AuthenticatedShell({
                     closeAllModals();
                     setBugCaptureCtx(ctx);
                   }}
+                  onOpenPipelines={
+                    canSeePipelines
+                      ? () => {
+                          setActiveView("pipelines");
+                        }
+                      : undefined
+                  }
                 />
               )
             ) : effectiveView === "access" ? (
@@ -995,6 +1171,7 @@ function AuthenticatedShell({
       </div>
 
       <SettingsDrawer
+        key={`settings-${activeTeam.id}`}
         open={settingsOpen}
         activeTab={settingsTab}
         onTabChange={setSettingsTab}
@@ -1040,6 +1217,7 @@ function AuthenticatedShell({
           open
           teamId={activeTeam.id}
           initialContext={bugCaptureCtx}
+          rrwebReplayEnabled={rrwebReplayEnabled}
           onClose={() => {
             setBugCaptureCtx(null);
           }}
@@ -1047,15 +1225,93 @@ function AuthenticatedShell({
       )}
 
       <BugDetailDrawer
-        key={`bug-drawer-${activeTeam.id}`}
+        key={`bug-drawer-${activeTeam.id}-${bugDetailTarget?.bugId ?? ""}-${bugDetailTarget?.taskId ?? ""}`}
         open={bugDetailTarget !== null}
         teamId={activeTeam.id}
         bugId={bugDetailTarget?.bugId ?? null}
         taskId={bugDetailTarget?.taskId ?? null}
+        rrwebReplayEnabled={rrwebReplayEnabled}
+        bugToAiFixEnabled={bugToAiFixEnabled}
+        myDeskEnabled={deskEnabled}
+        onOpenWorkspace={(workspaceId) => {
+          setSelectedWorkspaceId(workspaceId);
+          setActiveView("desk");
+          setBugDetailTarget(null);
+        }}
         onClose={() => {
           setBugDetailTarget(null);
         }}
       />
+
+      {triageEnabled && (
+        <>
+          <HighRiskApprovalOverlay
+            key={`${activeTeam.id}-${activeOverlayApproval?.id ?? ""}`}
+            teamId={activeTeam.id}
+            approval={activeOverlayApproval}
+            onDismiss={(approvalId) => {
+              setDismissedOverlayIds((prev) =>
+                prev.includes(approvalId) ? prev : [...prev, approvalId],
+              );
+            }}
+          />
+
+          <button
+            type="button"
+            aria-label="Open triage inbox"
+            title="Triage Inbox"
+            onClick={() => {
+              closeAllModals();
+              setTriageOpen(true);
+            }}
+            className={`fixed bottom-5 right-5 z-30 inline-flex h-9 items-center gap-1.5 border px-3 text-xs transition-colors ${
+              triageErrorMessage !== null
+                ? "border-red-800/80 bg-zinc-950 text-red-300 hover:bg-zinc-900"
+                : triagePendingCount > 0
+                  ? "border-amber-700/80 bg-zinc-950 text-amber-200 hover:bg-zinc-900"
+                  : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+            }`}
+          >
+            <BellIcon className="h-3.5 w-3.5" />
+            {triageErrorMessage !== null ? (
+              <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+            ) : (
+              triageBadgeCount > 0 && (
+                <span className="font-mono text-[11px] tabular-nums">
+                  {String(triageBadgeCount)}
+                </span>
+              )
+            )}
+          </button>
+
+          <TriageInboxDrawer
+            key={`triage-${activeTeam.id}`}
+            open={triageOpen}
+            teamId={activeTeam.id}
+            teamName={activeTeam.name}
+            items={triageItems}
+            approvals={approvalsQuery.data ?? []}
+            isLoading={triageQuery.isPending}
+            errorMessage={triageErrorMessage}
+            onRefresh={() => {
+              void triageQuery.refetch();
+              if (highRiskApprovalEnabled) {
+                void approvalsQuery.refetch();
+              }
+            }}
+            onNavigateDesk={() => {
+              setActiveView("desk");
+            }}
+            onOpenBugDetail={(bugId) => {
+              closeAllModals();
+              setBugDetailTarget({ bugId, taskId: null });
+            }}
+            onClose={() => {
+              setTriageOpen(false);
+            }}
+          />
+        </>
+      )}
 
       {teamModal !== null && (
         <div
@@ -1190,12 +1446,25 @@ export function Shell() {
   );
 }
 
+function extractPublicReviewToken(pathname: string): string | null {
+  const match = pathname.match(/^\/review\/([A-Za-z0-9_-]+)\/?$/);
+  return match?.[1] ?? null;
+}
+
 export function App() {
   const [queryClient] = useState(createQueryClient);
+  const publicReviewToken =
+    typeof window !== "undefined"
+      ? extractPublicReviewToken(window.location.pathname)
+      : null;
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Shell />
+      {publicReviewToken !== null ? (
+        <PublicReviewView shareToken={publicReviewToken} />
+      ) : (
+        <Shell />
+      )}
     </QueryClientProvider>
   );
 }

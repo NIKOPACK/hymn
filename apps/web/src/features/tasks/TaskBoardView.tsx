@@ -1,24 +1,32 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
 import {
   hasCapability,
+  type AsyncAgentJob,
+  type AsyncAgentJobPriority,
   type GitRepository,
   type TaskCard,
   type TaskKind,
   type TaskPriority,
   type TaskStatus,
   type Team,
+  type TeamBotProfile,
 } from "../../api/types.ts";
+import { useCloseFeatureModals } from "../../shared/hooks/useCloseFeatureModals.ts";
+import { safeHttpUrl } from "../../shared/url.ts";
 import {
+  BotIcon,
   BugIcon,
   CloseIcon,
+  CpuIcon,
   ExternalLinkIcon,
   FolderGitIcon,
   GitBranchIcon,
   PlayIcon,
   PlusIcon,
   RefreshIcon,
+  SquareIcon,
 } from "../../shared/ui/Icons.tsx";
 
 const COLUMNS: ReadonlyArray<{ key: TaskStatus; label: string }> = [
@@ -299,14 +307,54 @@ export function TaskBoardView({
   } | null>(null);
   const [kindFilter, setKindFilter] = useState<"all" | "bug">("all");
   const [launchingTaskId, setLaunchingTaskId] = useState<string | null>(null);
+  const [botAssignTaskId, setBotAssignTaskId] = useState<string | null>(null);
+  const [selectedBotId, setSelectedBotId] = useState("");
+  const [botJobPriority, setBotJobPriority] =
+    useState<AsyncAgentJobPriority>("normal");
+  const [botTargetPaths, setBotTargetPaths] = useState("");
+
+  useCloseFeatureModals(() => {
+    setBotAssignTaskId(null);
+  });
 
   const launchAllowed =
     hasCapability(team, "task_branch_launch") &&
     hasCapability(team, "my_desk_cli");
+  const bugToAiFixEnabled = hasCapability(team, "bug_to_ai_fix");
   const bugDetailsAllowed =
     hasCapability(team, "bug_floating_ball") ||
-    hasCapability(team, "qa_desk_view");
+    hasCapability(team, "qa_desk_view") ||
+    hasCapability(team, "rrweb_replay") ||
+    bugToAiFixEnabled;
   const previewArtifactsEnabled = hasCapability(team, "preview_artifacts");
+  const teamBotsEnabled = hasCapability(team, "team_bots");
+
+  useEffect(() => {
+    if (!teamBotsEnabled) {
+      return;
+    }
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated") {
+        return;
+      }
+      const targetQuery = queryClient.getQueryCache().find({
+        queryKey: ["team-bots", team.id],
+        exact: true,
+      });
+      if (targetQuery === undefined || event.query !== targetQuery) {
+        return;
+      }
+      const data = queryClient.getQueryData<ReadonlyArray<TeamBotProfile>>([
+        "team-bots",
+        team.id,
+      ]);
+      if (data !== undefined) {
+        setSelectedBotId((prev) =>
+          prev !== "" && !data.some((b) => b.memberId === prev) ? "" : prev,
+        );
+      }
+    });
+  }, [queryClient, team.id, teamBotsEnabled]);
 
   const reposQuery = useQuery({
     queryKey: ["team-repos", team.id],
@@ -335,6 +383,105 @@ export function TaskBoardView({
         );
       }
       return res.data.items;
+    },
+  });
+
+  const botsQuery = useQuery({
+    queryKey: ["team-bots", team.id],
+    enabled: teamBotsEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/bots", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load team bots"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const botJobsQuery = useQuery({
+    queryKey: ["bot-jobs", team.id],
+    enabled: teamBotsEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/bot-jobs", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load bot jobs"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const assignBotJobMutation = useMutation({
+    mutationFn: async (vars: { task: TaskCard; botMemberId: string }) => {
+      const paths = botTargetPaths
+        .split(",")
+        .map((p) => p.trim())
+        .filter((p) => p !== "");
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/bot-jobs", {
+        params: { path: { teamId: team.id } },
+        body: {
+          botMemberId: vars.botMemberId,
+          taskId: vars.task.id,
+          ...(vars.task.repoId !== undefined && vars.task.repoId !== ""
+            ? { repoId: vars.task.repoId }
+            : {}),
+          title: vars.task.title,
+          priority: botJobPriority,
+          ...(paths.length > 0 ? { targetPaths: paths } : {}),
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to assign task to bot"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBoardError(null);
+      setBotAssignTaskId(null);
+      setBotTargetPaths("");
+      void queryClient.invalidateQueries({ queryKey: ["bot-jobs", team.id] });
+      void queryClient.invalidateQueries({ queryKey: ["team-bots", team.id] });
+      void queryClient.invalidateQueries({ queryKey: ["team-tasks", team.id] });
+    },
+    onError: (err) => {
+      setBoardError(
+        extractApiErrorMessage(err, "Failed to assign task to bot"),
+      );
+    },
+  });
+
+  const stopBotJobMutation = useMutation({
+    mutationFn: async (jobId: string) => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/bot-jobs/{jobId}/stop",
+        {
+          params: { path: { teamId: team.id, jobId } },
+          body: { reason: "stopped from task board" },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to stop bot job"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBoardError(null);
+      void queryClient.invalidateQueries({ queryKey: ["bot-jobs", team.id] });
+      void queryClient.invalidateQueries({ queryKey: ["team-bots", team.id] });
+    },
+    onError: (err) => {
+      setBoardError(extractApiErrorMessage(err, "Failed to stop bot job"));
     },
   });
 
@@ -544,6 +691,27 @@ export function TaskBoardView({
 
   const repos = reposQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
+  const teamBots = botsQuery.data ?? [];
+  const effectiveBotId = teamBots.some((b) => b.memberId === selectedBotId)
+    ? selectedBotId
+    : (teamBots.find((b) => b.status !== "paused")?.memberId ??
+      teamBots[0]?.memberId ??
+      "");
+  const activeBotJobByTaskId = new Map<string, AsyncAgentJob>();
+  if (teamBotsEnabled) {
+    for (const job of botJobsQuery.data ?? []) {
+      if (
+        job.taskId !== undefined &&
+        (job.status === "queued" ||
+          job.status === "running" ||
+          job.status === "validating_pr")
+      ) {
+        if (!activeBotJobByTaskId.has(job.taskId)) {
+          activeBotJobByTaskId.set(job.taskId, job);
+        }
+      }
+    }
+  }
   const bugCount = tasks.filter((t) => t.kind === "bug").length;
   const visibleTasks =
     kindFilter === "bug" ? tasks.filter((t) => t.kind === "bug") : tasks;
@@ -764,6 +932,21 @@ export function TaskBoardView({
         </p>
       )}
 
+      {teamBotsEnabled && botsQuery.isError && (
+        <p role="alert" className="text-xs text-red-400">
+          {extractApiErrorMessage(botsQuery.error, "Failed to load team bots")}
+        </p>
+      )}
+
+      {teamBotsEnabled && botJobsQuery.isError && (
+        <p role="alert" className="text-xs text-red-400">
+          {extractApiErrorMessage(
+            botJobsQuery.error,
+            "Failed to load bot jobs",
+          )}
+        </p>
+      )}
+
       {tasksQuery.isError ? (
         <p role="alert" className="text-xs text-red-400">
           {extractApiErrorMessage(tasksQuery.error, "Failed to load tasks")}
@@ -793,104 +976,270 @@ export function TaskBoardView({
                       Empty
                     </p>
                   ) : (
-                    colTasks.map((task) => (
-                      <article
-                        key={task.id}
-                        className="space-y-2 border border-zinc-800 bg-zinc-950 p-2.5 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                            #{String(task.seqNumber)} · {KIND_LABELS[task.kind]}
-                          </span>
-                          <span
-                            className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase ${PRIORITY_STYLES[task.priority]}`}
-                          >
-                            {task.priority}
-                          </span>
-                        </div>
-
-                        <h3 className="font-medium leading-snug text-zinc-100">
-                          {task.title}
-                        </h3>
-
-                        {task.branchName !== "" && (
-                          <div className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
-                            <GitBranchIcon className="h-3 w-3 shrink-0" />
-                            <span className="truncate">{task.branchName}</span>
+                    colTasks.map((task) => {
+                      const activeBotJob = activeBotJobByTaskId.get(task.id);
+                      const safeTaskPrUrl = safeHttpUrl(task.prUrl);
+                      const assignPopoverOpen =
+                        teamBotsEnabled && botAssignTaskId === task.id;
+                      return (
+                        <article
+                          key={task.id}
+                          className="space-y-2 border border-zinc-800 bg-zinc-950 p-2.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                              #{String(task.seqNumber)} ·{" "}
+                              {KIND_LABELS[task.kind]}
+                            </span>
+                            <span
+                              className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase ${PRIORITY_STYLES[task.priority]}`}
+                            >
+                              {task.priority}
+                            </span>
                           </div>
-                        )}
 
-                        {task.prUrl !== "" && (
-                          <a
-                            href={task.prUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200"
-                          >
-                            <ExternalLinkIcon className="h-3 w-3" />
-                            <span>{task.prStatus}</span>
-                          </a>
-                        )}
+                          <h3 className="font-medium leading-snug text-zinc-100">
+                            {task.title}
+                          </h3>
 
-                        <div className="flex items-center justify-between gap-2 border-t border-zinc-900 pt-2">
-                          <select
-                            aria-label={`Status for ${task.title}`}
-                            value={task.status}
-                            onChange={(e) => {
-                              moveTaskMutation.mutate({
-                                taskId: task.id,
-                                status: e.target.value as TaskStatus,
-                              });
-                            }}
-                            className="border border-zinc-800 bg-zinc-900/50 px-1.5 py-0.5 text-[11px] text-zinc-300"
-                          >
-                            {COLUMNS.map((opt) => (
-                              <option key={opt.key} value={opt.key}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                          {task.branchName !== "" && (
+                            <div className="flex items-center gap-1.5 font-mono text-[11px] text-zinc-400">
+                              <GitBranchIcon className="h-3 w-3 shrink-0" />
+                              <span className="truncate">
+                                {task.branchName}
+                              </span>
+                            </div>
+                          )}
 
-                          <div className="flex items-center gap-1.5">
-                            {task.kind === "bug" &&
-                              bugDetailsAllowed &&
-                              onOpenBugDetail !== undefined && (
+                          {teamBotsEnabled && activeBotJob !== undefined && (
+                            <div className="flex items-center justify-between gap-2 border border-zinc-800/80 bg-zinc-900/40 px-2 py-1 text-[11px]">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <BotIcon className="h-3 w-3 shrink-0 text-zinc-300" />
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    activeBotJob.status === "running" ||
+                                    activeBotJob.status === "validating_pr"
+                                      ? "bg-emerald-400"
+                                      : "bg-amber-400"
+                                  }`}
+                                />
+                                {activeBotJob.queuePosition > 0 && (
+                                  <span className="font-mono tabular-nums text-zinc-200">
+                                    #{String(activeBotJob.queuePosition)}
+                                  </span>
+                                )}
+                                <span className="truncate font-mono text-zinc-300">
+                                  {activeBotJob.botDisplayName} ·{" "}
+                                  {activeBotJob.status}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                aria-label={`Stop bot job for ${task.title}`}
+                                disabled={stopBotJobMutation.isPending}
+                                onClick={() => {
+                                  stopBotJobMutation.mutate(activeBotJob.id);
+                                }}
+                                className="inline-flex shrink-0 items-center gap-1 border border-zinc-700 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200 hover:border-red-800 hover:text-red-300 disabled:opacity-50"
+                              >
+                                <SquareIcon className="h-2.5 w-2.5" />
+                                <span>Stop</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {safeTaskPrUrl !== null && (
+                            <a
+                              href={safeTaskPrUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-400 hover:text-zinc-200"
+                            >
+                              <ExternalLinkIcon className="h-3 w-3" />
+                              <span>{task.prStatus}</span>
+                            </a>
+                          )}
+
+                          {assignPopoverOpen && (
+                            <div
+                              role="region"
+                              aria-label={`Assign @Bot for ${task.title}`}
+                              className="space-y-2 border border-zinc-700 bg-zinc-900/70 p-2 text-[11px]"
+                            >
+                              {teamBots.length === 0 ? (
+                                <p className="text-zinc-400">
+                                  No team bots created yet. Add one in Settings
+                                  -&gt; Team &amp; Invites.
+                                </p>
+                              ) : (
+                                <>
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <select
+                                      aria-label="Select bot member"
+                                      value={effectiveBotId}
+                                      onChange={(e) => {
+                                        setSelectedBotId(e.target.value);
+                                      }}
+                                      className="border border-zinc-800 bg-zinc-950 px-1.5 py-1 font-mono text-zinc-100"
+                                    >
+                                      {teamBots.map((b) => (
+                                        <option
+                                          key={b.memberId}
+                                          value={b.memberId}
+                                        >
+                                          @{b.slug} ({b.status})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      aria-label="Bot job priority"
+                                      value={botJobPriority}
+                                      onChange={(e) => {
+                                        setBotJobPriority(
+                                          e.target
+                                            .value as AsyncAgentJobPriority,
+                                        );
+                                      }}
+                                      className="border border-zinc-800 bg-zinc-950 px-1.5 py-1 font-mono text-zinc-100"
+                                    >
+                                      <option value="urgent">urgent</option>
+                                      <option value="high">high</option>
+                                      <option value="normal">normal</option>
+                                      <option value="low">low</option>
+                                    </select>
+                                  </div>
+                                  <input
+                                    aria-label="Bot target paths"
+                                    value={botTargetPaths}
+                                    onChange={(e) => {
+                                      setBotTargetPaths(e.target.value);
+                                    }}
+                                    placeholder="Target paths (comma-separated, optional)"
+                                    className="w-full border border-zinc-800 bg-zinc-950 px-1.5 py-1 font-mono text-zinc-100 placeholder:text-zinc-600"
+                                  />
+                                  <div className="flex justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setBotAssignTaskId(null);
+                                      }}
+                                      className="border border-zinc-800 px-2 py-0.5 text-zinc-300"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={
+                                        assignBotJobMutation.isPending ||
+                                        effectiveBotId === ""
+                                      }
+                                      onClick={() => {
+                                        assignBotJobMutation.mutate({
+                                          task,
+                                          botMemberId: effectiveBotId,
+                                        });
+                                      }}
+                                      className="border border-zinc-600 bg-zinc-100 px-2 py-0.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
+                                    >
+                                      Dispatch
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-900 pt-2">
+                            <select
+                              aria-label={`Status for ${task.title}`}
+                              value={task.status}
+                              onChange={(e) => {
+                                moveTaskMutation.mutate({
+                                  taskId: task.id,
+                                  status: e.target.value as TaskStatus,
+                                });
+                              }}
+                              className="border border-zinc-800 bg-zinc-900/50 px-1.5 py-0.5 text-[11px] text-zinc-300"
+                            >
+                              {COLUMNS.map((opt) => (
+                                <option key={opt.key} value={opt.key}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {teamBotsEnabled && (
                                 <button
                                   type="button"
+                                  aria-label={`Assign @Bot to ${task.title}`}
                                   onClick={() => {
-                                    onOpenBugDetail(task.id);
+                                    setBotAssignTaskId((prev) =>
+                                      prev === task.id ? null : task.id,
+                                    );
                                   }}
-                                  className="inline-flex items-center gap-1 border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                                  className="inline-flex items-center gap-1 border border-zinc-800 px-2 py-0.5 font-mono text-[11px] text-zinc-300 hover:bg-zinc-900"
                                 >
-                                  <BugIcon className="h-3 w-3" />
-                                  <span>Bug Detail</span>
+                                  <BotIcon className="h-3 w-3" />
+                                  <span>@Bot</span>
                                 </button>
                               )}
 
-                            {launchAllowed && (
-                              <button
-                                type="button"
-                                disabled={
-                                  launchMutation.isPending &&
-                                  launchingTaskId === task.id
-                                }
-                                onClick={() => {
-                                  launchMutation.mutate(task.id);
-                                }}
-                                className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-900 disabled:opacity-50"
-                              >
-                                <PlayIcon className="h-3 w-3" />
-                                <span>
-                                  {task.workspaceId !== undefined
-                                    ? "Open Desk"
-                                    : "Launch Desk"}
-                                </span>
-                              </button>
-                            )}
+                              {task.kind === "bug" &&
+                                bugDetailsAllowed &&
+                                onOpenBugDetail !== undefined && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onOpenBugDetail(task.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-900"
+                                  >
+                                    <BugIcon className="h-3 w-3" />
+                                    <span>Bug Detail</span>
+                                  </button>
+                                )}
+
+                              {task.kind === "bug" &&
+                                bugToAiFixEnabled &&
+                                onOpenBugDetail !== undefined && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onOpenBugDetail(task.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-900"
+                                  >
+                                    <CpuIcon className="h-3 w-3" />
+                                    <span>AI Fix</span>
+                                  </button>
+                                )}
+
+                              {launchAllowed && (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    launchMutation.isPending &&
+                                    launchingTaskId === task.id
+                                  }
+                                  onClick={() => {
+                                    launchMutation.mutate(task.id);
+                                  }}
+                                  className="inline-flex items-center gap-1 border border-zinc-700 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-900 disabled:opacity-50"
+                                >
+                                  <PlayIcon className="h-3 w-3" />
+                                  <span>
+                                    {task.workspaceId !== undefined
+                                      ? "Open Desk"
+                                      : "Launch Desk"}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </article>
-                    ))
+                        </article>
+                      );
+                    })
                   )}
                 </div>
               </section>

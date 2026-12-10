@@ -192,6 +192,15 @@ export function PlayIcon(props: IconProps) {
   );
 }
 
+export function PauseIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <rect x="5.5" y="4.5" width="3" height="11" rx="0.75" />
+      <rect x="11.5" y="4.5" width="3" height="11" rx="0.75" />
+    </svg>
+  );
+}
+
 export function MoonIcon(props: IconProps) {
   return (
     <svg {...baseSvgProps} {...props}>
@@ -513,6 +522,121 @@ export function PipelineIcon(props: IconProps) {
       <rect x="8" y="7.5" width="4" height="5" rx="1" />
       <rect x="13.5" y="7.5" width="4" height="5" rx="1" />
       <path d="M6.5 10H8M12 10h1.5" />
+    </svg>
+  );
+}
+
+export function BellIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M14.5 13.5H5.5l1.25-2V8.25a3.25 3.25 0 0 1 6.5 0v3.25l1.25 2Z" />
+      <path d="M8.5 15.75a1.5 1.5 0 0 0 3 0" />
+    </svg>
+  );
+}
+
+export function ClockIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <circle cx="10" cy="10" r="6.75" />
+      <path d="M10 6.25V10l2.5 1.5" />
+    </svg>
+  );
+}
+
+export function LeafIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M16 4c-5.5 0-10 3.5-10 9.5 0 1.25.5 2.5 2.5 2.5 5 0 8-4.5 7.5-12Z" />
+      <path d="M4.5 16.5 11.5 9.5" />
+    </svg>
+  );
+}
+
+export function WrenchIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M12.75 4.25a3.5 3.5 0 0 0-4.4 4.4L4 13a1.5 1.5 0 0 0 2.1 2.1l4.35-4.35a3.5 3.5 0 0 0 4.4-4.4l-2.1 2.1-2-2 2-2Z" />
+    </svg>
+  );
+}
+
+export function ZapIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <polygon points="11,2.75 4.75,11 9.5,11 9,17.25 15.25,9 10.5,9" />
+    </svg>
+  );
+}
+
+export function GitMergeIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <circle cx="6" cy="5" r="1.75" />
+      <circle cx="6" cy="15" r="1.75" />
+      <circle cx="14.5" cy="11.5" r="1.75" />
+      <path d="M6 6.75v6.5" />
+      <path d="M6 7.5a4.5 4.5 0 0 0 4.5 4h2.25" />
+    </svg>
+  );
+}
+
+export function SparkIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="m10 3 1.6 5.4L17 10l-5.4 1.6L10 17l-1.6-5.4L3 10l5.4-1.6L10 3Z" />
+    </svg>
+  );
+}
+
+export function BotIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M10 3.25V5.5" />
+      <circle cx="10" cy="2.75" r="0.75" />
+      <rect x="4" y="5.5" width="12" height="10" rx="2" />
+      <circle cx="7.75" cy="10" r="0.9" fill="currentColor" />
+      <circle cx="12.25" cy="10" r="0.9" fill="currentColor" />
+      <path d="M7.5 13h5" />
+      <path d="M2.5 10.5H4M16 10.5h1.5" />
+    </svg>
+  );
+}
+
+export function FileCheckIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M5.5 3.25h6l3.25 3.25v10.25a1.25 1.25 0 0 1-1.25 1.25h-8a1.25 1.25 0 0 1-1.25-1.25V4.5a1.25 1.25 0 0 1 1.25-1.25Z" />
+      <path d="M11.5 3.25V6.5h3.25" />
+      <path d="m7.25 11.75 1.8 1.8 3.7-3.8" />
+    </svg>
+  );
+}
+
+export function HistoryIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M4.25 10a5.75 5.75 0 1 0 1.6-4" />
+      <path d="M4.25 4.25v3.5h3.5" />
+      <path d="M10 6.75V10l2.25 1.5" />
+    </svg>
+  );
+}
+
+export function ArrowUpIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M10 15.5V4.5" />
+      <path d="m5.5 9 4.5-4.5L14.5 9" />
+    </svg>
+  );
+}
+
+export function ArrowDownIcon(props: IconProps) {
+  return (
+    <svg {...baseSvgProps} {...props}>
+      <path d="M10 4.5v11" />
+      <path d="m5.5 11 4.5 4.5 4.5-4.5" />
     </svg>
   );
 }

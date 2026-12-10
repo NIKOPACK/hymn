@@ -14,8 +14,10 @@ import {
   type Team,
   type TeamRole,
 } from "../../api/types.ts";
+import { useCloseFeatureModals } from "../../shared/hooks/useCloseFeatureModals.ts";
 import {
   BanIcon,
+  BotIcon,
   BoxIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -130,6 +132,16 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
     resource: ManagedResource | null;
   }>({ open: false, resource: null });
 
+  useCloseFeatureModals(() => {
+    setCreateRoleOpen(false);
+    setEditingRole(null);
+    setCloningRole(null);
+    setDeletingRole(null);
+    setCreateFolderOpen(false);
+    setRegisterResourceOpen(false);
+    setDrawerState({ open: false, resource: null });
+  });
+
   const resourcesQuery = useQuery({
     queryKey: ["managed-resources", team.id],
     queryFn: async () => {
@@ -144,6 +156,7 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
   });
 
   const modelAuthEnabled = hasCapability(team, "model_auth_core");
+  const teamBotsEnabled = hasCapability(team, "team_bots");
   const budgetQuery = useQuery({
     queryKey: ["team-model-budget", team.id],
     enabled: modelAuthEnabled,
@@ -236,6 +249,9 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
     void queryClient.invalidateQueries({ queryKey: ["acl-overview", team.id] });
     void queryClient.invalidateQueries({ queryKey: ["acl-effective", team.id] });
     void queryClient.invalidateQueries({ queryKey: ["team-members", team.id] });
+    void queryClient.invalidateQueries({
+      queryKey: ["managed-resources", team.id],
+    });
   };
 
   const upsertEntryMutation = useMutation({
@@ -489,6 +505,7 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
     onSuccess: () => {
       setActionError(null);
       invalidateACL();
+      void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
     },
     onError: (err) => {
       setActionError(
@@ -679,12 +696,20 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
   const memberEffectiveByNodeId = useMemo(() => {
     const map = new Map<string, EffectivePermission>();
     const items =
-      memberEffectiveQuery.data?.items ?? overview?.callerEffective ?? [];
+      memberEffectiveQuery.data?.items ??
+      (activeMember?.id === team.currentMemberId
+        ? overview?.callerEffective ?? []
+        : []);
     for (const item of items) {
       map.set(item.nodeId, item);
     }
     return map;
-  }, [memberEffectiveQuery.data, overview]);
+  }, [
+    activeMember?.id,
+    memberEffectiveQuery.data,
+    overview,
+    team.currentMemberId,
+  ]);
 
   const focusedNode: PermissionNode | undefined = useMemo(() => {
     if (overview === undefined || overview.nodes.length === 0) {
@@ -1063,10 +1088,19 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
                         className="flex w-full items-center justify-between gap-2 text-left"
                       >
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <UsersIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          {teamBotsEnabled && member.memberType === "bot" ? (
+                            <BotIcon className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                          ) : (
+                            <UsersIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          )}
                           <span className="truncate font-medium text-zinc-100">
                             {member.displayName}
                           </span>
+                          {teamBotsEnabled && member.memberType === "bot" && (
+                            <span className="border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[10px] text-zinc-400">
+                              bot
+                            </span>
+                          )}
                           {member.overrideCount > 0 && (
                             <span
                               title={`${String(member.overrideCount)} personal overrides`}
@@ -1089,7 +1123,16 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
                             </span>
                             <button
                               type="button"
-                              disabled={!canManage || updateOwnerMutation.isPending || member.memberType === "bot"}
+                              title={
+                                member.memberType === "bot"
+                                  ? "Bots cannot be Team Owner"
+                                  : undefined
+                              }
+                              disabled={
+                                !canManage ||
+                                updateOwnerMutation.isPending ||
+                                member.memberType === "bot"
+                              }
                               onClick={() => {
                                 updateOwnerMutation.mutate({
                                   memberId: member.id,
@@ -1105,6 +1148,11 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
                               {member.isOwner ? "Owner (demote)" : "Promote"}
                             </button>
                           </div>
+                          {member.memberType === "bot" && (
+                            <p className="font-mono text-[10px] text-zinc-500">
+                              Bots cannot be Team Owner
+                            </p>
+                          )}
 
                           <div className="space-y-1">
                             <div className="text-[11px] text-zinc-400">
@@ -1176,6 +1224,30 @@ export function AccessResourceMapView({ team }: AccessResourceMapViewProps) {
                 ))}
               </div>
             </div>
+
+            {subjectTab === "members" &&
+              activeMember !== undefined &&
+              activeMember.id !== team.currentMemberId &&
+              memberEffectiveQuery.isPending && (
+                <div className="border-b border-zinc-800/80 bg-zinc-950/80 px-4 py-2 text-[11px] text-zinc-400">
+                  Loading effective permissions for {activeMember.displayName}...
+                </div>
+              )}
+
+            {subjectTab === "members" &&
+              activeMember !== undefined &&
+              activeMember.id !== team.currentMemberId &&
+              memberEffectiveQuery.isError && (
+                <div
+                  role="alert"
+                  className="border-b border-red-900/70 bg-red-950/30 px-4 py-2 text-[11px] text-red-300"
+                >
+                  {extractApiErrorMessage(
+                    memberEffectiveQuery.error,
+                    "Failed to explain effective permissions",
+                  )}
+                </div>
+              )}
 
             <div className="divide-y divide-zinc-800/50">
               {visibleRows.map(({ node, depth, hasChildren }) => {

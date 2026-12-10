@@ -282,7 +282,7 @@ export function ResourceTopologyCanvas({
         </span>
       </div>
 
-      <div className="relative border border-zinc-800/80 bg-zinc-950 p-4">
+      <div className="relative overflow-hidden border border-zinc-800/80 bg-zinc-950 p-4">
         <svg
           aria-hidden="true"
           viewBox={`0 0 900 ${String(svgHeight)}`}
@@ -319,9 +319,9 @@ export function ResourceTopologyCanvas({
           })}
         </svg>
 
-        <div className="relative z-10 grid grid-cols-1 gap-6 md:grid-cols-[1fr_180px_1fr]">
+        <div className="relative z-10 grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_180px_minmax(0,1fr)]">
           {/* Left column: Roles & Members */}
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               Subjects (Roles &amp; Members)
             </div>
@@ -414,7 +414,7 @@ export function ResourceTopologyCanvas({
           </div>
 
           {/* Right column: Resource Folders & Targets */}
-          <div className="space-y-2">
+          <div className="min-w-0 space-y-2">
             <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               Resource Folders &amp; Targets
             </div>

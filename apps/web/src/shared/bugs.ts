@@ -4,5 +4,6 @@ export interface BugReportContext {
   branchName?: string;
   commitSha?: string;
   previewUrl?: string;
+  screenshotUrl?: string;
   defaultTitle?: string;
 }

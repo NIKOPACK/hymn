@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "../../shared/url.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type SubmitEvent } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
@@ -15,6 +16,7 @@ import {
   type WorkspaceStatus,
 } from "../../api/types.ts";
 import type { BugReportContext } from "../../shared/bugs.ts";
+import { useCloseFeatureModals } from "../../shared/hooks/useCloseFeatureModals.ts";
 import {
   BugIcon,
   CameraIcon,
@@ -38,6 +40,10 @@ import {
   TerminalIcon,
   VideoIcon,
 } from "../../shared/ui/Icons.tsx";
+import { BotQueueStrip } from "./BotQueueStrip.tsx";
+import { ContextFreshnessDocsPanel } from "./ContextFreshnessDocsPanel.tsx";
+import { FileLaneCollisionPill } from "./FileLaneCollisionPill.tsx";
+import { SkillshareStatusPill } from "./SkillshareStatusPill.tsx";
 
 type RightTab = "diff" | "preview" | "docs";
 type DeskMode = "workbench" | "qa_previews";
@@ -101,8 +107,19 @@ export function MyDeskView({
   const [snapshotModalOpen, setSnapshotModalOpen] = useState(false);
   const [snapRecipientId, setSnapRecipientId] = useState("");
   const [snapNote, setSnapNote] = useState("");
+  const [snapCommitSha, setSnapCommitSha] = useState("");
   const [snapDiff, setSnapDiff] = useState("");
   const [snapUntracked, setSnapUntracked] = useState("");
+  const [snapUntrackedContents, setSnapUntrackedContents] = useState<
+    Record<string, string>
+  >({});
+  const [snapT3State, setSnapT3State] = useState<
+    Record<string, unknown> | undefined
+  >(undefined);
+  const [snapCaptureJson, setSnapCaptureJson] = useState("");
+  const [snapCaptureNotice, setSnapCaptureNotice] = useState<string | null>(
+    null,
+  );
   const [cloneNotice, setCloneNotice] = useState<CloneWorkspaceSnapshotResponse | null>(null);
   const [promoteSnap, setPromoteSnap] = useState<WorkspaceSnapshot | null>(null);
   const [promoteName, setPromoteName] = useState("");
@@ -110,6 +127,10 @@ export function MyDeskView({
 
   const [ideModalOpen, setIdeModalOpen] = useState(false);
   const [ideClientKind, setIdeClientKind] = useState<IDEClientKind>("vscode");
+  const [idePublicKeyDraft, setIdePublicKeyDraft] = useState<{
+    workspaceId: string;
+    value: string;
+  } | null>(null);
   const [latestIdeBridge, setLatestIdeBridge] = useState<{
     workspaceId: string;
     data: CreateWorkspaceIDESessionResponse;
@@ -118,12 +139,22 @@ export function MyDeskView({
     null,
   );
 
+  useCloseFeatureModals(() => {
+    setSnapshotModalOpen(false);
+    setPromoteSnap(null);
+    setIdeModalOpen(false);
+  });
+
   const sleepLimitsEnabled = hasCapability(team, "workspace_sleep_limit");
   const taskBoardEnabled = hasCapability(team, "simple_task_board");
   const blueprintsEnabled = hasCapability(team, "workspace_blueprints");
   const snapshotHandoffEnabled = hasCapability(team, "workspace_snapshot_handoff");
   const ideBridgeEnabled = hasCapability(team, "local_ide_bridge");
   const qaDeskEnabled = hasCapability(team, "qa_desk_view");
+  const skillshareEnabled = hasCapability(team, "skillshare_sync");
+  const contextFreshnessEnabled = hasCapability(team, "context_freshness");
+  const fileLaneGuardEnabled = hasCapability(team, "file_lane_guard");
+  const teamBotsEnabled = hasCapability(team, "team_bots");
 
   const qaPreviewsQuery = useQuery({
     queryKey: ["qa-previews", team.id],
@@ -289,6 +320,12 @@ export function MyDeskView({
       ? latestIdeBridge.data
       : null;
 
+  const idePublicKey =
+    idePublicKeyDraft !== null &&
+    idePublicKeyDraft.workspaceId === activeWorkspaceId
+      ? idePublicKeyDraft.value
+      : "";
+
   useEffect(() => {
     if (
       activeWorkspaceId === undefined ||
@@ -354,12 +391,96 @@ export function MyDeskView({
     },
   });
 
+  const handleLoadCaptureJson = () => {
+    const trimmed = snapCaptureJson.trim();
+    if (trimmed === "") {
+      setSnapCaptureNotice("Paste JSON output from hymn-snapshot-capture first");
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      setSnapCaptureNotice("Invalid JSON in capture payload");
+      return;
+    }
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      setSnapCaptureNotice("Capture payload must be a JSON object");
+      return;
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj["commitSha"] === "string") {
+      setSnapCommitSha(obj["commitSha"].trim());
+    }
+    if (typeof obj["dirtyDiffSummary"] === "string") {
+      setSnapDiff(obj["dirtyDiffSummary"]);
+    }
+    let loadedUntrackedCount = 0;
+    const nextContents: Record<string, string> = {};
+    const rawContents = obj["untrackedFileContents"];
+    if (
+      typeof rawContents === "object" &&
+      rawContents !== null &&
+      !Array.isArray(rawContents)
+    ) {
+      for (const [k, v] of Object.entries(
+        rawContents as Record<string, unknown>,
+      )) {
+        if (typeof v === "string") {
+          nextContents[k] = v;
+        }
+      }
+      loadedUntrackedCount = Object.keys(nextContents).length;
+    }
+    setSnapUntrackedContents(nextContents);
+
+    const rawUntracked = obj["untrackedFiles"];
+    if (Array.isArray(rawUntracked)) {
+      const files = rawUntracked
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter((item) => item !== "");
+      setSnapUntracked(files.join(", "));
+    } else if (loadedUntrackedCount > 0) {
+      setSnapUntracked(Object.keys(nextContents).join(", "));
+    }
+
+    const rawT3 = obj["t3State"];
+    if (
+      typeof rawT3 === "object" &&
+      rawT3 !== null &&
+      !Array.isArray(rawT3)
+    ) {
+      setSnapT3State(rawT3 as Record<string, unknown>);
+    } else {
+      setSnapT3State(undefined);
+    }
+    setSnapCaptureNotice(
+      `Loaded capture (${String(loadedUntrackedCount)} file content(s))`,
+    );
+  };
+
   const createSnapshotMutation = useMutation({
     mutationFn: async () => {
       const untracked = snapUntracked
         .split(",")
         .map((s) => s.trim())
         .filter((s) => s !== "");
+      const allowedUntracked = new Set(untracked);
+      const filteredUntrackedContents = Object.fromEntries(
+        Object.entries(snapUntrackedContents).filter(([filePath]) =>
+          allowedUntracked.has(filePath),
+        ),
+      );
+      const encoder = new TextEncoder();
+      const contentBytes = Object.values(filteredUntrackedContents).reduce(
+        (sum, text) => sum + encoder.encode(text).length,
+        0,
+      );
       const res = await apiClient.POST("/api/v1/teams/{teamId}/snapshots", {
         params: { path: { teamId: team.id } },
         body: {
@@ -372,10 +493,17 @@ export function MyDeskView({
           ...(snapRecipientId !== ""
             ? { recipientMemberId: snapRecipientId }
             : {}),
+          ...(snapCommitSha.trim() !== ""
+            ? { commitSha: snapCommitSha.trim() }
+            : {}),
           handoffNote: snapNote.trim(),
           dirtyDiffSummary: snapDiff,
           untrackedFiles: untracked,
-          sizeBytes: snapDiff.length,
+          ...(Object.keys(filteredUntrackedContents).length > 0
+            ? { untrackedFileContents: filteredUntrackedContents }
+            : {}),
+          ...(snapT3State !== undefined ? { t3State: snapT3State } : {}),
+          sizeBytes: encoder.encode(snapDiff).length + contentBytes,
         },
       });
       if (!res.response.ok || res.data === undefined) {
@@ -392,8 +520,13 @@ export function MyDeskView({
       setSnapshotModalOpen(false);
       setSnapRecipientId("");
       setSnapNote("");
+      setSnapCommitSha("");
       setSnapDiff("");
       setSnapUntracked("");
+      setSnapUntrackedContents({});
+      setSnapT3State(undefined);
+      setSnapCaptureJson("");
+      setSnapCaptureNotice(null);
       setActionError(null);
     },
     onError: (err) => {
@@ -480,6 +613,7 @@ export function MyDeskView({
       if (activeWorkspace === undefined) {
         throw new Error("No active workspace");
       }
+      const trimmedPublicKey = idePublicKey.trim();
       const res = await apiClient.POST(
         "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge",
         {
@@ -489,6 +623,7 @@ export function MyDeskView({
           body: {
             clientKind: ideClientKind,
             ttlMinutes: 120,
+            ...(trimmedPublicKey !== "" ? { publicKey: trimmedPublicKey } : {}),
           },
         },
       );
@@ -538,8 +673,17 @@ export function MyDeskView({
           extractApiErrorMessage(res.error, "Failed to revoke IDE session"),
         );
       }
+      return sessionId;
     },
-    onSuccess: () => {
+    onSuccess: (revokedSessionId) => {
+      setLatestIdeBridge((prev) =>
+        prev !== null && prev.data.session.id === revokedSessionId
+          ? null
+          : prev,
+      );
+      setCopiedSshSessionId((prev) =>
+        prev === revokedSessionId ? null : prev,
+      );
       void queryClient.invalidateQueries({
         queryKey: ["ide-sessions", team.id, activeWorkspace?.id ?? ""],
       });
@@ -653,10 +797,12 @@ export function MyDeskView({
 
   const launchQaDeskMutation = useMutation({
     mutationFn: async (cand: QAPreviewCandidate) => {
+      const candRepoId = cand.repoId ?? "";
       const existing = workspaces.find(
         (ws) =>
           ws.memberId === team.currentMemberId &&
-          ws.branchName === cand.branchName,
+          ws.branchName === cand.branchName &&
+          (ws.repoId ?? "") === candRepoId,
       );
       if (existing !== undefined) {
         if (existing.status !== "running") {
@@ -690,6 +836,9 @@ export function MyDeskView({
         body: {
           name: qaName,
           branchName: cand.branchName,
+          ...(cand.repoId !== undefined && cand.repoId !== ""
+            ? { repoId: cand.repoId }
+            : {}),
           ...(qaBlueprint !== undefined
             ? { blueprintId: qaBlueprint.id }
             : {}),
@@ -753,6 +902,9 @@ export function MyDeskView({
   const selectedQaCandidate =
     qaPreviews.find((c) => c.candidateId === selectedQaCandidateId) ??
     qaPreviews[0];
+  const qaPreviewUrl = safeHttpUrl(selectedQaCandidate?.previewUrl ?? "");
+  const qaLink = qaPreviewUrl ?? safeHttpUrl(selectedQaCandidate?.installBinaryUrl ?? "");
+  const harnessLink = safeHttpUrl(activeWorkspace?.harnessUrl ?? "");
   const candidateBugs = (qaBugsQuery.data ?? []).filter((b) => {
     if (selectedQaCandidate === undefined) {
       return false;
@@ -869,6 +1021,16 @@ export function MyDeskView({
               <span>Snapshot / Handoff</span>
             </button>
           )}
+
+          {skillshareEnabled && <SkillshareStatusPill teamId={team.id} />}
+          {fileLaneGuardEnabled && (
+            <FileLaneCollisionPill
+              teamId={team.id}
+              currentMemberId={team.currentMemberId}
+              currentMemberIsOwner={team.currentMemberIsOwner}
+              activeWorkspace={activeWorkspace}
+            />
+          )}
         </div>
 
         {activeWorkspace !== undefined &&
@@ -947,6 +1109,7 @@ export function MyDeskView({
                 <button
                   type="button"
                   onClick={() => {
+                    setIdePublicKeyDraft(null);
                     setIdeModalOpen(true);
                   }}
                   className="inline-flex items-center gap-1 border border-zinc-800 px-2.5 py-1 text-zinc-300 hover:bg-zinc-900"
@@ -1258,26 +1421,14 @@ export function MyDeskView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {(selectedQaCandidate.previewUrl.startsWith("https://") ||
-                        selectedQaCandidate.previewUrl.startsWith("http://") ||
-                        selectedQaCandidate.installBinaryUrl.startsWith(
-                          "https://",
-                        ) ||
-                        selectedQaCandidate.installBinaryUrl.startsWith(
-                          "http://",
-                        )) && (
+                      {qaLink !== null && (
                         <a
-                          href={
-                            selectedQaCandidate.previewUrl !== ""
-                              ? selectedQaCandidate.previewUrl
-                              : selectedQaCandidate.installBinaryUrl
-                          }
+                          href={qaLink}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 border border-zinc-700 px-2.5 py-1 text-zinc-200 hover:bg-zinc-900"
                         >
-                          {selectedQaCandidate.installBinaryUrl !== "" &&
-                          selectedQaCandidate.previewUrl === "" ? (
+                          {qaPreviewUrl === null ? (
                             <DownloadIcon className="h-3 w-3" />
                           ) : (
                             <ExternalLinkIcon className="h-3 w-3" />
@@ -1313,6 +1464,12 @@ export function MyDeskView({
                                   ? {
                                       previewUrl:
                                         selectedQaCandidate.previewUrl,
+                                    }
+                                  : {}),
+                                ...(selectedQaCandidate.screenshotUrl !== ""
+                                  ? {
+                                      screenshotUrl:
+                                        selectedQaCandidate.screenshotUrl,
                                     }
                                   : {}),
                                 defaultTitle: `Bug on ${selectedQaCandidate.label}`,
@@ -1503,10 +1660,10 @@ export function MyDeskView({
                     T3 Code Session
                   </span>
                 </div>
-                {activeWorkspace.harnessUrl !== "" &&
+                {harnessLink !== null &&
                   activeWorkspace.status === "running" && (
                     <a
-                      href={activeWorkspace.harnessUrl}
+                      href={harnessLink}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-300 hover:text-white"
@@ -1612,12 +1769,15 @@ export function MyDeskView({
                   )}
                 </div>
               )}
-              {rightTab === "docs" && (
-                <p>
-                  Branch context & AGENTS.md guardrails loaded cleanly from team
-                  workspace baseline.
-                </p>
-              )}
+              {rightTab === "docs" &&
+                (contextFreshnessEnabled ? (
+                  <ContextFreshnessDocsPanel teamId={team.id} />
+                ) : (
+                  <p>
+                    Branch context &amp; AGENTS.md guardrails loaded cleanly from
+                    team workspace baseline.
+                  </p>
+                ))}
             </div>
           </aside>
         </div>
@@ -1654,6 +1814,8 @@ export function MyDeskView({
           </button>
         </div>
       )}
+
+      {teamBotsEnabled && <BotQueueStrip teamId={team.id} />}
 
       {snapshotHandoffEnabled && (
         <section className="space-y-2 border border-zinc-800/80 bg-zinc-900/20 p-3.5 text-xs">
@@ -1759,7 +1921,7 @@ export function MyDeskView({
           }}
         >
           <div
-            className="w-full max-w-md border border-zinc-800 bg-zinc-950 p-5 text-xs text-zinc-100"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto border border-zinc-800 bg-zinc-950 p-5 text-xs text-zinc-100"
             onClick={(e) => {
               e.stopPropagation();
             }}
@@ -1821,6 +1983,52 @@ export function MyDeskView({
                   }}
                   placeholder="Debugged OAuth callback; ready for QA"
                   className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 text-zinc-100"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="snap-capture-json"
+                  className="block text-zinc-400"
+                >
+                  Paste hymn-snapshot-capture JSON (optional)
+                </label>
+                <textarea
+                  id="snap-capture-json"
+                  rows={2}
+                  value={snapCaptureJson}
+                  onChange={(e) => {
+                    setSnapCaptureJson(e.target.value);
+                  }}
+                  placeholder='{"commitSha":"abc1234","untrackedFileContents":{"notes.md":"..."}}'
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
+                />
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleLoadCaptureJson}
+                    className="border border-zinc-800 px-2 py-1 font-mono text-[11px] text-zinc-200 hover:bg-zinc-900"
+                  >
+                    Load Capture JSON
+                  </button>
+                  {snapCaptureNotice !== null && (
+                    <span className="font-mono text-[11px] text-zinc-400">
+                      {snapCaptureNotice}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label htmlFor="snap-commit-sha" className="block text-zinc-400">
+                  Commit SHA (optional)
+                </label>
+                <input
+                  id="snap-commit-sha"
+                  value={snapCommitSha}
+                  onChange={(e) => {
+                    setSnapCommitSha(e.target.value);
+                  }}
+                  placeholder="a1b2c3d4"
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2 py-1.5 font-mono text-zinc-100"
                 />
               </div>
               <div>
@@ -2021,6 +2229,35 @@ export function MyDeskView({
                 </div>
               </div>
 
+              <div>
+                <label
+                  htmlFor="ide-bridge-public-key"
+                  className="block text-zinc-400"
+                >
+                  SSH Public Key (for workspace sshd)
+                </label>
+                <textarea
+                  id="ide-bridge-public-key"
+                  rows={2}
+                  value={idePublicKey}
+                  onChange={(e) => {
+                    setIdePublicKeyDraft({
+                      workspaceId: activeWorkspace.id,
+                      value: e.target.value,
+                    });
+                  }}
+                  placeholder="ssh-ed25519 AAAA... you@laptop"
+                  className="mt-1 w-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100"
+                />
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  Paste output of{" "}
+                  <code className="font-mono text-zinc-400">
+                    cat ~/.ssh/id_ed25519.pub
+                  </code>{" "}
+                  to authorize SSH / IDE login on this workspace.
+                </p>
+              </div>
+
               <button
                 type="button"
                 disabled={createIdeSessionMutation.isPending}
@@ -2045,6 +2282,14 @@ export function MyDeskView({
                       {String(visibleIdeBridge.mountedSecretPaths.length)} secrets mounted
                     </span>
                   </div>
+                  <p className="text-[11px] text-zinc-400">
+                    Workspace-scoped{" "}
+                    <code className="font-mono text-zinc-300">
+                      HYMN_IDE_TOKEN
+                    </code>{" "}
+                    tunnels through the Hymn control plane only (zero Coder
+                    service keys).
+                  </p>
                   <div className="flex items-center gap-1.5">
                     <code className="min-w-0 flex-1 truncate border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200">
                       {visibleIdeBridge.sshCommand}
@@ -2054,15 +2299,28 @@ export function MyDeskView({
                       aria-label="Copy SSH command"
                       onClick={() => {
                         if (
-                          typeof navigator !== "undefined" &&
-                          typeof navigator.clipboard !== "undefined"
+                          typeof navigator === "undefined" ||
+                          typeof navigator.clipboard === "undefined"
                         ) {
-                          void navigator.clipboard
-                            .writeText(visibleIdeBridge.sshCommand)
-                            .then(() => {
-                              setCopiedSshSessionId(visibleIdeBridge.session.id);
-                            });
+                          setActionError(
+                            "Clipboard access unavailable in this browser context",
+                          );
+                          return;
                         }
+                        void navigator.clipboard
+                          .writeText(visibleIdeBridge.sshCommand)
+                          .then(() => {
+                            setActionError(null);
+                            setCopiedSshSessionId(visibleIdeBridge.session.id);
+                          })
+                          .catch((err: unknown) => {
+                            setActionError(
+                              extractApiErrorMessage(
+                                err,
+                                "Failed to copy SSH command",
+                              ),
+                            );
+                          });
                       }}
                       className="border border-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-900"
                     >

@@ -1,3 +1,4 @@
+import { safeHttpUrl } from "../../shared/url.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type MouseEvent, type SubmitEvent } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
@@ -6,9 +7,11 @@ import {
   type AdoptArenaCandidateResponse,
   type ArenaCandidate,
   type ArenaPinComment,
+  type ArenaSynthesis,
   type ArenaTopicDetail,
   type ArenaTopicSummary,
   type ArenaVoteResponse,
+  type BuilderEngine,
   type GitRepository,
   type PersonalWorkspace,
   type PreviewArtifact,
@@ -25,23 +28,43 @@ import {
   ColumnsIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  FileCheckIcon,
   GitBranchIcon,
+  GitMergeIcon,
   GlobeIcon,
+  LinkIcon,
   MonitorIcon,
   PinIcon,
   PlayIcon,
   PlusIcon,
   RefreshIcon,
   SmartphoneIcon,
+  SparkIcon,
   ThumbsUpIcon,
   VideoIcon,
+  ZapIcon,
 } from "../../shared/ui/Icons.tsx";
 import type { BugReportContext } from "../../shared/bugs.ts";
+import { useCloseFeatureModals } from "../../shared/hooks/useCloseFeatureModals.ts";
+import { QrCodeSvg } from "../../shared/ui/QrCodeSvg.tsx";
+import { TrustProofCard } from "../../shared/ui/TrustProofCard.tsx";
+import { ArenaShareLinksModal } from "./ArenaShareLinksModal.tsx";
+import { ArenaSynthesizeModal } from "./ArenaSynthesizeModal.tsx";
 
 interface BranchArenaViewProps {
   team: Team;
   onOpenDeskForWorkspace: (workspaceId: string) => void;
   onOpenReportBug?: (ctx: BugReportContext) => void;
+  onOpenPipelines?: (() => void) | undefined;
+}
+
+class AdoptError extends Error {
+  readonly isDcoBlocked: boolean;
+
+  constructor(message: string, isDcoBlocked: boolean) {
+    super(message);
+    this.isDcoBlocked = isDcoBlocked;
+  }
 }
 
 const TOPIC_STATUS_STYLE: Record<ArenaTopicSummary["status"], string> = {
@@ -66,7 +89,19 @@ function latestArtifact(
     kind === undefined
       ? candidate.artifacts
       : candidate.artifacts.filter((a) => a.artifactType === kind);
-  return items[0];
+  const artifact = items[0];
+  if (artifact === undefined) return undefined;
+  return {
+    ...artifact,
+    previewUrl: safeHttpUrl(artifact.previewUrl) ?? "",
+    installBinaryUrl: safeHttpUrl(artifact.installBinaryUrl) ?? "",
+    recordingUrl: safeHttpUrl(artifact.recordingUrl) ?? "",
+    pixelDiffHeatmapUrl: safeHttpUrl(artifact.pixelDiffHeatmapUrl) ?? "",
+    screenshotUrl: safeHttpUrl(artifact.screenshotUrl) ?? "",
+    screenshots: Array.isArray(artifact.screenshots)
+      ? artifact.screenshots.map(safeHttpUrl).filter((url) => url !== null)
+      : [],
+  };
 }
 
 function formatJsonPreview(raw: string): string {
@@ -79,46 +114,6 @@ function formatJsonPreview(raw: string): string {
   } catch {
     return trimmed;
   }
-}
-
-function DeterministicQrBadge({ value }: { value: string }) {
-  const size = 7;
-  const cells: Array<{ x: number; y: number }> = [];
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i += 1) {
-    hash ^= value.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const isFinder =
-        (x < 2 && y < 2) ||
-        (x >= size - 2 && y < 2) ||
-        (x < 2 && y >= size - 2);
-      const bit = ((hash >> ((x + y * size) % 24)) & 1) === 1;
-      if (isFinder || bit) {
-        cells.push({ x, y });
-      }
-    }
-  }
-  return (
-    <svg
-      viewBox="0 0 7 7"
-      aria-label="Binary install QR code"
-      className="h-9 w-9 shrink-0 border border-zinc-700 bg-zinc-950 p-0.5 text-zinc-200"
-    >
-      {cells.map((c) => (
-        <rect
-          key={`${String(c.x)}-${String(c.y)}`}
-          x={c.x}
-          y={c.y}
-          width={0.9}
-          height={0.9}
-          fill="currentColor"
-        />
-      ))}
-    </svg>
-  );
 }
 
 function PreviewCardStage({
@@ -134,6 +129,9 @@ function PreviewCardStage({
 }) {
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [desktopMediaMode, setDesktopMediaMode] = useState<
+    "recording" | "screenshots"
+  >("recording");
 
   const mobileArt = latestArtifact(candidate, "mobile");
   const desktopArt = latestArtifact(candidate, "desktop");
@@ -277,7 +275,11 @@ function PreviewCardStage({
           {mobileArt.installBinaryUrl !== "" && (
             <div className="flex flex-col items-start gap-2 border border-zinc-800 bg-zinc-950 p-2.5">
               <div className="flex items-center gap-2.5">
-                <DeterministicQrBadge value={mobileArt.installBinaryUrl} />
+                <QrCodeSvg
+                  value={mobileArt.installBinaryUrl}
+                  label="Binary install QR code"
+                  className="h-14 w-14 shrink-0 border border-zinc-700 bg-white"
+                />
                 <div className="space-y-1">
                   <p className="font-mono text-[10px] uppercase text-zinc-500">
                     Mobile Build
@@ -315,6 +317,10 @@ function PreviewCardStage({
     const safeIdx =
       desktopShots.length > 0 ? slideIdx % desktopShots.length : 0;
     const activeDesktopShot = desktopShots[safeIdx] ?? "";
+    const hasRecording = desktopArt.recordingUrl !== "";
+    const hasScreenshots = desktopShots.length > 0;
+    const showingRecording =
+      hasRecording && (desktopMediaMode === "recording" || !hasScreenshots);
     return (
       <div className="space-y-2.5 border-t border-zinc-800/70 pt-2.5 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -326,6 +332,42 @@ function PreviewCardStage({
             </span>
           </span>
           <div className="flex items-center gap-2">
+            {hasRecording && hasScreenshots && (
+              <div
+                role="group"
+                aria-label={`Desktop media view for ${candidate.label}`}
+                className="inline-flex border border-zinc-800 font-mono text-[10px]"
+              >
+                <button
+                  type="button"
+                  aria-pressed={showingRecording}
+                  onClick={() => {
+                    setDesktopMediaMode("recording");
+                  }}
+                  className={`px-2 py-0.5 ${
+                    showingRecording
+                      ? "bg-zinc-800 text-zinc-100"
+                      : "bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Recording
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!showingRecording}
+                  onClick={() => {
+                    setDesktopMediaMode("screenshots");
+                  }}
+                  className={`border-l border-zinc-800 px-2 py-0.5 ${
+                    !showingRecording
+                      ? "bg-zinc-800 text-zinc-100"
+                      : "bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Screenshots
+                </button>
+              </div>
+            )}
             {desktopArt.installBinaryUrl !== "" && (
               <a
                 href={desktopArt.installBinaryUrl}
@@ -351,7 +393,7 @@ function PreviewCardStage({
             interactive ? "cursor-crosshair" : ""
           }`}
         >
-          {desktopArt.recordingUrl !== "" ? (
+          {showingRecording ? (
             <div className="space-y-1 p-2">
               <div className="flex items-center gap-1.5 font-mono text-[10px] text-zinc-400">
                 <VideoIcon className="h-3 w-3" />
@@ -378,7 +420,7 @@ function PreviewCardStage({
           {renderPins()}
         </div>
 
-        {desktopShots.length > 1 && (
+        {!showingRecording && desktopShots.length > 1 && (
           <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
             <span>
               Screenshot {String(safeIdx + 1)} / {String(desktopShots.length)}
@@ -549,6 +591,7 @@ export function BranchArenaView({
   team,
   onOpenDeskForWorkspace,
   onOpenReportBug,
+  onOpenPipelines,
 }: BranchArenaViewProps) {
   const queryClient = useQueryClient();
   const arenaEnabled = hasCapability(team, "branch_arena_core");
@@ -558,6 +601,21 @@ export function BranchArenaView({
   const adoptCleanupEnabled = hasCapability(team, "arena_adopt_cleanup");
   const taskBoardEnabled = hasCapability(team, "simple_task_board");
   const bugBallEnabled = hasCapability(team, "bug_floating_ball");
+  const fileLaneGuardEnabled = hasCapability(team, "file_lane_guard");
+  const hybridSynthesisEnabled = hasCapability(team, "hybrid_synthesis");
+  const shareLinksEnabled = hasCapability(team, "shareable_review_link");
+  const trustProofEnabled = hasCapability(team, "trust_proof_card");
+
+  const [selectedSynthesisPinIds, setSelectedSynthesisPinIds] = useState<
+    string[]
+  >([]);
+  const [synthesizeModalOpen, setSynthesizeModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+
+  useCloseFeatureModals(() => {
+    setSynthesizeModalOpen(false);
+    setShareModalOpen(false);
+  });
 
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
@@ -608,7 +666,10 @@ export function BranchArenaView({
     useState<AdoptArenaCandidateResponse | null>(null);
 
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [dcoAdoptBlocked, setDcoAdoptBlocked] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
+  const [proofBuilderEngine, setProofBuilderEngine] =
+    useState<BuilderEngine>("claude_code");
 
   const topicsQuery = useQuery({
     queryKey: ["arena-topics", team.id],
@@ -708,6 +769,134 @@ export function BranchArenaView({
   });
 
   const detail = detailQuery.data;
+
+  const fileLanesQuery = useQuery({
+    queryKey: ["file-lanes", team.id],
+    enabled: arenaEnabled && fileLaneGuardEnabled,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/file-lanes", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load file lanes"),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const synthesesQuery = useQuery({
+    queryKey: ["arena-syntheses", team.id, activeTopicId ?? ""],
+    enabled: arenaEnabled && hybridSynthesisEnabled && activeTopicId !== null,
+    queryFn: async () => {
+      if (activeTopicId === null) {
+        return [];
+      }
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/arena/topics/{topicId}/syntheses",
+        {
+          params: { path: { teamId: team.id, topicId: activeTopicId } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load hybrid syntheses"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const guestFeedbackQuery = useQuery({
+    queryKey: ["arena-guest-feedback", team.id, activeTopicId ?? ""],
+    enabled: arenaEnabled && shareLinksEnabled && activeTopicId !== null,
+    queryFn: async () => {
+      if (activeTopicId === null) {
+        return { pins: [], voteTotals: [] };
+      }
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/arena/topics/{topicId}/guest-feedback",
+        {
+          params: { path: { teamId: team.id, topicId: activeTopicId } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load guest feedback"),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const proofCardsQuery = useQuery({
+    queryKey: ["proof-cards", team.id, activeTopicId ?? ""],
+    enabled: arenaEnabled && trustProofEnabled && activeTopicId !== null,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/proof-cards", {
+        params: { path: { teamId: team.id } },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load Trust Proof Cards"),
+        );
+      }
+      return res.data.items;
+    },
+  });
+
+  const generateProofCardMutation = useMutation({
+    mutationFn: async (cand: ArenaCandidate) => {
+      const latestArt = latestArtifact(cand);
+      const res = await apiClient.POST("/api/v1/teams/{teamId}/proof-cards", {
+        params: { path: { teamId: team.id } },
+        body: {
+          candidateId: cand.id,
+          ...(detail?.topic.id !== undefined
+            ? { topicId: detail.topic.id }
+            : {}),
+          ...(detail?.topic.repoId !== undefined && detail.topic.repoId !== ""
+            ? { repoId: detail.topic.repoId }
+            : {}),
+          branchName: cand.branchName,
+          baseBranch: detail?.topic.baseBranch ?? "main",
+          ...(latestArt?.commitSha !== undefined && latestArt.commitSha !== ""
+            ? { commitSha: latestArt.commitSha }
+            : {}),
+          builderEngine: proofBuilderEngine,
+          acceptanceCriteria: [
+            {
+              name: "Preview & build checks",
+              status: latestArt?.status === "ready" ? "passed" : "unverified",
+              detail: latestArt?.status ?? "no artifact",
+            },
+          ],
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(
+            res.error,
+            "Failed to generate Trust Proof Card",
+          ),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBannerError(null);
+      setBannerNotice("Generated heterogeneous Trust Proof Card");
+      void queryClient.invalidateQueries({ queryKey: ["proof-cards", team.id] });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate Trust Proof Card",
+      );
+    },
+  });
 
   const createTopicMutation = useMutation({
     mutationFn: async () => {
@@ -1058,14 +1247,26 @@ export function BranchArenaView({
         },
       );
       if (!res.response.ok || res.data === undefined) {
-        throw new Error(
-          extractApiErrorMessage(res.error, "Failed to adopt candidate branch"),
+        const msg = extractApiErrorMessage(
+          res.error,
+          "Failed to adopt candidate branch",
         );
+        const errCode = res.error?.code ?? "";
+        const isGateBlocked =
+          errCode === "DCO_CHECK_FAILED" ||
+          errCode === "DOC_CHECK_FAILED" ||
+          msg.includes("DCO_CHECK_FAILED") ||
+          msg.includes("DOC_CHECK_FAILED") ||
+          msg.toLowerCase().includes("signed-off-by") ||
+          msg.toLowerCase().includes("doc check") ||
+          msg.toLowerCase().includes("dco");
+        throw new AdoptError(msg, isGateBlocked);
       }
       return res.data;
     },
     onSuccess: (resp) => {
       setBannerError(null);
+      setDcoAdoptBlocked(false);
       setAdoptResult(resp);
       setAdoptCandidateId(null);
       setAdoptCommitTitle("");
@@ -1082,6 +1283,13 @@ export function BranchArenaView({
       });
     },
     onError: (err) => {
+      const isDco = err instanceof AdoptError && err.isDcoBlocked;
+      setDcoAdoptBlocked(isDco);
+      if (isDco) {
+        void queryClient.invalidateQueries({
+          queryKey: ["dco-checks", team.id],
+        });
+      }
       setBannerError(
         err instanceof Error ? err.message : "Failed to adopt branch",
       );
@@ -1094,6 +1302,55 @@ export function BranchArenaView({
     }
     return detail.candidates.filter((c) => compareIds.includes(c.id));
   }, [compareIds, detail]);
+
+  const openCollisionBranchSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!fileLaneGuardEnabled || fileLanesQuery.data === undefined) {
+      return set;
+    }
+    for (const col of fileLanesQuery.data.collisions) {
+      if (col.status !== "open") {
+        continue;
+      }
+      if (col.activeBranchName !== "") {
+        set.add(col.activeBranchName);
+      }
+      if (col.collidingBranchName !== "") {
+        set.add(col.collidingBranchName);
+      }
+    }
+    return set;
+  }, [fileLaneGuardEnabled, fileLanesQuery.data]);
+
+  const synthesisByResultCandidateId = useMemo(() => {
+    const map = new Map<string, ArenaSynthesis>();
+    for (const syn of synthesesQuery.data ?? []) {
+      map.set(syn.resultCandidateId, syn);
+    }
+    return map;
+  }, [synthesesQuery.data]);
+
+  const selectedSynthesisPins = useMemo(() => {
+    if (detail === undefined || !hybridSynthesisEnabled) {
+      return [];
+    }
+    const idSet = new Set(selectedSynthesisPinIds);
+    return detail.pins.filter((p) => idSet.has(p.id));
+  }, [detail, hybridSynthesisEnabled, selectedSynthesisPinIds]);
+
+  const distinctSynthesisCandidateCount = useMemo(() => {
+    const cands = new Set<string>();
+    for (const p of selectedSynthesisPins) {
+      cands.add(p.candidateId);
+    }
+    return cands.size;
+  }, [selectedSynthesisPins]);
+
+  const toggleSynthesisPin = (pinId: string) => {
+    setSelectedSynthesisPinIds((prev) =>
+      prev.includes(pinId) ? prev.filter((id) => id !== pinId) : [...prev, pinId],
+    );
+  };
 
   const handleToggleCompare = (candidateId: string) => {
     setCompareIds((prev) => {
@@ -1130,6 +1387,7 @@ export function BranchArenaView({
               onChange={(e) => {
                 setSelectedTopicId(e.target.value || null);
                 setCompareIds([]);
+                setSelectedSynthesisPinIds([]);
                 setAdoptResult(null);
               }}
               className="ml-2 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
@@ -1183,6 +1441,45 @@ export function BranchArenaView({
             </button>
           )}
 
+          {hybridSynthesisEnabled &&
+            detail !== undefined &&
+            detail.topic.status === "open" && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={distinctSynthesisCandidateCount < 2}
+                  onClick={() => {
+                    setSynthesizeModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <GitMergeIcon className="h-3.5 w-3.5" />
+                  <span>
+                    Synthesize Selected ({String(selectedSynthesisPins.length)})
+                  </span>
+                </button>
+                {selectedSynthesisPins.length > 0 &&
+                  distinctSynthesisCandidateCount < 2 && (
+                    <span className="font-mono text-[10px] text-amber-300">
+                      Select pins from 2+ branches
+                    </span>
+                  )}
+              </div>
+            )}
+
+          {shareLinksEnabled && detail !== undefined && (
+            <button
+              type="button"
+              onClick={() => {
+                setShareModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-900"
+            >
+              <LinkIcon className="h-3.5 w-3.5" />
+              <span>Share Link</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -1199,19 +1496,33 @@ export function BranchArenaView({
       {bannerError !== null && (
         <div
           role="alert"
-          className="flex items-center justify-between border border-red-900/70 bg-red-950/30 px-3 py-2 text-xs text-red-200"
+          className="flex flex-wrap items-center justify-between gap-2 border border-red-900/70 bg-red-950/30 px-3 py-2 text-xs text-red-200"
         >
           <span>{bannerError}</span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={() => {
-              setBannerError(null);
-            }}
-            className="text-red-300 hover:text-red-100"
-          >
-            <CloseIcon className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {dcoAdoptBlocked && onOpenPipelines !== undefined && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenPipelines();
+                }}
+                className="border border-red-800/80 bg-red-950/60 px-2 py-0.5 font-mono text-[11px] text-red-100 hover:bg-red-900/60"
+              >
+                Open Pipelines &amp; Checks
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => {
+                setBannerError(null);
+                setDcoAdoptBlocked(false);
+              }}
+              className="text-red-300 hover:text-red-100"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1504,6 +1815,54 @@ export function BranchArenaView({
         </div>
       )}
 
+      {fileLaneGuardEnabled && fileLanesQuery.isError && (
+        <div
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-200"
+        >
+          {extractApiErrorMessage(
+            fileLanesQuery.error,
+            "Failed to load file lanes",
+          )}
+        </div>
+      )}
+
+      {hybridSynthesisEnabled && synthesesQuery.isError && (
+        <div
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-200"
+        >
+          {extractApiErrorMessage(
+            synthesesQuery.error,
+            "Failed to load hybrid syntheses",
+          )}
+        </div>
+      )}
+
+      {shareLinksEnabled && guestFeedbackQuery.isError && (
+        <div
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-200"
+        >
+          {extractApiErrorMessage(
+            guestFeedbackQuery.error,
+            "Failed to load guest feedback",
+          )}
+        </div>
+      )}
+
+      {trustProofEnabled && proofCardsQuery.isError && (
+        <div
+          role="alert"
+          className="border border-red-900/70 bg-red-950/30 p-3 text-xs text-red-200"
+        >
+          {extractApiErrorMessage(
+            proofCardsQuery.error,
+            "Failed to load Trust Proof Cards",
+          )}
+        </div>
+      )}
+
       {!topicsQuery.isLoading && topics.length === 0 && (
         <div className="border border-zinc-800/80 bg-zinc-900/20 p-6 text-xs text-zinc-400">
           No multi-branch explorations started yet. Create a topic above so team
@@ -1644,6 +2003,7 @@ export function BranchArenaView({
                         <div className="relative min-h-[220px]">
                           <div className="w-full">
                             <PreviewCardStage
+                              key={comparedCandidates[1].id}
                               candidate={comparedCandidates[1]}
                               pins={detail.pins.filter(
                                 (p) =>
@@ -1670,6 +2030,7 @@ export function BranchArenaView({
                             className="absolute inset-0 bg-zinc-950"
                           >
                             <PreviewCardStage
+                              key={comparedCandidates[0].id}
                               candidate={comparedCandidates[0]}
                               pins={detail.pins.filter(
                                 (p) =>
@@ -1748,13 +2109,34 @@ export function BranchArenaView({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-medium text-zinc-100">
                           {cand.label}
                         </h3>
                         <span className="border border-zinc-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-300">
                           {cand.status}
                         </span>
+                        {fileLaneGuardEnabled &&
+                          openCollisionBranchSet.has(cand.branchName) && (
+                            <span className="inline-flex items-center gap-1 border border-amber-800/70 bg-amber-950/30 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                              <ZapIcon className="h-3 w-3" />
+                              <span>Lane collision</span>
+                            </span>
+                          )}
+                        {hybridSynthesisEnabled &&
+                          synthesisByResultCandidateId.has(cand.id) && (
+                            <span className="inline-flex items-center gap-1 border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+                              <SparkIcon className="h-3 w-3" />
+                              <span>
+                                Hybrid (
+                                {String(
+                                  synthesisByResultCandidateId.get(cand.id)
+                                    ?.sourceCandidateIds.length ?? 0,
+                                )}
+                                )
+                              </span>
+                            </span>
+                          )}
                       </div>
                       <p className="mt-0.5 font-mono text-[11px] text-zinc-400">
                         {cand.branchName} · by {cand.memberDisplayName}
@@ -1888,6 +2270,10 @@ export function BranchArenaView({
                               latestArt.previewUrl !== ""
                                 ? { previewUrl: latestArt.previewUrl }
                                 : {}),
+                              ...(latestArt?.screenshotUrl !== undefined &&
+                              latestArt.screenshotUrl !== ""
+                                ? { screenshotUrl: latestArt.screenshotUrl }
+                                : {}),
                               defaultTitle: `Issue on ${cand.label}`,
                             });
                           }}
@@ -1897,10 +2283,41 @@ export function BranchArenaView({
                           Report Bug
                         </button>
                       )}
+
+                      {trustProofEnabled && (
+                        <div className="inline-flex items-center gap-1">
+                          <select
+                            aria-label="Proof builder engine"
+                            value={proofBuilderEngine}
+                            onChange={(e) => {
+                              setProofBuilderEngine(
+                                e.target.value as BuilderEngine,
+                              );
+                            }}
+                            className="border border-zinc-800 bg-zinc-950 px-1.5 py-1 font-mono text-[11px] text-zinc-300"
+                          >
+                            <option value="claude_code">claude_code</option>
+                            <option value="codex">codex</option>
+                            <option value="local_llm">local_llm</option>
+                            <option value="human">human</option>
+                          </select>
+                          <button
+                            type="button"
+                            disabled={generateProofCardMutation.isPending}
+                            onClick={() => {
+                              generateProofCardMutation.mutate(cand);
+                            }}
+                            className="inline-flex items-center gap-1 border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-900 disabled:opacity-50"
+                          >
+                            <FileCheckIcon className="h-3 w-3" />
+                            <span>Generate Proof Card</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {adoptCleanupEnabled &&
-                      !isEliminated &&
+                      (cand.status === "exploring" || cand.status === "ready") &&
                       (detail.topic.status === "open" ||
                         (detail.topic.status === "adopting" &&
                           detail.topic.adoptedCandidateId === cand.id)) && (
@@ -1933,6 +2350,25 @@ export function BranchArenaView({
                       {cand.cleanupError !== "" ? ` · ${cand.cleanupError}` : ""}
                     </p>
                   )}
+
+                  {trustProofEnabled &&
+                    (() => {
+                      const cards = proofCardsQuery.data ?? [];
+                      const candCard =
+                        cards.find((pc) => pc.candidateId === cand.id) ??
+                        cards.find(
+                          (pc) =>
+                            (pc.candidateId === undefined ||
+                              pc.candidateId === "") &&
+                            pc.branchName === cand.branchName &&
+                            (detail.topic.repoId === undefined ||
+                              detail.topic.repoId === "" ||
+                              pc.repoId === detail.topic.repoId),
+                        );
+                      return candCard !== undefined ? (
+                        <TrustProofCard card={candCard} />
+                      ) : null;
+                    })()}
 
                   {artifactCandidateId === cand.id && (
                     <form
@@ -2263,26 +2699,43 @@ export function BranchArenaView({
                           key={pin.id}
                           className="flex items-start justify-between gap-2 bg-zinc-950/70 px-2.5 py-1.5"
                         >
-                          <div className="space-y-0.5">
-                            <p
-                              className={
-                                pin.resolved
-                                  ? "text-zinc-500 line-through"
-                                  : "text-zinc-200"
-                              }
-                            >
-                              <span className="mr-1.5 font-mono text-[11px] text-zinc-400">
-                                #{String(idx + 1)} ({String(pin.xPct)}%,{" "}
-                                {String(pin.yPct)}%)
-                              </span>
-                              {pin.body}
-                            </p>
-                            <p className="font-mono text-[10px] text-zinc-500">
-                              {pin.authorDisplayName}
-                              {pin.anchorPath !== ""
-                                ? ` · ${pin.anchorPath}`
-                                : ""}
-                            </p>
+                          <div className="flex items-start gap-2">
+                            {hybridSynthesisEnabled &&
+                              detail.topic.status === "open" &&
+                              !isEliminated && (
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Highlight pin ${pin.body} for synthesis`}
+                                  checked={selectedSynthesisPinIds.includes(
+                                    pin.id,
+                                  )}
+                                  onChange={() => {
+                                    toggleSynthesisPin(pin.id);
+                                  }}
+                                  className="mt-0.5"
+                                />
+                              )}
+                            <div className="space-y-0.5">
+                              <p
+                                className={
+                                  pin.resolved
+                                    ? "text-zinc-500 line-through"
+                                    : "text-zinc-200"
+                                }
+                              >
+                                <span className="mr-1.5 font-mono text-[11px] text-zinc-400">
+                                  #{String(idx + 1)} ({String(pin.xPct)}%,{" "}
+                                  {String(pin.yPct)}%)
+                                </span>
+                                {pin.body}
+                              </p>
+                              <p className="font-mono text-[10px] text-zinc-500">
+                                {pin.authorDisplayName}
+                                {pin.anchorPath !== ""
+                                  ? ` · ${pin.anchorPath}`
+                                  : ""}
+                              </p>
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -2304,7 +2757,105 @@ export function BranchArenaView({
               );
             })}
           </div>
+
+          {shareLinksEnabled &&
+            guestFeedbackQuery.data !== undefined &&
+            (guestFeedbackQuery.data.pins.length > 0 ||
+              guestFeedbackQuery.data.voteTotals.length > 0) && (
+              <section
+                aria-label="External guest review feedback"
+                className="space-y-2 border border-zinc-800/80 bg-zinc-900/20 p-4 text-xs"
+              >
+                <div className="flex items-center justify-between border-b border-zinc-800/70 pb-2">
+                  <div className="flex items-center gap-2 font-medium text-zinc-100">
+                    <LinkIcon className="h-3.5 w-3.5 text-zinc-400" />
+                    <span>External Guest Feedback (F4.7)</span>
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                    {String(guestFeedbackQuery.data.pins.length)} guest pin(s)
+                  </span>
+                </div>
+
+                {guestFeedbackQuery.data.voteTotals.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {guestFeedbackQuery.data.voteTotals.map((vt) => {
+                      const cand = detail.candidates.find(
+                        (c) => c.id === vt.candidateId,
+                      );
+                      return (
+                        <span
+                          key={vt.candidateId}
+                          className="border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] tabular-nums text-zinc-200"
+                        >
+                          {cand?.label ?? vt.candidateId}:{" "}
+                          {String(vt.guestVoteCount)} guest vote(s)
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {guestFeedbackQuery.data.pins.length > 0 && (
+                  <ul className="divide-y divide-zinc-900 border border-zinc-800/80">
+                    {guestFeedbackQuery.data.pins.map((gp) => {
+                      const cand = detail.candidates.find(
+                        (c) => c.id === gp.candidateId,
+                      );
+                      return (
+                        <li
+                          key={gp.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2"
+                        >
+                          <div className="space-y-0.5">
+                            <p className="text-zinc-200">{gp.body}</p>
+                            <p className="font-mono text-[10px] text-zinc-500">
+                              {gp.guestName} · {cand?.label ?? gp.candidateId} · (
+                              {String(gp.xPct)}%, {String(gp.yPct)}%)
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
         </div>
+      )}
+
+      {hybridSynthesisEnabled && detail !== undefined && (
+        <ArenaSynthesizeModal
+          open={synthesizeModalOpen}
+          teamId={team.id}
+          topicId={detail.topic.id}
+          topicTitle={detail.topic.title}
+          deskEnabled={deskEnabled}
+          selectedPins={selectedSynthesisPins}
+          candidates={detail.candidates}
+          onSynthesized={(resp) => {
+            setSelectedSynthesisPinIds([]);
+            setBannerError(null);
+            setBannerNotice(
+              `Synthesized hybrid branch ${resp.candidate.branchName}`,
+            );
+          }}
+          onClose={() => {
+            setSynthesizeModalOpen(false);
+          }}
+        />
+      )}
+
+      {shareLinksEnabled && shareModalOpen && detail !== undefined && (
+        <ArenaShareLinksModal
+          key={`${team.id}:${detail.topic.id}`}
+          open={shareModalOpen}
+          teamId={team.id}
+          topicId={detail.topic.id}
+          topicTitle={detail.topic.title}
+          onClose={() => {
+            setShareModalOpen(false);
+          }}
+        />
       )}
     </div>
   );

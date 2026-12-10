@@ -12,6 +12,8 @@ import {
   type UnsignedCommit,
 } from "../../api/types.ts";
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -23,10 +25,19 @@ import {
   ShieldIcon,
   TerminalIcon,
 } from "../../shared/ui/Icons.tsx";
+import { DocCheckPanel } from "./DocCheckPanel.tsx";
+import { ProofCardPanel } from "./ProofCardPanel.tsx";
+import { ReleaseGatePanel } from "./ReleaseGatePanel.tsx";
 
 interface PipelinesChecksViewProps {
   team: Team;
   onOpenDeskForWorkspace?: (workspaceId: string) => void;
+}
+
+interface ComposerStageDraft {
+  stageKey: string;
+  label: string;
+  enabled: boolean;
 }
 
 interface ParsedDCOMetadata {
@@ -42,6 +53,7 @@ const STATUS_DOT_CLASS: Record<PipelineStatus, string> = {
   warning: "bg-amber-400",
   failed: "bg-red-400",
   running: "bg-sky-400 animate-pulse",
+  waiting_approval: "bg-amber-400 animate-pulse",
   pending: "bg-zinc-500",
 };
 
@@ -50,6 +62,7 @@ const STATUS_BADGE_CLASS: Record<PipelineStatus, string> = {
   warning: "border-amber-800/80 bg-amber-950/40 text-amber-300",
   failed: "border-red-900/80 bg-red-950/40 text-red-300",
   running: "border-sky-800/80 bg-sky-950/40 text-sky-300",
+  waiting_approval: "border-amber-800/80 bg-amber-950/40 text-amber-200",
   pending: "border-zinc-800 bg-zinc-900 text-zinc-400",
 };
 
@@ -111,9 +124,57 @@ function getDcoStampText(status: PipelineStatus): string {
       return "DCO WARN";
     case "running":
       return "DCO CHECK";
+    case "waiting_approval":
+      return "DCO WAIT";
     case "pending":
       return "DCO WAIT";
   }
+}
+
+function getDocStampText(status: PipelineStatus): string {
+  switch (status) {
+    case "passed":
+      return "DOC PASS";
+    case "failed":
+      return "DOC FAIL";
+    case "warning":
+      return "DOC WARN";
+    case "running":
+      return "DOC CHECK";
+    case "waiting_approval":
+      return "DOC WAIT";
+    case "pending":
+      return "DOC WAIT";
+  }
+}
+
+function buildDefaultComposerBlocks(
+  docCheckEnabled: boolean,
+  trustProofEnabled: boolean,
+  releaseGateEnabled: boolean,
+): ComposerStageDraft[] {
+  return [
+    { stageKey: "checkout", label: "Checkout", enabled: true },
+    { stageKey: "build_preview", label: "Build Preview", enabled: true },
+    { stageKey: "tests", label: "Tests", enabled: true },
+    { stageKey: "dco_check", label: "DCO Check", enabled: true },
+    ...(docCheckEnabled
+      ? [{ stageKey: "doc_check", label: "Doc Check", enabled: true }]
+      : []),
+    ...(trustProofEnabled
+      ? [{ stageKey: "trust_proof", label: "Trust Proof", enabled: true }]
+      : []),
+    ...(releaseGateEnabled
+      ? [
+          {
+            stageKey: "release_approval",
+            label: "Release Gate",
+            enabled: true,
+          },
+        ]
+      : []),
+    { stageKey: "ready", label: "Ready", enabled: true },
+  ];
 }
 
 export function PipelinesChecksView({
@@ -123,8 +184,54 @@ export function PipelinesChecksView({
   const queryClient = useQueryClient();
   const pipelineTrackEnabled = hasCapability(team, "pipeline_track");
   const dcoGateEnabled = hasCapability(team, "dco_gate");
+  const docCheckEnabled = hasCapability(team, "doc_check");
+  const releaseGateEnabled = hasCapability(team, "release_gate_rollback");
+  const trustProofEnabled = hasCapability(team, "trust_proof_card");
   const reposEnabled = hasCapability(team, "simple_task_board");
   const deskEnabled = hasCapability(team, "my_desk_cli");
+
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [customComposerBlocks, setCustomComposerBlocks] = useState<
+    ComposerStageDraft[] | null
+  >(null);
+
+  const defaultComposerBlocks = useMemo(
+    () =>
+      buildDefaultComposerBlocks(
+        docCheckEnabled,
+        trustProofEnabled,
+        releaseGateEnabled,
+      ),
+    [docCheckEnabled, trustProofEnabled, releaseGateEnabled],
+  );
+
+  const composerBlocks = useMemo(() => {
+    if (customComposerBlocks === null) {
+      return defaultComposerBlocks;
+    }
+    const allowedKeys = new Set(defaultComposerBlocks.map((b) => b.stageKey));
+    const filtered = customComposerBlocks.filter((b) =>
+      allowedKeys.has(b.stageKey),
+    );
+    const existingKeys = new Set(filtered.map((b) => b.stageKey));
+    const missing = defaultComposerBlocks.filter(
+      (b) => !existingKeys.has(b.stageKey),
+    );
+    if (missing.length === 0) {
+      return filtered;
+    }
+    const readyIdx = filtered.findIndex((b) => b.stageKey === "ready");
+    if (readyIdx < 0) {
+      return [...filtered, ...missing];
+    }
+    return [
+      ...filtered.slice(0, readyIdx),
+      ...missing,
+      ...filtered.slice(readyIdx),
+    ];
+  }, [customComposerBlocks, defaultComposerBlocks]);
+
+  const composerCustomized = customComposerBlocks !== null;
 
   const [branchName, setBranchName] = useState("feat/delivery-check");
   const [baseBranch, setBaseBranch] = useState("main");
@@ -188,7 +295,9 @@ export function PipelinesChecksView({
         params: { path: { teamId: team.id } },
       });
       if (!res.response.ok || res.data === undefined) {
-        return [];
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load repositories"),
+        );
       }
       return res.data.items;
     },
@@ -202,7 +311,9 @@ export function PipelinesChecksView({
         params: { path: { teamId: team.id } },
       });
       if (!res.response.ok || res.data === undefined) {
-        return [];
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to load workspaces"),
+        );
       }
       return res.data.items;
     },
@@ -248,13 +359,16 @@ export function PipelinesChecksView({
 
   const activeDcoResult = useMemo(() => {
     if (latestDcoOverride !== null) {
-      return latestDcoOverride;
+      if (
+        activeRun === undefined ||
+        latestDcoOverride.runId === activeRun.id ||
+        latestDcoOverride.pipelineRun?.id === activeRun.id
+      ) {
+        return latestDcoOverride;
+      }
     }
     if (activeRun !== undefined) {
-      const matchingCheck = dcoChecks.find((c) => c.runId === activeRun.id);
-      if (matchingCheck !== undefined) {
-        return matchingCheck;
-      }
+      return dcoChecks.find((c) => c.runId === activeRun.id);
     }
     return dcoChecks[0];
   }, [activeRun, dcoChecks, latestDcoOverride]);
@@ -310,6 +424,14 @@ export function PipelinesChecksView({
 
   const createRunMutation = useMutation({
     mutationFn: async () => {
+      const enabledStages = composerBlocks
+        .filter((b) => b.enabled)
+        .map((b) => ({ stageKey: b.stageKey, label: b.label }));
+      if (composerCustomized && enabledStages.length === 0) {
+        throw new Error(
+          "Select at least one pipeline stage when using custom stages",
+        );
+      }
       const res = await apiClient.POST("/api/v1/teams/{teamId}/pipelines", {
         params: { path: { teamId: team.id } },
         body: {
@@ -319,6 +441,7 @@ export function PipelinesChecksView({
           ...(rawYamlDraft.trim() !== ""
             ? { rawConfigYaml: rawYamlDraft }
             : {}),
+          ...(composerCustomized ? { stages: enabledStages } : {}),
         },
       });
       if (!res.response.ok || res.data === undefined) {
@@ -330,6 +453,8 @@ export function PipelinesChecksView({
     },
     onSuccess: (created) => {
       setBannerError(null);
+      setLatestDcoOverride(null);
+      setSignoffResult(null);
       setSelectedRunId(created.id);
       setSelectedStageId(created.stages[0]?.id ?? null);
       void queryClient.invalidateQueries({
@@ -343,11 +468,45 @@ export function PipelinesChecksView({
     },
   });
 
+  const reorderStagesMutation = useMutation({
+    mutationFn: async (vars: { runId: string; stageIds: string[] }) => {
+      const res = await apiClient.PATCH(
+        "/api/v1/teams/{teamId}/pipelines/{runId}/stages/reorder",
+        {
+          params: { path: { teamId: team.id, runId: vars.runId } },
+          body: { stageIds: vars.stageIds },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to reorder pipeline blocks"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: () => {
+      setBannerError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["team-pipelines", team.id],
+      });
+    },
+    onError: (err) => {
+      setBannerError(
+        err instanceof Error ? err.message : "Failed to reorder pipeline blocks",
+      );
+    },
+  });
+
   const runDcoCheckMutation = useMutation({
     mutationFn: async () => {
       const targetBranch =
-        branchName.trim() || activeRun?.branchName || "feat/delivery-check";
-      const targetBase = baseBranch.trim() || activeRun?.baseBranch || "main";
+        activeRun?.branchName ?? (branchName.trim() || "feat/delivery-check");
+      const targetBase =
+        activeRun?.baseBranch ?? (baseBranch.trim() || "main");
+      const effectiveRepoId =
+        activeRun?.repoId !== undefined && activeRun.repoId !== ""
+          ? activeRun.repoId
+          : selectedRepoId;
       const res = await apiClient.POST(
         "/api/v1/teams/{teamId}/pipelines/dco/check",
         {
@@ -356,8 +515,8 @@ export function PipelinesChecksView({
             baseBranch: targetBase,
             headBranch: targetBranch,
             ...(activeRun !== undefined ? { runId: activeRun.id } : {}),
-            ...(selectedRepoId !== ""
-              ? { repoId: selectedRepoId }
+            ...(effectiveRepoId !== ""
+              ? { repoId: effectiveRepoId }
               : {
                   commits: [
                     {
@@ -458,13 +617,52 @@ export function PipelinesChecksView({
     }
   };
 
-  if (!pipelineTrackEnabled && !dcoGateEnabled) {
+  const moveComposerBlock = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= composerBlocks.length) {
+      return;
+    }
+    const next = [...composerBlocks];
+    const item = next[index];
+    const swap = next[target];
+    if (item === undefined || swap === undefined) {
+      return;
+    }
+    next[index] = swap;
+    next[target] = item;
+    setCustomComposerBlocks(next);
+  };
+
+  const moveRunStage = (index: number, delta: -1 | 1) => {
+    if (activeRun === undefined) {
+      return;
+    }
+    const target = index + delta;
+    if (target < 0 || target >= activeRun.stages.length) {
+      return;
+    }
+    const ids = activeRun.stages.map((s) => s.id);
+    const currentId = ids[index];
+    const targetId = ids[target];
+    if (currentId === undefined || targetId === undefined) {
+      return;
+    }
+    ids[index] = targetId;
+    ids[target] = currentId;
+    reorderStagesMutation.mutate({ runId: activeRun.id, stageIds: ids });
+  };
+
+  if (
+    !pipelineTrackEnabled &&
+    !dcoGateEnabled &&
+    !docCheckEnabled &&
+    !releaseGateEnabled &&
+    !trustProofEnabled
+  ) {
     return (
       <div className="border border-zinc-800/80 bg-zinc-900/20 p-5 text-xs text-zinc-400">
-        Enable <code className="font-mono text-zinc-200">pipeline_track</code>{" "}
-        or <code className="font-mono text-zinc-200">dco_gate</code> in
-        Capability Blocks Settings to view delivery pipelines and sign-off
-        checks.
+        Enable delivery capabilities in Capability Blocks Settings to view
+        pipelines, DCO, Doc Check, Release Gates, and Trust Proof Cards.
       </div>
     );
   }
@@ -488,6 +686,24 @@ export function PipelinesChecksView({
               }
               if (dcoGateEnabled) {
                 void dcoChecksQuery.refetch();
+              }
+              if (docCheckEnabled) {
+                void queryClient.invalidateQueries({
+                  queryKey: ["doc-check-rules", team.id],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["doc-check-results", team.id],
+                });
+              }
+              if (releaseGateEnabled) {
+                void queryClient.invalidateQueries({
+                  queryKey: ["team-releases", team.id],
+                });
+              }
+              if (trustProofEnabled) {
+                void queryClient.invalidateQueries({
+                  queryKey: ["proof-cards", team.id],
+                });
               }
             }}
             className="inline-flex items-center gap-1.5 border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
@@ -592,8 +808,10 @@ export function PipelinesChecksView({
             </div>
           </div>
 
-          {dcoGateEnabled && selectedRepoId === "" && (
-            <label className="block">
+          {dcoGateEnabled &&
+            selectedRepoId === "" &&
+            (activeRun?.repoId === undefined || activeRun.repoId === "") && (
+              <label className="block">
               <span className="text-zinc-400">
                 Inline commit message (used when no repository is selected)
               </span>
@@ -610,10 +828,21 @@ export function PipelinesChecksView({
           )}
 
           {pipelineTrackEnabled && (
-            <label className="block">
-              <span className="text-zinc-400">
-                Optional workflow YAML (collapsed in track view)
-              </span>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-zinc-400">
+                  Optional workflow YAML (collapsed in track view)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComposerOpen((prev) => !prev);
+                  }}
+                  className="border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-300 hover:bg-zinc-900"
+                >
+                  {composerOpen ? "Hide Block Composer" : "Configure Pipeline Blocks"}
+                </button>
+              </div>
               <input
                 aria-label="Workflow YAML"
                 value={rawYamlDraft}
@@ -621,9 +850,69 @@ export function PipelinesChecksView({
                   setRawYamlDraft(e.target.value);
                 }}
                 placeholder="steps: [checkout, build_preview, tests, dco_check, ready]"
-                className="mt-1 w-full border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[11px] text-zinc-200 focus:border-zinc-500 focus:outline-none"
+                className="w-full border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[11px] text-zinc-200 focus:border-zinc-500 focus:outline-none"
               />
-            </label>
+
+              {composerOpen && (
+                <div
+                  aria-label="Pipeline block composer"
+                  className="space-y-2 border border-zinc-800 bg-zinc-950 p-3"
+                >
+                  <p className="font-mono text-[11px] text-zinc-400">
+                    Toggle and order blocks for new runs:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {composerBlocks.map((blk, idx) => (
+                      <div
+                        key={blk.stageKey}
+                        className="flex items-center gap-1.5 border border-zinc-800 bg-zinc-900/50 px-2 py-1"
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Include ${blk.label} block`}
+                          checked={blk.enabled}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setCustomComposerBlocks(
+                              composerBlocks.map((item) =>
+                                item.stageKey === blk.stageKey
+                                  ? { ...item, enabled: checked }
+                                  : item,
+                              ),
+                            );
+                          }}
+                        />
+                        <span className="font-mono text-[11px] text-zinc-200">
+                          {blk.label}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Move ${blk.label} left`}
+                          disabled={idx === 0}
+                          onClick={() => {
+                            moveComposerBlock(idx, -1);
+                          }}
+                          className="p-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                        >
+                          <ArrowUpIcon className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${blk.label} right`}
+                          disabled={idx === composerBlocks.length - 1}
+                          onClick={() => {
+                            moveComposerBlock(idx, 1);
+                          }}
+                          className="p-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                        >
+                          <ArrowDownIcon className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </form>
 
@@ -635,6 +924,24 @@ export function PipelinesChecksView({
             <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
             <span>{bannerError}</span>
           </div>
+        )}
+
+        {!docCheckEnabled && reposQuery.isError && (
+          <p role="alert" className="mt-3 text-xs text-red-400">
+            {extractApiErrorMessage(
+              reposQuery.error,
+              "Failed to load repositories",
+            )}
+          </p>
+        )}
+
+        {workspacesQuery.isError && (
+          <p role="alert" className="mt-3 text-xs text-red-400">
+            {extractApiErrorMessage(
+              workspacesQuery.error,
+              "Failed to load workspaces",
+            )}
+          </p>
         )}
       </section>
 
@@ -666,6 +973,7 @@ export function PipelinesChecksView({
                   setSelectedRunId(e.target.value || null);
                   setSelectedStageId(null);
                   setLatestDcoOverride(null);
+                  setSignoffResult(null);
                 }}
                 className="border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[11px] text-zinc-200"
               >
@@ -708,17 +1016,13 @@ export function PipelinesChecksView({
                 {activeRun.stages.map((stage, idx) => {
                   const isSelected = activeStage?.id === stage.id;
                   const isDcoNode = stage.stageKey === "dco_check";
+                  const isDocNode = stage.stageKey === "doc_check";
                   return (
                     <div key={stage.id} className="flex items-center gap-2">
                       {idx > 0 && (
                         <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
                       )}
-                      <button
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          setSelectedStageId(stage.id);
-                        }}
+                      <div
                         className={`min-w-[148px] border px-3 py-2 text-left transition-colors ${
                           isSelected
                             ? "border-zinc-400 bg-zinc-900 text-zinc-100"
@@ -726,25 +1030,72 @@ export function PipelinesChecksView({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-medium">
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              setSelectedStageId(stage.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 font-medium"
+                          >
                             <span
                               data-status-dot={stage.status}
                               className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLASS[stage.status]}`}
                             />
                             <span>{stage.label}</span>
-                          </span>
-                          {isDcoNode && (
-                            <span
-                              className={`border px-1.5 py-0.5 font-mono text-[11px] ${STATUS_BADGE_CLASS[stage.status]}`}
-                            >
-                              {getDcoStampText(stage.status)}
-                            </span>
-                          )}
+                          </button>
+                          <div className="flex items-center gap-1">
+                            {isDcoNode && (
+                              <span
+                                className={`border px-1.5 py-0.5 font-mono text-[11px] ${STATUS_BADGE_CLASS[stage.status]}`}
+                              >
+                                {getDcoStampText(stage.status)}
+                              </span>
+                            )}
+                            {isDocNode && (
+                              <span
+                                className={`border px-1.5 py-0.5 font-mono text-[11px] ${STATUS_BADGE_CLASS[stage.status]}`}
+                              >
+                                {getDocStampText(stage.status)}
+                              </span>
+                            )}
+                            {releaseGateEnabled && (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`Move stage ${stage.label} earlier`}
+                                  disabled={
+                                    idx === 0 || reorderStagesMutation.isPending
+                                  }
+                                  onClick={() => {
+                                    moveRunStage(idx, -1);
+                                  }}
+                                  className="p-0.5 text-zinc-500 hover:text-zinc-200 disabled:opacity-30"
+                                >
+                                  <ArrowUpIcon className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Move stage ${stage.label} later`}
+                                  disabled={
+                                    idx === activeRun.stages.length - 1 ||
+                                    reorderStagesMutation.isPending
+                                  }
+                                  onClick={() => {
+                                    moveRunStage(idx, 1);
+                                  }}
+                                  className="p-0.5 text-zinc-500 hover:text-zinc-200 disabled:opacity-30"
+                                >
+                                  <ArrowDownIcon className="h-3 w-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                         <p className="mt-1 truncate text-[11px] text-zinc-400">
                           {stage.summary || stage.status}
                         </p>
-                      </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -945,42 +1296,84 @@ export function PipelinesChecksView({
         </section>
       )}
 
-      {dcoGateEnabled && dcoChecks.length > 0 && (
+      {docCheckEnabled && (
+        <DocCheckPanel
+          teamId={team.id}
+          activeRun={pipelineTrackEnabled ? activeRun : undefined}
+          repos={repos}
+          reposError={
+            reposQuery.isError
+              ? extractApiErrorMessage(
+                  reposQuery.error,
+                  "Failed to load repositories",
+                )
+              : null
+          }
+          defaultBranchName={branchName.trim() || "feat/delivery-check"}
+        />
+      )}
+
+      {releaseGateEnabled && (
+        <ReleaseGatePanel
+          teamId={team.id}
+          activeRun={pipelineTrackEnabled ? activeRun : undefined}
+        />
+      )}
+
+      {trustProofEnabled && (
+        <ProofCardPanel
+          teamId={team.id}
+          activeRun={pipelineTrackEnabled ? activeRun : undefined}
+          defaultBranchName={branchName.trim() || "feat/delivery-check"}
+        />
+      )}
+
+      {dcoGateEnabled && (dcoChecksQuery.isError || dcoChecks.length > 0) && (
         <section className="border border-zinc-800/80 bg-zinc-900/20 p-4 text-xs">
           <h3 className="border-b border-zinc-800/70 pb-2 text-[13px] font-medium text-zinc-100">
             Recent DCO Checks
           </h3>
-          <ul className="divide-y divide-zinc-800/70">
-            {dcoChecks.map((chk) => (
-              <li
-                key={chk.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      chk.passed ? "bg-emerald-400" : "bg-red-400"
-                    }`}
-                  />
-                  <span className="font-mono text-zinc-200">
-                    {chk.branchName} -&gt; {chk.baseBranch}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 font-mono text-[11px]">
-                  <span className="text-zinc-400">
-                    {String(chk.signedCount)}/{String(chk.totalCommits)} signed
-                  </span>
-                  <span
-                    className={
-                      chk.passed ? "text-emerald-300" : "text-red-300"
-                    }
-                  >
-                    {chk.passed ? "DCO PASS" : "DCO FAIL"}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          {dcoChecksQuery.isError && (
+            <p role="alert" className="pt-3 text-red-400">
+              {extractApiErrorMessage(
+                dcoChecksQuery.error,
+                "Failed to load DCO checks",
+              )}
+            </p>
+          )}
+          {dcoChecks.length > 0 && (
+            <ul className="divide-y divide-zinc-800/70">
+              {dcoChecks.map((chk) => (
+                <li
+                  key={chk.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        chk.passed ? "bg-emerald-400" : "bg-red-400"
+                      }`}
+                    />
+                    <span className="font-mono text-zinc-200">
+                      {chk.branchName} -&gt; {chk.baseBranch}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono text-[11px]">
+                    <span className="text-zinc-400">
+                      {String(chk.signedCount)}/{String(chk.totalCommits)} signed
+                    </span>
+                    <span
+                      className={
+                        chk.passed ? "text-emerald-300" : "text-red-300"
+                      }
+                    >
+                      {chk.passed ? "DCO PASS" : "DCO FAIL"}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>

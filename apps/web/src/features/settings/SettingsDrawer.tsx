@@ -16,6 +16,7 @@ import {
 } from "../../api/types.ts";
 import { BudgetRing } from "../../shared/ui/BudgetRing.tsx";
 import {
+  BotIcon,
   BoxIcon,
   CheckIcon,
   CloseIcon,
@@ -30,8 +31,15 @@ import {
   TrashIcon,
   UsersIcon,
 } from "../../shared/ui/Icons.tsx";
+import { SkillshareSettingsTab } from "./SkillshareSettingsTab.tsx";
+import { TeamBotsSection } from "./TeamBotsSection.tsx";
 
-export type SettingsTab = "capabilities" | "model_auth" | "blueprints" | "members";
+export type SettingsTab =
+  | "capabilities"
+  | "model_auth"
+  | "blueprints"
+  | "skillshare"
+  | "members";
 type InviteStatus = "revoked" | "expired" | "exhausted" | "active";
 
 interface SettingsDrawerProps {
@@ -58,33 +66,6 @@ interface ScopedNotice {
   teamId: string;
   message: string;
 }
-
-const OPT_IN_GROUPS: ReadonlyArray<{
-  id: string;
-  label: string;
-  release: "v0.2" | "v0.3";
-}> = [
-  {
-    id: "qa_bug_ball",
-    label: "60s rrweb Replay & Bug-to-AI Fix",
-    release: "v0.3",
-  },
-  {
-    id: "delivery_gates",
-    label: "Trust Proof Card & Doc Gates",
-    release: "v0.3",
-  },
-  {
-    id: "lane_context",
-    label: "Live File-Lane Guardrails & Context Freshness",
-    release: "v0.3",
-  },
-  {
-    id: "team_bots",
-    label: "Team Bot Members & Async Queue",
-    release: "v0.3",
-  },
-];
 
 const ROLE_PRESET_OPTIONS: ReadonlyArray<{
   id: BlueprintRolePreset;
@@ -190,9 +171,12 @@ export function SettingsDrawer({
   const modelAuthEnabled = hasCapability(team, "model_auth_core");
   const localLLMEnabled = hasCapability(team, "local_llm");
   const blueprintsEnabled = hasCapability(team, "workspace_blueprints");
+  const skillshareEnabled = hasCapability(team, "skillshare_sync");
+  const teamBotsEnabled = hasCapability(team, "team_bots");
   const effectiveTab: SettingsTab =
     (!modelAuthEnabled && activeTab === "model_auth") ||
-    (!blueprintsEnabled && activeTab === "blueprints")
+    (!blueprintsEnabled && activeTab === "blueprints") ||
+    (!skillshareEnabled && activeTab === "skillshare")
       ? "capabilities"
       : activeTab;
 
@@ -321,6 +305,43 @@ export function SettingsDrawer({
     },
   });
 
+  const callerEffectiveQuery = useQuery({
+    queryKey: ["acl-effective", team.id, team.currentMemberId],
+    enabled:
+      open &&
+      effectiveTab === "members" &&
+      teamBotsEnabled &&
+      team.aclMode === "tree_acl" &&
+      !team.currentMemberIsOwner,
+    queryFn: async () => {
+      const res = await apiClient.GET("/api/v1/teams/{teamId}/acl/effective", {
+        params: {
+          path: { teamId: team.id },
+          query: { memberId: team.currentMemberId },
+        },
+      });
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(
+            res.error,
+            "Failed to load effective permissions",
+          ),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const canManageBots =
+    team.currentMemberIsOwner ||
+    (team.aclMode === "tree_acl" &&
+      (callerEffectiveQuery.data?.items.some(
+        (entry) =>
+          entry.nodePath === "/team/governance" &&
+          entry.permission === "manage",
+      ) ??
+        false));
+
   const baseModelDraft: ModelAuthDraft = {
     teamId: team.id,
     modelMode: modelAuthQuery.data?.modelAuthMode ?? team.modelAuthMode,
@@ -411,6 +432,54 @@ export function SettingsDrawer({
       });
       void queryClient.invalidateQueries({
         queryKey: ["team-blueprints", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["skillshare-config", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["skillshare-audits", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["context-freshness", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["file-lanes", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-syntheses", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-share-links", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["arena-guest-feedback", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-bots", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["bot-jobs", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["rule-proposals", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-triage", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["proof-cards", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["doc-check-rules", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["doc-check-results", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-releases", team.id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-pipelines", team.id],
       });
     },
   });
@@ -667,6 +736,9 @@ export function SettingsDrawer({
         byosAccountSharing: data.byosAccountSharing,
       });
       void queryClient.invalidateQueries({ queryKey: ["auth-me"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["team-model-budget", team.id],
+      });
     },
     onError: (err) => {
       setModelMsgNotice(null);
@@ -826,6 +898,15 @@ export function SettingsDrawer({
           },
         ]
       : []),
+    ...(skillshareEnabled
+      ? [
+          {
+            id: "skillshare" as const,
+            label: "Skillshare",
+            Icon: FileTextIcon,
+          },
+        ]
+      : []),
     {
       id: "members" as const,
       label: "Team & Invites",
@@ -870,11 +951,13 @@ export function SettingsDrawer({
         <nav
           aria-label="Settings sections"
           className={`grid border-b border-zinc-800/80 text-xs ${
-            visibleTabs.length === 4
-              ? "grid-cols-4"
-              : visibleTabs.length === 3
-                ? "grid-cols-3"
-                : "grid-cols-2"
+            visibleTabs.length === 5
+              ? "grid-cols-5"
+              : visibleTabs.length === 4
+                ? "grid-cols-4"
+                : visibleTabs.length === 3
+                  ? "grid-cols-3"
+                  : "grid-cols-2"
           }`}
         >
           {visibleTabs.map(({ id, label, Icon }) => (
@@ -950,22 +1033,6 @@ export function SettingsDrawer({
                       </li>
                     );
                   })}
-                  {OPT_IN_GROUPS.map((group) => (
-                    <li
-                      key={group.id}
-                      className="flex items-center justify-between py-2.5 text-[13px]"
-                    >
-                      <div>
-                        <span className="text-zinc-200">{group.label}</span>
-                        <span className="ml-2 font-mono text-xs text-zinc-500">
-                          {group.release}
-                        </span>
-                      </div>
-                      <span className="font-mono text-xs text-zinc-500">
-                        off
-                      </span>
-                    </li>
-                  ))}
                 </ul>
               </section>
 
@@ -1876,6 +1943,10 @@ export function SettingsDrawer({
             </div>
           )}
 
+          {effectiveTab === "skillshare" && (
+            <SkillshareSettingsTab teamId={team.id} />
+          )}
+
           {effectiveTab === "members" && (
             <div className="space-y-6">
               <section>
@@ -1907,11 +1978,15 @@ export function SettingsDrawer({
                         className="flex items-center justify-between py-2.5 text-[13px]"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-medium text-zinc-200">
-                            {m.displayName}
+                          <div className="flex items-center gap-1.5 truncate font-medium text-zinc-200">
+                            {teamBotsEnabled && m.memberType === "bot" && (
+                              <BotIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            )}
+                            <span className="truncate">{m.displayName}</span>
                           </div>
                           <div className="truncate text-xs text-zinc-500">
-                            {m.memberType} · {m.email}
+                            {m.memberType}
+                            {m.email !== "" ? ` · ${m.email}` : ""}
                           </div>
                         </div>
                         {m.isOwner && (
@@ -1924,6 +1999,14 @@ export function SettingsDrawer({
                   </ul>
                 )}
               </section>
+
+              {teamBotsEnabled && (
+                <TeamBotsSection
+                  teamId={team.id}
+                  isOwner={team.currentMemberIsOwner}
+                  canManage={canManageBots}
+                />
+              )}
 
               <section>
                 <div className="border-b border-zinc-800/70 pb-2">

@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiClient, extractApiErrorMessage } from "../../api/client.ts";
 import {
   hasCapability,
+  type ApprovalPendingResponse,
+  type ApprovalRequest,
   type ContainerProxyAction,
   type ContainerProxyActionResponse,
   type HTTPProxyMethod,
@@ -13,7 +15,9 @@ import {
   type SSHProxyExecResponse,
   type Team,
 } from "../../api/types.ts";
+import { formatCountdownMmSs } from "../../shared/time.ts";
 import {
+  CheckIcon,
   CloseIcon,
   LockIcon,
   PlayIcon,
@@ -42,9 +46,20 @@ function formatCell(val: unknown): string {
   return JSON.stringify(val);
 }
 
+function isApprovalPendingResponse(
+  data: unknown,
+): data is ApprovalPendingResponse {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "approvalRequest" in data
+  );
+}
+
 function decisionBadgeClass(decision: ProxyAuditLog["decision"]): string {
   switch (decision) {
     case "allowed":
+    case "approval_granted":
       return "border-emerald-800/70 bg-emerald-950/40 text-emerald-300";
     case "approval_required":
       return "border-amber-800/70 bg-amber-950/40 text-amber-300";
@@ -72,9 +87,16 @@ export function ResourceProxyDrawer({
   const [sqlText, setSqlText] = useState("SELECT * FROM users");
   const [sqlResult, setSqlResult] = useState<SQLProxyQueryResponse | null>(null);
 
+  const drawerResetKey = `${resource?.id ?? "none"}:${open ? "open" : "closed"}`;
   const [containerName, setContainerName] = useState("");
   const [containerAction, setContainerAction] =
     useState<ContainerProxyAction>("inspect_health");
+  const [imageTagDraft, setImageTagDraft] = useState<{
+    key: string;
+    value: string;
+  }>({ key: drawerResetKey, value: "" });
+  const imageTag =
+    imageTagDraft.key === drawerResetKey ? imageTagDraft.value : "";
   const [containerResult, setContainerResult] =
     useState<ContainerProxyActionResponse | null>(null);
 
@@ -84,11 +106,75 @@ export function ResourceProxyDrawer({
   const [httpResult, setHttpResult] = useState<HTTPProxyResponse | null>(null);
 
   const [execError, setExecError] = useState<string | null>(null);
+  const [pendingApprovalDraft, setPendingApprovalDraft] = useState<{
+    key: string;
+    approval: ApprovalRequest;
+  } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const sshEnabled = hasCapability(team, "ssh_secret_proxy");
   const sqlEnabled = hasCapability(team, "sql_secret_proxy");
   const containerEnabled = hasCapability(team, "container_action_proxy");
   const httpEnabled = hasCapability(team, "model_auth_core");
+  const highRiskEnabled = hasCapability(team, "high_risk_approval");
+
+  const activePendingApproval =
+    pendingApprovalDraft !== null && pendingApprovalDraft.key === drawerResetKey
+      ? pendingApprovalDraft.approval
+      : null;
+
+  const approvalStatusQuery = useQuery({
+    queryKey: [
+      "proxy-approval-status",
+      team.id,
+      activePendingApproval?.id ?? "",
+    ],
+    enabled:
+      open &&
+      highRiskEnabled &&
+      activePendingApproval !== null &&
+      (activePendingApproval.status === "pending" ||
+        activePendingApproval.status === "approved"),
+    queryFn: async () => {
+      if (activePendingApproval === null) {
+        return null;
+      }
+      const res = await apiClient.GET(
+        "/api/v1/teams/{teamId}/approvals/{approvalId}",
+        {
+          params: {
+            path: { teamId: team.id, approvalId: activePendingApproval.id },
+          },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to refresh approval status"),
+        );
+      }
+      return res.data;
+    },
+  });
+
+  const liveApproval =
+    approvalStatusQuery.data !== undefined && approvalStatusQuery.data !== null
+      ? approvalStatusQuery.data
+      : activePendingApproval;
+
+  useEffect(() => {
+    if (!open || liveApproval === null) {
+      return;
+    }
+    if (liveApproval.status !== "pending" && liveApproval.status !== "approved") {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [liveApproval, open]);
 
   const auditQuery = useQuery({
     queryKey: ["proxy-audit", team.id, resource?.id ?? "all"],
@@ -116,7 +202,61 @@ export function ResourceProxyDrawer({
     void queryClient.invalidateQueries({
       queryKey: ["proxy-audit", team.id],
     });
+    void queryClient.invalidateQueries({
+      queryKey: ["team-approvals", team.id],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["team-triage", team.id],
+    });
   };
+
+  const executeApprovedMutation = useMutation({
+    mutationFn: async (approvalId: string) => {
+      const res = await apiClient.POST(
+        "/api/v1/teams/{teamId}/approvals/{approvalId}/execute",
+        {
+          params: { path: { teamId: team.id, approvalId } },
+        },
+      );
+      if (!res.response.ok || res.data === undefined) {
+        throw new Error(
+          extractApiErrorMessage(res.error, "Failed to execute approved request"),
+        );
+      }
+      return res.data;
+    },
+    onSuccess: (data) => {
+      setExecError(null);
+      setPendingApprovalDraft({
+        key: drawerResetKey,
+        approval: data.approval,
+      });
+      queryClient.setQueryData(
+        ["proxy-approval-status", team.id, data.approval.id],
+        data.approval,
+      );
+      if (data.sshResult !== undefined) {
+        setSshResult(data.sshResult);
+      }
+      if (data.sqlResult !== undefined) {
+        setSqlResult(data.sqlResult);
+      }
+      if (data.containerResult !== undefined) {
+        setContainerResult(data.containerResult);
+      }
+      if (data.httpResult !== undefined) {
+        setHttpResult(data.httpResult);
+      }
+      invalidateAudit();
+    },
+    onError: (err) => {
+      setExecError(
+        extractApiErrorMessage(err, "Failed to execute approved request"),
+      );
+      void approvalStatusQuery.refetch();
+      invalidateAudit();
+    },
+  });
 
   const sshMutation = useMutation({
     mutationFn: async () => {
@@ -135,11 +275,26 @@ export function ResourceProxyDrawer({
           extractApiErrorMessage(res.error, "SSH proxy execution failed"),
         );
       }
-      return res.data;
+      if (res.response.status === 202 || isApprovalPendingResponse(res.data)) {
+        return {
+          kind: "pending" as const,
+          pending: res.data as ApprovalPendingResponse,
+        };
+      }
+      return { kind: "executed" as const, result: res.data };
     },
-    onSuccess: (data) => {
+    onSuccess: (outcome) => {
       setExecError(null);
-      setSshResult(data);
+      if (outcome.kind === "pending") {
+        setSshResult(null);
+        setPendingApprovalDraft({
+          key: drawerResetKey,
+          approval: outcome.pending.approvalRequest,
+        });
+      } else {
+        setPendingApprovalDraft(null);
+        setSshResult(outcome.result);
+      }
       invalidateAudit();
     },
     onError: (err) => {
@@ -166,11 +321,26 @@ export function ResourceProxyDrawer({
           extractApiErrorMessage(res.error, "SQL proxy query failed"),
         );
       }
-      return res.data;
+      if (res.response.status === 202 || isApprovalPendingResponse(res.data)) {
+        return {
+          kind: "pending" as const,
+          pending: res.data as ApprovalPendingResponse,
+        };
+      }
+      return { kind: "executed" as const, result: res.data };
     },
-    onSuccess: (data) => {
+    onSuccess: (outcome) => {
       setExecError(null);
-      setSqlResult(data);
+      if (outcome.kind === "pending") {
+        setSqlResult(null);
+        setPendingApprovalDraft({
+          key: drawerResetKey,
+          approval: outcome.pending.approvalRequest,
+        });
+      } else {
+        setPendingApprovalDraft(null);
+        setSqlResult(outcome.result);
+      }
       invalidateAudit();
     },
     onError: (err) => {
@@ -193,7 +363,13 @@ export function ResourceProxyDrawer({
         "/api/v1/teams/{teamId}/resources/{resourceId}/container/action",
         {
           params: { path: { teamId: team.id, resourceId: resource.id } },
-          body: { containerName: chosenName, action: containerAction },
+          body: {
+            containerName: chosenName,
+            action: containerAction,
+            ...(containerAction === "rolling_update" && imageTag.trim() !== ""
+              ? { imageTag: imageTag.trim() }
+              : {}),
+          },
         },
       );
       if (!res.response.ok || res.data === undefined) {
@@ -201,11 +377,26 @@ export function ResourceProxyDrawer({
           extractApiErrorMessage(res.error, "Container proxy action failed"),
         );
       }
-      return res.data;
+      if (res.response.status === 202 || isApprovalPendingResponse(res.data)) {
+        return {
+          kind: "pending" as const,
+          pending: res.data as ApprovalPendingResponse,
+        };
+      }
+      return { kind: "executed" as const, result: res.data };
     },
-    onSuccess: (data) => {
+    onSuccess: (outcome) => {
       setExecError(null);
-      setContainerResult(data);
+      if (outcome.kind === "pending") {
+        setContainerResult(null);
+        setPendingApprovalDraft({
+          key: drawerResetKey,
+          approval: outcome.pending.approvalRequest,
+        });
+      } else {
+        setPendingApprovalDraft(null);
+        setContainerResult(outcome.result);
+      }
       invalidateAudit();
     },
     onError: (err) => {
@@ -238,11 +429,26 @@ export function ResourceProxyDrawer({
           extractApiErrorMessage(res.error, "HTTP proxy request failed"),
         );
       }
-      return res.data;
+      if (res.response.status === 202 || isApprovalPendingResponse(res.data)) {
+        return {
+          kind: "pending" as const,
+          pending: res.data as ApprovalPendingResponse,
+        };
+      }
+      return { kind: "executed" as const, result: res.data };
     },
-    onSuccess: (data) => {
+    onSuccess: (outcome) => {
       setExecError(null);
-      setHttpResult(data);
+      if (outcome.kind === "pending") {
+        setHttpResult(null);
+        setPendingApprovalDraft({
+          key: drawerResetKey,
+          approval: outcome.pending.approvalRequest,
+        });
+      } else {
+        setPendingApprovalDraft(null);
+        setHttpResult(outcome.result);
+      }
       invalidateAudit();
     },
     onError: (err) => {
@@ -510,10 +716,37 @@ export function ResourceProxyDrawer({
                         </select>
                       </div>
                     </div>
+                    {containerAction === "rolling_update" && (
+                      <div>
+                        <label
+                          htmlFor="ctr-image-tag"
+                          className="block text-zinc-400"
+                        >
+                          Image Tag
+                        </label>
+                        <input
+                          id="ctr-image-tag"
+                          type="text"
+                          value={imageTag}
+                          onChange={(e) => {
+                            setImageTagDraft({
+                              key: drawerResetKey,
+                              value: e.target.value,
+                            });
+                          }}
+                          placeholder="e.g. ghcr.io/org/app:v2"
+                          className="mt-1 w-full border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-zinc-100"
+                        />
+                      </div>
+                    )}
                     <div className="flex justify-end">
                       <button
                         type="submit"
-                        disabled={containerMutation.isPending}
+                        disabled={
+                          containerMutation.isPending ||
+                          (containerAction === "rolling_update" &&
+                            imageTag.trim() === "")
+                        }
                         className="inline-flex items-center gap-1.5 border border-zinc-700 bg-zinc-100 px-3 py-1.5 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
                       >
                         <PlayIcon className="h-3.5 w-3.5" />
@@ -592,6 +825,73 @@ export function ResourceProxyDrawer({
                     )}
                   </form>
                 ))}
+
+              {liveApproval !== null && (
+                <div
+                  role="status"
+                  className="space-y-2 border border-amber-800/70 bg-amber-950/20 p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-medium text-amber-300">
+                      <LockIcon className="h-3.5 w-3.5" />
+                      <span>Approval ticket: {liveApproval.status}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {(liveApproval.status === "pending" ||
+                        liveApproval.status === "approved") && (
+                        <span className="font-mono text-[11px] tabular-nums text-amber-300">
+                          {formatCountdownMmSs(liveApproval.expiresAt, nowMs).label}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void approvalStatusQuery.refetch();
+                        }}
+                        className="border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-300 hover:bg-zinc-900"
+                      >
+                        Refresh status
+                      </button>
+                    </div>
+                  </div>
+                  <div className="font-mono text-[11px] text-zinc-400">
+                    {liveApproval.id} · {liveApproval.actionSummary}
+                  </div>
+                  {approvalStatusQuery.isError && (
+                    <p
+                      role="alert"
+                      className="border border-red-900/70 bg-red-950/30 px-2 py-1 text-[11px] text-red-300"
+                    >
+                      {extractApiErrorMessage(
+                        approvalStatusQuery.error,
+                        "Failed to refresh approval status",
+                      )}
+                    </p>
+                  )}
+                  {liveApproval.status === "approved" && liveApproval.canExecute && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={
+                          executeApprovedMutation.isPending ||
+                          approvalStatusQuery.isError
+                        }
+                        onClick={() => {
+                          executeApprovedMutation.mutate(liveApproval.id);
+                        }}
+                        className="inline-flex items-center gap-1 border border-emerald-700/80 bg-emerald-950/50 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+                      >
+                        <CheckIcon className="h-3 w-3" />
+                        <span>
+                          {executeApprovedMutation.isPending
+                            ? "Executing..."
+                            : "Execute Approved"}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {execError !== null && (
                 <div
