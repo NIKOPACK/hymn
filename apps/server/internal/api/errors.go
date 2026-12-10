@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 )
 
@@ -16,6 +17,11 @@ func writeAPIError(w http.ResponseWriter, status int, code ErrorCode, message st
 
 // JSONRequestErrorHandler writes structured OpenAPI Error JSON when request binding fails.
 func JSONRequestErrorHandler(w http.ResponseWriter, _ *http.Request, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeAPIError(w, http.StatusRequestEntityTooLarge, INVALIDARGUMENT, "request body too large")
+		return
+	}
 	writeAPIError(w, http.StatusBadRequest, INVALIDARGUMENT, err.Error())
 }
 

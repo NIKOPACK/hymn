@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Hymn Control Plane API
-  version: 0.1.0
+  version: 0.3.0
   description: OpenAPI 3.1 contract for Hymn control plane and web shell.
 servers:
   - url: /
@@ -2829,6 +2829,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SSHProxyExecResponse"
+        "202":
+          description: High-risk operation queued for human approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalPendingResponse"
         "400":
           description: Invalid command or resource kind mismatch
           content:
@@ -2889,6 +2895,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SQLProxyQueryResponse"
+        "202":
+          description: High-risk operation queued for human approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalPendingResponse"
         "400":
           description: Invalid SQL syntax or resource kind mismatch
           content:
@@ -2949,6 +2961,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContainerProxyActionResponse"
+        "202":
+          description: High-risk operation queued for human approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalPendingResponse"
         "400":
           description: Invalid container action or resource kind mismatch
           content:
@@ -3009,6 +3027,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HTTPProxyResponse"
+        "202":
+          description: High-risk operation queued for human approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalPendingResponse"
         "400":
           description: Invalid HTTP proxy request or resource kind mismatch
           content:
@@ -4020,6 +4044,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge/tunnel:
+    get:
+      operationId: openWorkspaceIDEBridgeTunnel
+      summary: Open a Bearer-authenticated workspace-scoped IDE SSH tunnel (Upgrade hymn-ide-tunnel)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "101":
+          description: Upgraded to workspace-scoped bidirectional IDE SSH tunnel
+        "400":
+          description: Upgrade header required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing, expired, or revoked IDE bridge session token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Token not scoped to this workspace/team, ACL denied, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Workspace not running or tunnel target unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/ide-bridge/authorized-keys:
+    get:
+      operationId: getIDEBridgeAuthorizedKeys
+      summary: Return active non-expired, non-revoked SSH public keys for a workspace's non-root sshd AuthorizedKeysCommand
+      parameters:
+        - name: workspaceId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Active OpenSSH public keys (zero secrets)
+          content:
+            text/plain:
+              schema:
+                type: string
+        "400":
+          description: Invalid workspaceId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/teams/{teamId}/repos/{repoId}/ci-secret:
     post:
       operationId: rotateRepoCIWebhookSecret
@@ -4290,6 +4394,137 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Bug report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bugs/{bugId}/ai-fix:
+    post:
+      operationId: handoffBugToAIFix
+      summary: Hand off a bug report (with replay and log context) to Claude Code, Codex, or T3 Code on a fix branch
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: bugId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HandoffBugToAIFixRequest"
+      responses:
+        "200":
+          description: Bug handed off to AI fix branch and optional My Desk workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HandoffBugToAIFixResponse"
+        "400":
+          description: Invalid AI fix handoff payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Bug report, repository, or blueprint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: AI fix is already running for this bug report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Git, workspace, or database source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateBugAIFixStatus
+      summary: Update AI fix lifecycle status and optional retest preview URL on a bug report
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: bugId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateBugAIFixStatusRequest"
+      responses:
+        "200":
+          description: Updated bug report AI fix state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BugReport"
+        "400":
+          description: Invalid status or preview URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Bug report not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflicting AI fix state transition
           content:
             application/json:
               schema:
@@ -4659,6 +4894,2885 @@ paths:
                 $ref: "#/components/schemas/Error"
         "503":
           description: Workspace or Coder backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/approvals:
+    get:
+      operationId: listApprovalRequests
+      summary: List high-risk approval requests visible to the caller in a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ApprovalRequestStatus"
+      responses:
+        "200":
+          description: Approval requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequestListResponse"
+        "400":
+          description: Invalid approval status filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/approvals/{approvalId}:
+    get:
+      operationId: getApprovalRequest
+      summary: Get a single high-risk approval request
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: approvalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Approval request detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Approval request not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/approvals/{approvalId}/decide:
+    post:
+      operationId: decideApprovalRequest
+      summary: Approve or reject a pending high-risk operation request (subtree managers or Team Owner only)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: approvalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideApprovalRequest"
+      responses:
+        "200":
+          description: Updated approval request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+        "400":
+          description: Invalid decision payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, bot forbidden, self-approval forbidden, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Approval request not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Approval request already decided or expired (fail-closed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/approvals/{approvalId}/execute:
+    post:
+      operationId: executeApprovalRequest
+      summary: Execute an approved high-risk operation once before expiry
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: approvalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Approved operation executed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalExecutionResponse"
+        "400":
+          description: Invalid stored execution payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, policy blocked, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Approval request or managed resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Approval request not approved, already executed, or expired (fail-closed)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Target proxy backend, sealer, or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/triage:
+    get:
+      operationId: getTeamTriageInbox
+      summary: List unified triage inbox items gated by team-enabled capabilities and ACL visibility
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Unified triage inbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TriageInboxResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/skillshare/config:
+    get:
+      operationId: getSkillshareConfig
+      summary: Get team .skillshare synchronization configuration and latest security audit status
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team skillshare configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillshareConfig"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    put:
+      operationId: upsertSkillshareConfig
+      summary: Validate, security-audit, and save team .skillshare configuration
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertSkillshareConfigRequest"
+      responses:
+        "200":
+          description: Saved skillshare configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillshareConfig"
+        "400":
+          description: Invalid sourceDir, targets, or repository reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, capability disabled, or blocked by security audit (POLICY_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/skillshare/audit:
+    post:
+      operationId: auditSkillshareBundle
+      summary: Run security audit on a .skillshare manifest or external skill bundle
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuditSkillshareRequest"
+      responses:
+        "200":
+          description: Persisted skillshare security audit run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillshareAuditRun"
+        "400":
+          description: Invalid audit payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/skillshare/audits:
+    get:
+      operationId: listSkillshareAudits
+      summary: List recent skillshare security audit runs for a team
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Skillshare audit history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillshareAuditListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/skillshare/sync:
+    post:
+      operationId: triggerSkillshareSync
+      summary: Re-audit saved .skillshare manifest and record zero-secret sync bookmark
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TriggerSkillshareSyncRequest"
+      responses:
+        "200":
+          description: Updated skillshare config and synced target summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillshareSyncResponse"
+        "400":
+          description: Invalid sync request or no skillshare config saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, capability disabled, or blocked by security audit (POLICY_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database, git adapter, or sealer unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/context-freshness:
+    get:
+      operationId: getContextFreshnessOverview
+      summary: Get context freshness summary, tracked docs, and distilled lint guardrails
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Context freshness overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextFreshnessOverview"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/context-freshness/scan:
+    post:
+      operationId: scanContextFreshness
+      summary: Evaluate and persist context freshness across submitted docs and commit bookmarks
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ScanContextFreshnessRequest"
+      responses:
+        "200":
+          description: Updated context freshness overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextFreshnessOverview"
+        "400":
+          description: Invalid scan request or docPath
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/context-freshness/docs/{docId}/sync:
+    post:
+      operationId: syncFreshnessDoc
+      summary: Create optional freshness sync branch, unlock rules for branch, and optionally verify commit bookmark
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: docId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncFreshnessDocRequest"
+      responses:
+        "200":
+          description: Freshness sync branch and document bookmark state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncFreshnessDocResponse"
+        "400":
+          description: Invalid sync parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Context freshness document not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Git adapter, sealer, or database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/context-freshness/distill-lint:
+    post:
+      operationId: distillRuleToLint
+      summary: Distill a repeatedly violated natural-language rule into a deterministic lint snippet
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DistillRuleToLintRequest"
+      responses:
+        "201":
+          description: Created rule-to-lint distillation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleLintDistillation"
+        "400":
+          description: Invalid rule distillation request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Referenced docId not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/context-freshness/distillations/{distillationId}:
+    patch:
+      operationId: updateRuleLintDistillation
+      summary: Update status (proposed, applied, dismissed) of a distilled lint guardrail
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: distillationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRuleLintDistillationRequest"
+      responses:
+        "200":
+          description: Updated rule-to-lint distillation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleLintDistillation"
+        "400":
+          description: Invalid status update
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Distillation record not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/file-lanes:
+    get:
+      operationId: listFileLanes
+      summary: List active file-lane claims and collisions for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchName
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Active file-lane claims and collisions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileLaneOverviewResponse"
+        "400":
+          description: Invalid branchName filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/file-lanes/heartbeat:
+    post:
+      operationId: heartbeatFileLane
+      summary: Broadcast active workspace file-lane hot zones and detect overlapping teammate claims
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HeartbeatFileLaneRequest"
+      responses:
+        "200":
+          description: Updated soft file-lane claim, detected collisions, and avoidance prompts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileLaneMutationResponse"
+        "400":
+          description: Invalid branchName, paths, or taskId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, workspace ownership mismatch, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/file-lanes/lock:
+    put:
+      operationId: lockFileLane
+      summary: Acquire or refresh an exclusive hard file-lane lock
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LockFileLaneRequest"
+      responses:
+        "200":
+          description: Exclusive hard file-lane claim acquired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileLaneMutationResponse"
+        "400":
+          description: Invalid branchName, paths, or taskId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, workspace ownership mismatch, force denied, or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Overlapping exclusive hard lane lock held by another member or branch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/file-lanes/{claimId}:
+    delete:
+      operationId: releaseFileLane
+      summary: Release a file-lane claim held by the caller or managed by an authorized maintainer
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: claimId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: File-lane claim released
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: File-lane claim not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/file-lanes/collisions/{collisionId}/resolve:
+    post:
+      operationId: resolveFileLaneCollision
+      summary: Acknowledge or resolve a file-lane collision
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: collisionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveFileLaneCollisionRequest"
+      responses:
+        "200":
+          description: Updated collision record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileLaneCollision"
+        "400":
+          description: Invalid resolution status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Collision not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/syntheses:
+    get:
+      operationId: listArenaSyntheses
+      summary: List hybrid synthesis runs for a Branch Arena topic
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Topic hybrid syntheses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaSynthesisListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/synthesize:
+    post:
+      operationId: synthesizeArenaCandidates
+      summary: Synthesize highlights from selected pins across at least two distinct candidate branches
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SynthesizeArenaCandidatesRequest"
+      responses:
+        "201":
+          description: Synthesized hybrid candidate and synthesis provenance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaSynthesisResponse"
+        "400":
+          description: Invalid synthesis request, pinIds, or fewer than 2 distinct candidates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Topic is closed or conflicting branch/workspace budget
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Git, workspace, or database backend unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/share-links:
+    get:
+      operationId: listArenaShareLinks
+      summary: List shareable review links for a Branch Arena topic
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Topic shareable review links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaShareLinkListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createArenaShareLink
+      summary: Create a time-limited, 4-digit access-code protected external review link
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateArenaShareLinkRequest"
+      responses:
+        "201":
+          description: Created share link with one-time plaintext share token and 4-digit access code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateArenaShareLinkResponse"
+        "400":
+          description: Invalid TTL or 4-digit access code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/share-links/{linkId}:
+    delete:
+      operationId: revokeArenaShareLink
+      summary: Immediately revoke a shareable review link
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: linkId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Share link revoked
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic or share link not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/arena/topics/{topicId}/guest-feedback:
+    get:
+      operationId: listArenaGuestFeedback
+      summary: List external reviewer guest pins and vote totals for a topic
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: topicId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: External guest feedback summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArenaGuestFeedbackResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Topic not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/public/review/{token}/verify:
+    post:
+      operationId: verifyPublicReviewLink
+      summary: Verify a 4-digit access code and guest name for a shareable review link
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyPublicReviewRequest"
+      responses:
+        "200":
+          description: Scoped ephemeral guest review bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyPublicReviewResponse"
+        "400":
+          description: Invalid guestName or accessCode format
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Incorrect 4-digit access code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Review link not found, revoked, expired, or disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Review link temporarily locked after repeated failed attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/public/review/{token}:
+    get:
+      operationId: getPublicReviewTopic
+      summary: Load sanitized read-only Branch Arena topic view for an authenticated guest reviewer
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Sanitized public review topic detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicReviewTopicResponse"
+        "401":
+          description: Missing, invalid, or expired guest bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Guest token scope mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Review link not found, revoked, expired, or disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/public/review/{token}/pins:
+    post:
+      operationId: createPublicReviewPin
+      summary: Submit an external guest pin comment when allowPins is enabled
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePublicReviewPinRequest"
+      responses:
+        "201":
+          description: Created guest pin comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicReviewPin"
+        "400":
+          description: Invalid candidateId, coordinates, or body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing, invalid, or expired guest bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Guest pinning disabled or token scope mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Review link or candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Candidate is eliminated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/public/review/{token}/vote:
+    put:
+      operationId: togglePublicReviewVote
+      summary: Idempotently toggle an external guest reviewer vote when allowVotes is enabled
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TogglePublicReviewVoteRequest"
+      responses:
+        "200":
+          description: Updated guest vote tally
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicReviewVoteResponse"
+        "400":
+          description: Invalid candidateId or vote payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing, invalid, or expired guest bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Guest voting disabled or token scope mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Review link or candidate not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Topic closed or candidate eliminated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bots:
+    get:
+      operationId: listTeamBots
+      summary: List team bot members with live workload and spend counters
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Team bot profiles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamBotListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createTeamBot
+      summary: Create a shared bot member in a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTeamBotRequest"
+      responses:
+        "201":
+          description: Created team bot profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamBotProfile"
+        "400":
+          description: Invalid bot configuration or egress host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Bot slug already exists in team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bots/{botMemberId}:
+    patch:
+      operationId: updateTeamBot
+      summary: Update a team bot member profile or pause/resume state
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: botMemberId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTeamBotRequest"
+      responses:
+        "200":
+          description: Updated team bot profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamBotProfile"
+        "400":
+          description: Invalid update payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Team bot not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: State conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteTeamBot
+      summary: Delete a team bot member when no active jobs are running
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: botMemberId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Bot deleted
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Team bot not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Bot has active running or validating_pr jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bot-jobs:
+    get:
+      operationId: listBotJobs
+      summary: List async bot jobs with computed deterministic queue positions and blocked reasons
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: botMemberId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/AsyncAgentJobStatus"
+      responses:
+        "200":
+          description: Bot jobs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncAgentJobListResponse"
+        "400":
+          description: Invalid filter parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createBotJob
+      summary: Enqueue an async bot job sponsored by a human team member
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBotJobRequest"
+      responses:
+        "201":
+          description: Enqueued bot job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncAgentJob"
+        "400":
+          description: Invalid job payload or cross-team reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, capability disabled, or protected rule path blocked (POLICY_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Bot member not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Bot is paused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Bot monthly budget exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bot-jobs/{jobId}/start:
+    post:
+      operationId: startBotJob
+      summary: Start a queued bot job after concurrency, dependency, and file-lane checks
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartBotJobRequest"
+      responses:
+        "200":
+          description: Running bot job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncAgentJob"
+        "400":
+          description: Invalid start request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Job or bot not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Job not queued, bot paused, concurrency full, dependency incomplete, or hard file lane conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Bot monthly budget exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or Git source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bot-jobs/{jobId}/stop:
+    post:
+      operationId: stopBotJob
+      summary: Immediately cancel or yield an active or queued bot job and release its file lane lock
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StopBotJobRequest"
+      responses:
+        "200":
+          description: Cancelled bot job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncAgentJob"
+        "400":
+          description: Invalid stop request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Job already terminal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/bot-jobs/{jobId}/complete:
+    post:
+      operationId: completeBotJob
+      summary: Run pre-PR re-validation and either record remote PR receipt or freeze a conflict handoff snapshot
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteBotJobRequest"
+      responses:
+        "200":
+          description: PR receipt persisted or conflict handoff snapshot frozen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompleteBotJobResponse"
+        "400":
+          description: Missing/invalid PR receipt or touched paths
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, capability disabled, or protected rule write blocked (POLICY_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Job cancelled, terminal, or linked task reassigned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/rule-proposals:
+    get:
+      operationId: listRuleProposals
+      summary: List rule proposals submitted for human maintainer review
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RuleProposalStatus"
+      responses:
+        "200":
+          description: Rule proposals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleProposalListResponse"
+        "400":
+          description: Invalid status filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createRuleProposal
+      summary: Submit a rule change proposal instead of mutating protected rule files
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRuleProposalRequest"
+      responses:
+        "201":
+          description: Created rule proposal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleProposal"
+        "400":
+          description: Invalid targetFile, summary, or reference ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, capability disabled, or secret detected (POLICY_BLOCKED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/rule-proposals/{proposalId}/decide:
+    post:
+      operationId: decideRuleProposal
+      summary: Accept or reject a pending rule proposal (human maintainer only)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideRuleProposalRequest"
+      responses:
+        "200":
+          description: Decided rule proposal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleProposal"
+        "400":
+          description: Invalid decision payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Rule proposal not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Rule proposal already decided
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/{runId}/stages/reorder:
+    patch:
+      operationId: reorderPipelineStages
+      summary: Reorder visual stages within a pipeline run
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderPipelineStagesRequest"
+      responses:
+        "200":
+          description: Reordered pipeline run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineRun"
+        "400":
+          description: Invalid stage permutation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Pipeline run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/proof-cards:
+    get:
+      operationId: listTrustProofCards
+      summary: List Trust Proof Cards for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: candidateId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: pipelineRunId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: branchName
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trust proof cards
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrustProofCardListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: generateTrustProofCard
+      summary: Generate a heterogeneous dual-blind Trust Proof Card
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateTrustProofCardRequest"
+      responses:
+        "201":
+          description: Generated Trust Proof Card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrustProofCard"
+        "400":
+          description: Invalid proof card input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Referenced resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/proof-cards/{cardId}:
+    get:
+      operationId: getTrustProofCard
+      summary: Get a single Trust Proof Card
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: cardId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Trust Proof Card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrustProofCard"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Trust proof card not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/doc-check/rules:
+    get:
+      operationId: listDocCheckRules
+      summary: List source-to-doc synchronization rules for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Doc check rules
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocCheckRuleListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createDocCheckRule
+      summary: Create a source-to-doc synchronization rule
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDocCheckRuleRequest"
+      responses:
+        "201":
+          description: Created doc check rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocCheckRule"
+        "400":
+          description: Invalid doc check rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/doc-check/rules/{ruleId}:
+    delete:
+      operationId: deleteDocCheckRule
+      summary: Delete a source-to-doc synchronization rule
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: ruleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Rule deleted
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/doc-check/results:
+    get:
+      operationId: listDocCheckResults
+      summary: List recent Doc Check results for a team space
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchName
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: runId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Doc check results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocCheckResultListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/pipelines/doc-check/run:
+    post:
+      operationId: runDocCheck
+      summary: Run Doc Check lint, link validation, and source-to-doc gate
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunDocCheckRequest"
+      responses:
+        "200":
+          description: Doc Check result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocCheckResult"
+        "400":
+          description: Invalid doc check payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Pipeline run not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/releases:
+    get:
+      operationId: listReleases
+      summary: List release gate and rollback ledger records
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: targetEnvironment
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ReleaseStatus"
+      responses:
+        "200":
+          description: Release records
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRecordListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createRelease
+      summary: Request a gated release awaiting human confirmation
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReleaseRequest"
+      responses:
+        "201":
+          description: Release gate record created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRecord"
+        "400":
+          description: Invalid release request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or capability disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Referenced pipeline run or repo not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Linked pipeline run has failed stage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/releases/{releaseId}/decide:
+    post:
+      operationId: decideRelease
+      summary: Approve or reject a waiting release gate (human manager only)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideReleaseRequest"
+      responses:
+        "200":
+          description: Decided release record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRecord"
+        "400":
+          description: Invalid release decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied, bot forbidden, or self-approval blocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Release record not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Release already decided or linked pipeline has failed stage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/teams/{teamId}/releases/{releaseId}/rollback:
+    post:
+      operationId: rollbackRelease
+      summary: Roll back an active release to a previous stable version (human manager only)
+      parameters:
+        - name: teamId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: releaseId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RollbackReleaseRequest"
+      responses:
+        "200":
+          description: Rollback completed with immutable restored release record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RollbackReleaseResponse"
+        "400":
+          description: Invalid rollback request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Access denied or bot forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Release record not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Release not active or no previous stable release available
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Database or authorization source unavailable
           content:
             application/json:
               schema:
@@ -5584,6 +8698,8 @@ components:
       type: string
       enum:
         - exploring
+        - synthesizing
+        - failed
         - ready
         - adopted
         - eliminated
@@ -6621,6 +9737,16 @@ components:
       properties:
         command:
           type: string
+        workspaceId:
+          type: string
+          format: uuid
+        requesterHarness:
+          type: string
+        timeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 30
+          maximum: 3600
     SSHProxyExecResponse:
       type: object
       additionalProperties: false
@@ -6658,6 +9784,16 @@ components:
       properties:
         sql:
           type: string
+        workspaceId:
+          type: string
+          format: uuid
+        requesterHarness:
+          type: string
+        timeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 30
+          maximum: 3600
     SQLProxyQueryResponse:
       type: object
       additionalProperties: false
@@ -6727,6 +9863,16 @@ components:
         tailLines:
           type: integer
           format: int32
+        workspaceId:
+          type: string
+          format: uuid
+        requesterHarness:
+          type: string
+        timeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 30
+          maximum: 3600
     ContainerProxyActionResponse:
       type: object
       additionalProperties: false
@@ -6776,6 +9922,16 @@ components:
           type: string
         contentType:
           type: string
+        workspaceId:
+          type: string
+          format: uuid
+        requesterHarness:
+          type: string
+        timeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 30
+          maximum: 3600
     HTTPProxyResponse:
       type: object
       additionalProperties: false
@@ -6821,6 +9977,9 @@ components:
         - allowed
         - acl_denied
         - approval_required
+        - approval_granted
+        - approval_rejected
+        - approval_expired
         - policy_blocked
         - source_unavailable
         - budget_exceeded
@@ -7351,6 +10510,10 @@ components:
           type: array
           items:
             type: string
+        untrackedFileContents:
+          type: object
+          additionalProperties:
+            type: string
         cachePaths:
           type: array
           items:
@@ -7401,6 +10564,10 @@ components:
         untrackedFiles:
           type: array
           items:
+            type: string
+        untrackedFileContents:
+          type: object
+          additionalProperties:
             type: string
         cachePaths:
           type: array
@@ -7571,6 +10738,9 @@ components:
         ttlMinutes:
           type: integer
           format: int32
+        publicKey:
+          type: string
+          maxLength: 2048
     CreateWorkspaceIDESessionResponse:
       type: object
       additionalProperties: false
@@ -7593,6 +10763,8 @@ components:
         cursorUri:
           type: string
         jetbrainsUri:
+          type: string
+        sessionToken:
           type: string
         expiresAt:
           type: string
@@ -7771,6 +10943,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/QAPreviewCandidate"
+    BugAIFixStatus:
+      type: string
+      enum:
+        - none
+        - queued
+        - running
+        - ready_for_retest
+        - failed
+    BugAIFixHarnessType:
+      type: string
+      enum:
+        - claude_code
+        - codex
+        - t3_code
     BugReport:
       type: object
       additionalProperties: false
@@ -7790,6 +10976,15 @@ components:
         - annotationsJson
         - consoleErrorsJson
         - networkErrorsJson
+        - replayEventsJson
+        - replayDurationMs
+        - replayEventCount
+        - replaySummary
+        - aiFixStatus
+        - aiFixBranch
+        - aiFixHarness
+        - aiFixPromptSummary
+        - aiFixPreviewUrl
         - taskSeqNumber
         - taskTitle
         - taskDescription
@@ -7834,6 +11029,37 @@ components:
           type: string
         networkErrorsJson:
           type: string
+        replayEventsJson:
+          type: string
+        replayDurationMs:
+          type: integer
+          format: int32
+        replayEventCount:
+          type: integer
+          format: int32
+        replaySummary:
+          type: string
+        aiFixStatus:
+          $ref: "#/components/schemas/BugAIFixStatus"
+        aiFixBranch:
+          type: string
+        aiFixWorkspaceId:
+          type: string
+          format: uuid
+        aiFixHarness:
+          type: string
+        aiFixPromptSummary:
+          type: string
+        aiFixPreviewUrl:
+          type: string
+        aiFixTriggeredByMemberId:
+          type: string
+          format: uuid
+        aiFixTriggeredByName:
+          type: string
+        aiFixTriggeredAt:
+          type: string
+          format: date-time
         taskSeqNumber:
           type: integer
           format: int32
@@ -7899,11 +11125,63 @@ components:
           type: string
         networkErrorsJson:
           type: string
+        replayEventsJson:
+          type: string
+    HandoffBugToAIFixRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        baseBranch:
+          type: string
+        branchName:
+          type: string
+        harnessType:
+          $ref: "#/components/schemas/BugAIFixHarnessType"
+        instructions:
+          type: string
+        launchDesk:
+          type: boolean
+        blueprintId:
+          type: string
+          format: uuid
+    HandoffBugToAIFixResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - bug
+        - task
+        - branchName
+        - promptSummary
+      properties:
+        bug:
+          $ref: "#/components/schemas/BugReport"
+        task:
+          $ref: "#/components/schemas/TaskCard"
+        branchName:
+          type: string
+        promptSummary:
+          type: string
+        workspace:
+          $ref: "#/components/schemas/PersonalWorkspace"
+    UpdateBugAIFixStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/BugAIFixStatus"
+        previewUrl:
+          type: string
     PipelineStatus:
       type: string
       enum:
         - pending
         - running
+        - waiting_approval
         - passed
         - warning
         - failed
@@ -8230,6 +11508,2878 @@ components:
             $ref: "#/components/schemas/UnsignedCommit"
         message:
           type: string
+    ApprovalRequestStatus:
+      type: string
+      enum:
+        - pending
+        - approved
+        - rejected
+        - expired
+        - executed
+    ApprovalRequestKind:
+      type: string
+      enum:
+        - ssh
+        - sql
+        - container
+        - http
+    ApprovalExecutionStatus:
+      type: string
+      enum:
+        - ""
+        - succeeded
+        - failed
+        - blocked
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - resourceName
+        - permissionNodePath
+        - kind
+        - requesterMemberId
+        - requesterName
+        - requesterHarness
+        - actionSummary
+        - status
+        - timeoutSeconds
+        - expiresAt
+        - decisionNote
+        - executionStatus
+        - executionResultJson
+        - canDecide
+        - canExecute
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        resourceId:
+          type: string
+          format: uuid
+        resourceName:
+          type: string
+        permissionNodePath:
+          type: string
+        kind:
+          $ref: "#/components/schemas/ApprovalRequestKind"
+        requesterMemberId:
+          type: string
+          format: uuid
+        requesterName:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
+        requesterHarness:
+          type: string
+        actionSummary:
+          type: string
+        status:
+          $ref: "#/components/schemas/ApprovalRequestStatus"
+        timeoutSeconds:
+          type: integer
+          format: int32
+        expiresAt:
+          type: string
+          format: date-time
+        decidedByMemberId:
+          type: string
+          format: uuid
+        decidedByName:
+          type: string
+        decisionNote:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        executedAt:
+          type: string
+          format: date-time
+        executionStatus:
+          $ref: "#/components/schemas/ApprovalExecutionStatus"
+        executionResultJson:
+          type: string
+        canDecide:
+          type: boolean
+        canExecute:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ApprovalRequestListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalRequest"
+    ApprovalDecision:
+      type: string
+      enum:
+        - approve
+        - reject
+    DecideApprovalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          $ref: "#/components/schemas/ApprovalDecision"
+        note:
+          type: string
+    ApprovalExecutionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - approval
+      properties:
+        approval:
+          $ref: "#/components/schemas/ApprovalRequest"
+        sshResult:
+          $ref: "#/components/schemas/SSHProxyExecResponse"
+        sqlResult:
+          $ref: "#/components/schemas/SQLProxyQueryResponse"
+        containerResult:
+          $ref: "#/components/schemas/ContainerProxyActionResponse"
+        httpResult:
+          $ref: "#/components/schemas/HTTPProxyResponse"
+    ApprovalPendingResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - approvalRequest
+      properties:
+        code:
+          type: string
+          description: Always "APPROVAL_REQUIRED"
+        message:
+          type: string
+        approvalRequest:
+          $ref: "#/components/schemas/ApprovalRequest"
+    TriageInboxItemKind:
+      type: string
+      enum:
+        - approval
+        - snapshot
+        - bug
+        - rule_proposal
+        - release_gate
+    TriageInboxItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - kind
+        - title
+        - subtitle
+        - status
+        - actionHint
+        - targetId
+        - createdAt
+        - canApprove
+      properties:
+        id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/TriageInboxItemKind"
+        title:
+          type: string
+        subtitle:
+          type: string
+        status:
+          type: string
+        actionHint:
+          type: string
+        resourcePath:
+          type: string
+        targetId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        canApprove:
+          type: boolean
+    TriageInboxResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - pendingApprovalsCount
+        - items
+      properties:
+        pendingApprovalsCount:
+          type: integer
+          format: int32
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TriageInboxItem"
+    SkillshareTarget:
+      type: string
+      enum:
+        - claude_code
+        - codex
+        - local_ide
+    SkillshareAuditStatus:
+      type: string
+      enum:
+        - unchecked
+        - passed
+        - warning
+        - blocked
+    SkillshareAuditRunStatus:
+      type: string
+      enum:
+        - passed
+        - warning
+        - blocked
+    SkillshareFindingSeverity:
+      type: string
+      enum:
+        - block
+        - warn
+    SkillshareFinding:
+      type: object
+      additionalProperties: false
+      required:
+        - severity
+        - category
+        - target
+        - message
+      properties:
+        severity:
+          $ref: "#/components/schemas/SkillshareFindingSeverity"
+        category:
+          type: string
+        target:
+          type: string
+        message:
+          type: string
+    SkillshareSkillItem:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - path
+        - content
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        content:
+          type: string
+        sourceUrl:
+          type: string
+    SkillshareHookItem:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - event
+        - command
+      properties:
+        name:
+          type: string
+        event:
+          type: string
+        command:
+          type: string
+    SkillshareMCPDeclaration:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        command:
+          type: string
+        args:
+          type: array
+          items:
+            type: string
+        url:
+          type: string
+        env:
+          type: object
+          additionalProperties:
+            type: string
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+    SkillshareManifest:
+      type: object
+      additionalProperties: false
+      properties:
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareSkillItem"
+        hooks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareHookItem"
+        mcpDeclarations:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareMCPDeclaration"
+    SkillshareConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - configured
+        - teamId
+        - sourceDir
+        - targets
+        - rulesReadonlyLocked
+        - manifest
+        - lastAuditStatus
+        - lastAuditFindings
+        - lastSyncedCommitSha
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        configured:
+          type: boolean
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        sourceDir:
+          type: string
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareTarget"
+        rulesReadonlyLocked:
+          type: boolean
+        manifest:
+          $ref: "#/components/schemas/SkillshareManifest"
+        lastAuditStatus:
+          $ref: "#/components/schemas/SkillshareAuditStatus"
+        lastAuditFindings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareFinding"
+        lastSyncedCommitSha:
+          type: string
+        lastSyncedAt:
+          type: string
+          format: date-time
+        updatedByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    UpsertSkillshareConfigRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - sourceDir
+        - targets
+        - rulesReadonlyLocked
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        sourceDir:
+          type: string
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareTarget"
+        rulesReadonlyLocked:
+          type: boolean
+        manifest:
+          $ref: "#/components/schemas/SkillshareManifest"
+    AuditSkillshareRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        sourceLabel:
+          type: string
+        manifest:
+          $ref: "#/components/schemas/SkillshareManifest"
+        rawExternalText:
+          type: string
+    SkillshareAuditRun:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - sourceLabel
+        - status
+        - findings
+        - blockedCount
+        - warningCount
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        sourceLabel:
+          type: string
+        status:
+          $ref: "#/components/schemas/SkillshareAuditRunStatus"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareFinding"
+        blockedCount:
+          type: integer
+          format: int32
+        warningCount:
+          type: integer
+          format: int32
+        scannedByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    SkillshareAuditListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareAuditRun"
+    TriggerSkillshareSyncRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        commitSha:
+          type: string
+    SkillshareSyncResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - config
+        - syncedTargets
+        - rulesReadonlyLocked
+        - message
+      properties:
+        config:
+          $ref: "#/components/schemas/SkillshareConfig"
+        syncedTargets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillshareTarget"
+        rulesReadonlyLocked:
+          type: boolean
+        message:
+          type: string
+    ContextFreshnessDocKind:
+      type: string
+      enum:
+        - rules
+        - doc
+        - feature_map
+    ContextFreshnessStatus:
+      type: string
+      enum:
+        - fresh
+        - stale
+        - broken
+    WatchedSymbolKind:
+      type: string
+      enum:
+        - file
+        - route
+        - symbol
+    WatchedSymbol:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - ref
+      properties:
+        kind:
+          $ref: "#/components/schemas/WatchedSymbolKind"
+        ref:
+          type: string
+    ContextFreshnessDoc:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - docPath
+        - docKind
+        - verifiedAtCommitSha
+        - latestCommitSha
+        - status
+        - lineCount
+        - lineBudget
+        - rulesOverBudget
+        - watchedSymbols
+        - driftReasons
+        - syncBranchName
+        - lastCheckedAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        docPath:
+          type: string
+        docKind:
+          $ref: "#/components/schemas/ContextFreshnessDocKind"
+        verifiedAtCommitSha:
+          type: string
+        latestCommitSha:
+          type: string
+        status:
+          $ref: "#/components/schemas/ContextFreshnessStatus"
+        lineCount:
+          type: integer
+          format: int32
+        lineBudget:
+          type: integer
+          format: int32
+        rulesOverBudget:
+          type: boolean
+        watchedSymbols:
+          type: array
+          items:
+            $ref: "#/components/schemas/WatchedSymbol"
+        driftReasons:
+          type: array
+          items:
+            type: string
+        syncBranchName:
+          type: string
+        lastCheckedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ContextFreshnessSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - fresh
+        - stale
+        - broken
+        - rulesOverBudget
+      properties:
+        fresh:
+          type: integer
+          format: int32
+        stale:
+          type: integer
+          format: int32
+        broken:
+          type: integer
+          format: int32
+        rulesOverBudget:
+          type: integer
+          format: int32
+    RuleLintTargetLinter:
+      type: string
+      enum:
+        - golangci_lint
+        - eslint
+        - custom_script
+    RuleLintStatus:
+      type: string
+      enum:
+        - proposed
+        - applied
+        - dismissed
+    RuleLintDistillation:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - ruleText
+        - violationCount
+        - targetLinter
+        - generatedLintSnippet
+        - promptLinesSaved
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        docId:
+          type: string
+          format: uuid
+        ruleText:
+          type: string
+        violationCount:
+          type: integer
+          format: int32
+        targetLinter:
+          $ref: "#/components/schemas/RuleLintTargetLinter"
+        generatedLintSnippet:
+          type: string
+        promptLinesSaved:
+          type: integer
+          format: int32
+        status:
+          $ref: "#/components/schemas/RuleLintStatus"
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ContextFreshnessOverview:
+      type: object
+      additionalProperties: false
+      required:
+        - summary
+        - docs
+        - distillations
+      properties:
+        summary:
+          $ref: "#/components/schemas/ContextFreshnessSummary"
+        docs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContextFreshnessDoc"
+        distillations:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleLintDistillation"
+    ScanContextFreshnessDocInput:
+      type: object
+      additionalProperties: false
+      required:
+        - docPath
+        - content
+      properties:
+        docPath:
+          type: string
+        content:
+          type: string
+        verifiedAtCommitSha:
+          type: string
+        lineBudget:
+          type: integer
+          format: int32
+    ScanContextFreshnessRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - docs
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        latestCommitSha:
+          type: string
+        existingFiles:
+          type: array
+          items:
+            type: string
+        deletedFilesSinceVerified:
+          type: array
+          items:
+            type: string
+        changedFilesSinceVerified:
+          type: array
+          items:
+            type: string
+        currentSymbols:
+          type: array
+          items:
+            type: string
+        changedSymbolsSinceVerified:
+          type: array
+          items:
+            type: string
+        currentRoutes:
+          type: array
+          items:
+            type: string
+        changedRoutesSinceVerified:
+          type: array
+          items:
+            type: string
+        sourceFiles:
+          type: object
+          additionalProperties:
+            type: string
+        docs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScanContextFreshnessDocInput"
+    SyncFreshnessDocRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        createBranch:
+          type: boolean
+        markVerified:
+          type: boolean
+        docContent:
+          type: string
+        latestCommitSha:
+          type: string
+        baseBranch:
+          type: string
+    SyncFreshnessDocResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - doc
+        - syncBranchName
+        - rulesUnlockedForBranch
+        - branchCreated
+        - message
+      properties:
+        doc:
+          $ref: "#/components/schemas/ContextFreshnessDoc"
+        syncBranchName:
+          type: string
+        rulesUnlockedForBranch:
+          type: boolean
+        branchCreated:
+          type: boolean
+        message:
+          type: string
+    DistillRuleToLintRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - ruleText
+        - targetLinter
+        - violationCount
+      properties:
+        docId:
+          type: string
+          format: uuid
+        ruleText:
+          type: string
+        targetLinter:
+          $ref: "#/components/schemas/RuleLintTargetLinter"
+        violationCount:
+          type: integer
+          format: int32
+    UpdateRuleLintDistillationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/RuleLintStatus"
+    FileLaneMode:
+      type: string
+      enum:
+        - soft
+        - hard
+    FileLaneCollisionSeverity:
+      type: string
+      enum:
+        - warning
+        - hard_block
+    FileLaneCollisionStatus:
+      type: string
+      enum:
+        - open
+        - acknowledged
+        - resolved
+    FileLaneCollisionResolutionStatus:
+      type: string
+      enum:
+        - acknowledged
+        - resolved
+    FileLaneClaim:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - memberId
+        - memberDisplayName
+        - branchName
+        - laneMode
+        - paths
+        - harnessType
+        - lastHeartbeatAt
+        - expiresAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberDisplayName:
+          type: string
+        taskId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        laneMode:
+          $ref: "#/components/schemas/FileLaneMode"
+        paths:
+          type: array
+          items:
+            type: string
+        harnessType:
+          type: string
+        lastHeartbeatAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FileLaneCollision:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - path
+        - activeClaimId
+        - collidingClaimId
+        - activeMemberId
+        - activeMemberDisplayName
+        - collidingMemberId
+        - collidingMemberDisplayName
+        - activeBranchName
+        - collidingBranchName
+        - severity
+        - status
+        - avoidanceHint
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        path:
+          type: string
+        activeClaimId:
+          type: string
+          format: uuid
+        collidingClaimId:
+          type: string
+          format: uuid
+        activeMemberId:
+          type: string
+          format: uuid
+        activeMemberDisplayName:
+          type: string
+        collidingMemberId:
+          type: string
+          format: uuid
+        collidingMemberDisplayName:
+          type: string
+        activeBranchName:
+          type: string
+        collidingBranchName:
+          type: string
+        severity:
+          $ref: "#/components/schemas/FileLaneCollisionSeverity"
+        status:
+          $ref: "#/components/schemas/FileLaneCollisionStatus"
+        avoidanceHint:
+          type: string
+        resolvedByMemberId:
+          type: string
+          format: uuid
+        resolvedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FileLaneOverviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - claims
+        - collisions
+      properties:
+        claims:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileLaneClaim"
+        collisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileLaneCollision"
+    HeartbeatFileLaneRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+        - paths
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        paths:
+          type: array
+          items:
+            type: string
+        harnessType:
+          type: string
+        ttlSeconds:
+          type: integer
+          format: int32
+    LockFileLaneRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+        - paths
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        paths:
+          type: array
+          items:
+            type: string
+        harnessType:
+          type: string
+        ttlMinutes:
+          type: integer
+          format: int32
+        force:
+          type: boolean
+    FileLaneMutationResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - claim
+        - collisions
+        - avoidancePrompts
+        - hardBlocked
+      properties:
+        claim:
+          $ref: "#/components/schemas/FileLaneClaim"
+        collisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileLaneCollision"
+        avoidancePrompts:
+          type: array
+          items:
+            type: string
+        hardBlocked:
+          type: boolean
+    ResolveFileLaneCollisionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/FileLaneCollisionResolutionStatus"
+    SynthesisHarnessType:
+      type: string
+      enum:
+        - claude_code
+        - codex
+        - t3_code
+    ArenaSynthesisStatus:
+      type: string
+      enum:
+        - synthesizing
+        - ready
+        - failed
+    ArenaSynthesis:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - topicId
+        - resultCandidateId
+        - sourcePinIds
+        - sourceCandidateIds
+        - synthesisPrompt
+        - harnessType
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        resultCandidateId:
+          type: string
+          format: uuid
+        sourcePinIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        sourceCandidateIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        synthesisPrompt:
+          type: string
+        harnessType:
+          $ref: "#/components/schemas/SynthesisHarnessType"
+        status:
+          $ref: "#/components/schemas/ArenaSynthesisStatus"
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ArenaSynthesisListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaSynthesis"
+    SynthesizeArenaCandidatesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - label
+        - pinIds
+      properties:
+        label:
+          type: string
+        pinIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        instructions:
+          type: string
+        harnessType:
+          $ref: "#/components/schemas/SynthesisHarnessType"
+        launchDesk:
+          type: boolean
+        blueprintId:
+          type: string
+          format: uuid
+    ArenaSynthesisResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - synthesis
+        - candidate
+        - sourcePins
+      properties:
+        synthesis:
+          $ref: "#/components/schemas/ArenaSynthesis"
+        candidate:
+          $ref: "#/components/schemas/ArenaCandidate"
+        workspace:
+          $ref: "#/components/schemas/PersonalWorkspace"
+        sourcePins:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaPinComment"
+    ArenaShareLink:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - topicId
+        - label
+        - allowPins
+        - allowVotes
+        - expiresAt
+        - revoked
+        - createdAt
+        - guestPinCount
+        - guestVoteCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        allowPins:
+          type: boolean
+        allowVotes:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+        revoked:
+          type: boolean
+        createdByMemberId:
+          type: string
+          format: uuid
+        lastAccessedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        guestPinCount:
+          type: integer
+          format: int32
+        guestVoteCount:
+          type: integer
+          format: int32
+    ArenaShareLinkListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaShareLink"
+    CreateArenaShareLinkRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+        ttlHours:
+          type: integer
+          format: int32
+        accessCode:
+          type: string
+        allowPins:
+          type: boolean
+        allowVotes:
+          type: boolean
+    CreateArenaShareLinkResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - link
+        - shareToken
+        - sharePath
+        - accessCode
+      properties:
+        link:
+          $ref: "#/components/schemas/ArenaShareLink"
+        shareToken:
+          type: string
+        sharePath:
+          type: string
+        accessCode:
+          type: string
+    ArenaGuestPin:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - candidateId
+        - shareLinkId
+        - guestName
+        - xPct
+        - yPct
+        - body
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        shareLinkId:
+          type: string
+          format: uuid
+        guestName:
+          type: string
+        xPct:
+          type: number
+          format: double
+        yPct:
+          type: number
+          format: double
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ArenaGuestVoteSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - guestVoteCount
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        guestVoteCount:
+          type: integer
+          format: int32
+    ArenaGuestFeedbackResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - pins
+        - voteTotals
+      properties:
+        pins:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaGuestPin"
+        voteTotals:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArenaGuestVoteSummary"
+    VerifyPublicReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - accessCode
+        - guestName
+      properties:
+        accessCode:
+          type: string
+        guestName:
+          type: string
+    VerifyPublicReviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - guestToken
+        - guestName
+        - expiresAt
+        - allowPins
+        - allowVotes
+        - topicTitle
+      properties:
+        guestToken:
+          type: string
+        guestName:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        allowPins:
+          type: boolean
+        allowVotes:
+          type: boolean
+        topicTitle:
+          type: string
+    PublicReviewArtifact:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - candidateId
+        - artifactType
+        - status
+        - previewUrl
+        - screenshotUrl
+        - commitSha
+        - platform
+        - screenshots
+        - pixelDiffHeatmapUrl
+        - recordingUrl
+        - installBinaryUrl
+        - openapiDiffJson
+        - perfMetricsJson
+        - sampleResponseJson
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        artifactType:
+          $ref: "#/components/schemas/PreviewArtifactType"
+        status:
+          $ref: "#/components/schemas/PreviewArtifactStatus"
+        previewUrl:
+          type: string
+        screenshotUrl:
+          type: string
+        commitSha:
+          type: string
+        platform:
+          type: string
+        screenshots:
+          type: array
+          items:
+            type: string
+        pixelDiffHeatmapUrl:
+          type: string
+        recordingUrl:
+          type: string
+        installBinaryUrl:
+          type: string
+        openapiDiffJson:
+          type: string
+        perfMetricsJson:
+          type: string
+        sampleResponseJson:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    PublicReviewPin:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - candidateId
+        - authorDisplayName
+        - isGuest
+        - xPct
+        - yPct
+        - anchorPath
+        - body
+        - resolved
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        authorDisplayName:
+          type: string
+        isGuest:
+          type: boolean
+        xPct:
+          type: number
+          format: double
+        yPct:
+          type: number
+          format: double
+        anchorPath:
+          type: string
+        body:
+          type: string
+        resolved:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    PublicReviewCandidate:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - topicId
+        - memberDisplayName
+        - branchName
+        - label
+        - previewRouteSlug
+        - status
+        - voteCount
+        - guestVoteCount
+        - callerVoted
+        - artifacts
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        memberDisplayName:
+          type: string
+        branchName:
+          type: string
+        label:
+          type: string
+        previewRouteSlug:
+          type: string
+        status:
+          $ref: "#/components/schemas/ArenaCandidateStatus"
+        voteCount:
+          type: integer
+          format: int32
+        guestVoteCount:
+          type: integer
+          format: int32
+        callerVoted:
+          type: boolean
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicReviewArtifact"
+        createdAt:
+          type: string
+          format: date-time
+    PublicReviewTopicSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - description
+        - baseBranch
+        - baseCommitSha
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        baseBranch:
+          type: string
+        baseCommitSha:
+          type: string
+        status:
+          $ref: "#/components/schemas/ArenaTopicStatus"
+        adoptedCandidateId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    PublicReviewTopicResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - topic
+        - candidates
+        - pins
+        - allowPins
+        - allowVotes
+        - expiresAt
+        - guestName
+      properties:
+        topic:
+          $ref: "#/components/schemas/PublicReviewTopicSummary"
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicReviewCandidate"
+        pins:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicReviewPin"
+        allowPins:
+          type: boolean
+        allowVotes:
+          type: boolean
+        expiresAt:
+          type: string
+          format: date-time
+        guestName:
+          type: string
+    CreatePublicReviewPinRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - body
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        xPct:
+          type: number
+          format: double
+        yPct:
+          type: number
+          format: double
+        body:
+          type: string
+    TogglePublicReviewVoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - voted
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        voted:
+          type: boolean
+    PublicReviewVoteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - candidateId
+        - guestVoteCount
+        - callerVoted
+      properties:
+        candidateId:
+          type: string
+          format: uuid
+        guestVoteCount:
+          type: integer
+          format: int32
+        callerVoted:
+          type: boolean
+    BotHarnessType:
+      type: string
+      enum:
+        - claude_code
+        - codex
+        - openhands
+    TeamBotStatus:
+      type: string
+      enum:
+        - idle
+        - running
+        - paused
+    AsyncAgentJobPriority:
+      type: string
+      enum:
+        - urgent
+        - high
+        - normal
+        - low
+    AsyncAgentJobStatus:
+      type: string
+      enum:
+        - queued
+        - running
+        - validating_pr
+        - pr_opened
+        - conflict_handoff
+        - cancelled
+        - failed
+    CompleteBotJobOutcome:
+      type: string
+      enum:
+        - pr_opened
+        - conflict_handoff
+    RuleProposalStatus:
+      type: string
+      enum:
+        - pending
+        - accepted
+        - rejected
+    RuleProposalDecision:
+      type: string
+      enum:
+        - accept
+        - reject
+    TeamBotProfile:
+      type: object
+      additionalProperties: false
+      required:
+        - memberId
+        - teamId
+        - displayName
+        - slug
+        - harnessType
+        - modelId
+        - status
+        - monthlyBudgetCents
+        - egressAllowlist
+        - rulesReadonlyLocked
+        - maxConcurrentJobs
+        - runningJobCount
+        - queuedJobCount
+        - monthSpendCents
+        - createdAt
+        - updatedAt
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        slug:
+          type: string
+        harnessType:
+          $ref: "#/components/schemas/BotHarnessType"
+        modelId:
+          type: string
+        status:
+          $ref: "#/components/schemas/TeamBotStatus"
+        monthlyBudgetCents:
+          type: integer
+          format: int32
+        egressAllowlist:
+          type: array
+          items:
+            type: string
+        rulesReadonlyLocked:
+          type: boolean
+        maxConcurrentJobs:
+          type: integer
+          format: int32
+        runningJobCount:
+          type: integer
+          format: int32
+        queuedJobCount:
+          type: integer
+          format: int32
+        monthSpendCents:
+          type: integer
+          format: int64
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TeamBotListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamBotProfile"
+    CreateTeamBotRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - displayName
+        - slug
+      properties:
+        displayName:
+          type: string
+        slug:
+          type: string
+        harnessType:
+          $ref: "#/components/schemas/BotHarnessType"
+        modelId:
+          type: string
+        monthlyBudgetCents:
+          type: integer
+          format: int32
+        egressAllowlist:
+          type: array
+          items:
+            type: string
+        rulesReadonlyLocked:
+          type: boolean
+        maxConcurrentJobs:
+          type: integer
+          format: int32
+        roleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    UpdateTeamBotRequest:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        displayName:
+          type: string
+        harnessType:
+          $ref: "#/components/schemas/BotHarnessType"
+        modelId:
+          type: string
+        status:
+          $ref: "#/components/schemas/TeamBotStatus"
+        monthlyBudgetCents:
+          type: integer
+          format: int32
+        egressAllowlist:
+          type: array
+          items:
+            type: string
+        rulesReadonlyLocked:
+          type: boolean
+        maxConcurrentJobs:
+          type: integer
+          format: int32
+    AsyncAgentJob:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - botMemberId
+        - botDisplayName
+        - botSlug
+        - sponsorMemberId
+        - sponsorDisplayName
+        - title
+        - instructions
+        - baseBranch
+        - workingBranch
+        - priority
+        - queuePosition
+        - blockedReason
+        - status
+        - statusDetail
+        - prNumber
+        - prUrl
+        - prCommitSha
+        - targetPaths
+        - touchedPaths
+        - ruleViolationBlocked
+        - egressPolicyApplied
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        botMemberId:
+          type: string
+          format: uuid
+        botDisplayName:
+          type: string
+        botSlug:
+          type: string
+        sponsorMemberId:
+          type: string
+          format: uuid
+        sponsorDisplayName:
+          type: string
+        taskId:
+          type: string
+          format: uuid
+        bugId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        instructions:
+          type: string
+        baseBranch:
+          type: string
+        workingBranch:
+          type: string
+        priority:
+          $ref: "#/components/schemas/AsyncAgentJobPriority"
+        queuePosition:
+          type: integer
+          format: int32
+        blockedReason:
+          type: string
+        dependsOnJobId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/AsyncAgentJobStatus"
+        statusDetail:
+          type: string
+        prNumber:
+          type: integer
+          format: int32
+        prUrl:
+          type: string
+        prCommitSha:
+          type: string
+        snapshotId:
+          type: string
+          format: uuid
+        fileLaneClaimId:
+          type: string
+          format: uuid
+        targetPaths:
+          type: array
+          items:
+            type: string
+        touchedPaths:
+          type: array
+          items:
+            type: string
+        ruleViolationBlocked:
+          type: boolean
+        egressPolicyApplied:
+          type: boolean
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        cancelledByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AsyncAgentJobListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AsyncAgentJob"
+    CreateBotJobRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - botMemberId
+        - title
+      properties:
+        botMemberId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        bugId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        instructions:
+          type: string
+        baseBranch:
+          type: string
+        priority:
+          $ref: "#/components/schemas/AsyncAgentJobPriority"
+        dependsOnJobId:
+          type: string
+          format: uuid
+        targetPaths:
+          type: array
+          items:
+            type: string
+    StartBotJobRequest:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        createBranch:
+          type: boolean
+    StopBotJobRequest:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        reason:
+          type: string
+    CompleteBotJobRequest:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        prNumber:
+          type: integer
+          format: int32
+        prUrl:
+          type: string
+        prCommitSha:
+          type: string
+        touchedPaths:
+          type: array
+          items:
+            type: string
+        hasConflict:
+          type: boolean
+        conflictDetail:
+          type: string
+        dirtyDiffSummary:
+          type: string
+        untrackedFiles:
+          type: array
+          items:
+            type: string
+        statusDetail:
+          type: string
+    CompleteBotJobResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - outcome
+        - job
+      properties:
+        outcome:
+          $ref: "#/components/schemas/CompleteBotJobOutcome"
+        job:
+          $ref: "#/components/schemas/AsyncAgentJob"
+        snapshot:
+          $ref: "#/components/schemas/WorkspaceSnapshot"
+    RuleProposal:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - targetFile
+        - summary
+        - diffSnippet
+        - rationale
+        - status
+        - botDisplayName
+        - decidedByName
+        - decisionNote
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        botMemberId:
+          type: string
+          format: uuid
+        botDisplayName:
+          type: string
+        jobId:
+          type: string
+          format: uuid
+        targetFile:
+          type: string
+        summary:
+          type: string
+        diffSnippet:
+          type: string
+        rationale:
+          type: string
+        status:
+          $ref: "#/components/schemas/RuleProposalStatus"
+        decidedByMemberId:
+          type: string
+          format: uuid
+        decidedByName:
+          type: string
+        decisionNote:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    RuleProposalListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RuleProposal"
+    CreateRuleProposalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - targetFile
+        - summary
+      properties:
+        botMemberId:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        targetFile:
+          type: string
+        summary:
+          type: string
+        diffSnippet:
+          type: string
+        rationale:
+          type: string
+    DecideRuleProposalRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          $ref: "#/components/schemas/RuleProposalDecision"
+        note:
+          type: string
+    ReorderPipelineStagesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - stageIds
+      properties:
+        stageIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    BuilderEngine:
+      type: string
+      enum:
+        - claude_code
+        - codex
+        - local_llm
+        - human
+    VerifierEngine:
+      type: string
+      enum:
+        - claude_code
+        - codex
+        - local_llm
+    TrustProofOverallStatus:
+      type: string
+      enum:
+        - verified
+        - attention_required
+        - failed
+    TrustProofCriterionStatus:
+      type: string
+      enum:
+        - passed
+        - failed
+        - unverified
+    TrustProofAcceptanceCriterion:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - status
+        - detail
+      properties:
+        name:
+          type: string
+        status:
+          $ref: "#/components/schemas/TrustProofCriterionStatus"
+        detail:
+          type: string
+    TrustProofVisualContractSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - previewUrl
+        - screenshotUrl
+        - hasOpenapiDiff
+        - breakingChanges
+        - openapiSummary
+        - perfSummary
+      properties:
+        kind:
+          type: string
+        previewUrl:
+          type: string
+        screenshotUrl:
+          type: string
+        hasOpenapiDiff:
+          type: boolean
+        breakingChanges:
+          type: integer
+          format: int32
+        openapiSummary:
+          type: string
+        perfSummary:
+          type: string
+    TrustProofQASignals:
+      type: object
+      additionalProperties: false
+      required:
+        - dcoStatus
+        - docCheckStatus
+        - freshnessStatus
+        - replayEventCount
+        - replayDurationMs
+        - replaySummary
+      properties:
+        dcoStatus:
+          type: string
+        docCheckStatus:
+          type: string
+        freshnessStatus:
+          type: string
+        replayEventCount:
+          type: integer
+          format: int32
+        replayDurationMs:
+          type: integer
+          format: int32
+        replaySummary:
+          type: string
+    TrustProofRiskSeverity:
+      type: string
+      enum:
+        - high
+        - medium
+        - low
+    TrustProofRiskItem:
+      type: object
+      additionalProperties: false
+      required:
+        - severity
+        - title
+        - filePath
+        - line
+        - detail
+      properties:
+        severity:
+          $ref: "#/components/schemas/TrustProofRiskSeverity"
+        title:
+          type: string
+        filePath:
+          type: string
+        line:
+          type: integer
+          format: int32
+        detail:
+          type: string
+    TrustProofUnverifiedScope:
+      type: object
+      additionalProperties: false
+      required:
+        - scope
+        - reason
+      properties:
+        scope:
+          type: string
+        reason:
+          type: string
+    TrustProofCard:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - branchName
+        - baseBranch
+        - commitSha
+        - prNumber
+        - builderEngine
+        - verifierEngine
+        - heterogeneousVerified
+        - fallbackSameOrigin
+        - verifierReadonly
+        - verifierEgressAllowlisted
+        - overallStatus
+        - acceptanceCriteria
+        - visualContractSummary
+        - qaSignals
+        - topRisks
+        - unverifiedScopes
+        - rawDiffSummary
+        - rawDiffLineCount
+        - diffTruncated
+        - generatedByName
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        pipelineRunId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        commitSha:
+          type: string
+        prNumber:
+          type: integer
+          format: int32
+        builderEngine:
+          $ref: "#/components/schemas/BuilderEngine"
+        verifierEngine:
+          $ref: "#/components/schemas/VerifierEngine"
+        heterogeneousVerified:
+          type: boolean
+        fallbackSameOrigin:
+          type: boolean
+        verifierReadonly:
+          type: boolean
+        verifierEgressAllowlisted:
+          type: boolean
+        overallStatus:
+          $ref: "#/components/schemas/TrustProofOverallStatus"
+        acceptanceCriteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofAcceptanceCriterion"
+        visualContractSummary:
+          $ref: "#/components/schemas/TrustProofVisualContractSummary"
+        qaSignals:
+          $ref: "#/components/schemas/TrustProofQASignals"
+        topRisks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofRiskItem"
+        unverifiedScopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofUnverifiedScope"
+        rawDiffSummary:
+          type: string
+        rawDiffLineCount:
+          type: integer
+          format: int32
+        diffTruncated:
+          type: boolean
+        generatedByMemberId:
+          type: string
+          format: uuid
+        generatedByName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TrustProofCardListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofCard"
+    GenerateTrustProofCardRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+        - builderEngine
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        topicId:
+          type: string
+          format: uuid
+        candidateId:
+          type: string
+          format: uuid
+        pipelineRunId:
+          type: string
+          format: uuid
+        bugId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        commitSha:
+          type: string
+        prNumber:
+          type: integer
+          format: int32
+        builderEngine:
+          $ref: "#/components/schemas/BuilderEngine"
+        requestedVerifier:
+          $ref: "#/components/schemas/VerifierEngine"
+        availableEngines:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerifierEngine"
+        acceptanceCriteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofAcceptanceCriterion"
+        risks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofRiskItem"
+        unverifiedScopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrustProofUnverifiedScope"
+        rawDiffSummary:
+          type: string
+        rawDiffLineCount:
+          type: integer
+          format: int32
+        diffTruncated:
+          type: boolean
+        sourceUnavailable:
+          type: boolean
+        visualContractSummary:
+          $ref: "#/components/schemas/TrustProofVisualContractSummary"
+    DocCheckEnforcement:
+      type: string
+      enum:
+        - warn
+        - block
+    DocCheckStatus:
+      type: string
+      enum:
+        - passed
+        - warning
+        - failed
+    DocFreshnessStatus:
+      type: string
+      enum:
+        - fresh
+        - stale
+        - broken
+        - unknown
+      x-enum-varnames:
+        - DocFreshnessStatusFresh
+        - DocFreshnessStatusStale
+        - DocFreshnessStatusBroken
+        - DocFreshnessStatusUnknown
+    DocCheckRule:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - name
+        - sourceGlob
+        - requiredDocGlobs
+        - enforcement
+        - enabled
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sourceGlob:
+          type: string
+        requiredDocGlobs:
+          type: array
+          items:
+            type: string
+        enforcement:
+          $ref: "#/components/schemas/DocCheckEnforcement"
+        enabled:
+          type: boolean
+        createdByMemberId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DocCheckRuleListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocCheckRule"
+    CreateDocCheckRuleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - sourceGlob
+        - requiredDocGlobs
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sourceGlob:
+          type: string
+        requiredDocGlobs:
+          type: array
+          items:
+            type: string
+        enforcement:
+          $ref: "#/components/schemas/DocCheckEnforcement"
+        enabled:
+          type: boolean
+    DocCheckDocInput:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - content
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+    DocCheckBrokenLink:
+      type: object
+      additionalProperties: false
+      required:
+        - docPath
+        - line
+        - target
+        - reason
+      properties:
+        docPath:
+          type: string
+        line:
+          type: integer
+          format: int32
+        target:
+          type: string
+        reason:
+          type: string
+    DocCheckLintIssue:
+      type: object
+      additionalProperties: false
+      required:
+        - docPath
+        - line
+        - ruleId
+        - severity
+        - message
+      properties:
+        docPath:
+          type: string
+        line:
+          type: integer
+          format: int32
+        ruleId:
+          type: string
+        severity:
+          type: string
+        message:
+          type: string
+    DocCheckMissingDocUpdate:
+      type: object
+      additionalProperties: false
+      required:
+        - ruleName
+        - sourceGlob
+        - matchedSources
+        - requiredDocGlobs
+        - enforcement
+      properties:
+        ruleName:
+          type: string
+        sourceGlob:
+          type: string
+        matchedSources:
+          type: array
+          items:
+            type: string
+        requiredDocGlobs:
+          type: array
+          items:
+            type: string
+        enforcement:
+          $ref: "#/components/schemas/DocCheckEnforcement"
+    DocCheckResult:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - branchName
+        - commitSha
+        - enforcement
+        - status
+        - brokenLinks
+        - lintIssues
+        - missingDocUpdates
+        - freshnessStatus
+        - summary
+        - checkedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        commitSha:
+          type: string
+        enforcement:
+          $ref: "#/components/schemas/DocCheckEnforcement"
+        status:
+          $ref: "#/components/schemas/DocCheckStatus"
+        brokenLinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocCheckBrokenLink"
+        lintIssues:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocCheckLintIssue"
+        missingDocUpdates:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocCheckMissingDocUpdate"
+        freshnessStatus:
+          $ref: "#/components/schemas/DocFreshnessStatus"
+        summary:
+          type: string
+        checkedByMemberId:
+          type: string
+          format: uuid
+        checkedAt:
+          type: string
+          format: date-time
+        pipelineRun:
+          $ref: "#/components/schemas/PipelineRun"
+    DocCheckResultListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocCheckResult"
+    RunDocCheckRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - branchName
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        branchName:
+          type: string
+        baseBranch:
+          type: string
+        commitSha:
+          type: string
+        enforcement:
+          $ref: "#/components/schemas/DocCheckEnforcement"
+        docs:
+          type: array
+          items:
+            $ref: "#/components/schemas/DocCheckDocInput"
+        changedFiles:
+          type: array
+          items:
+            type: string
+        existingFiles:
+          type: array
+          items:
+            type: string
+        unreachableExternalUrls:
+          type: array
+          items:
+            type: string
+        freshnessStatus:
+          $ref: "#/components/schemas/DocFreshnessStatus"
+    ReleaseStatus:
+      type: string
+      enum:
+        - waiting_approval
+        - released
+        - rejected
+        - rolled_back
+    ReleaseDecision:
+      type: string
+      enum:
+        - approve
+        - reject
+    ReleaseRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - teamId
+        - targetEnvironment
+        - versionTag
+        - commitSha
+        - branchName
+        - imageOrArtifactRef
+        - status
+        - isActive
+        - requestedByName
+        - approvedByName
+        - decisionNote
+        - rolledBackByName
+        - rollbackReason
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        repoId:
+          type: string
+          format: uuid
+        pipelineRunId:
+          type: string
+          format: uuid
+        targetEnvironment:
+          type: string
+        versionTag:
+          type: string
+        commitSha:
+          type: string
+        branchName:
+          type: string
+        imageOrArtifactRef:
+          type: string
+        status:
+          $ref: "#/components/schemas/ReleaseStatus"
+        isActive:
+          type: boolean
+          description: Whether this is the current released version for this team, repository and environment.
+        previousReleaseId:
+          type: string
+          format: uuid
+        rolledBackToReleaseId:
+          type: string
+          format: uuid
+        requestedByMemberId:
+          type: string
+          format: uuid
+        requestedByName:
+          type: string
+        approvedByMemberId:
+          type: string
+          format: uuid
+        approvedByName:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+        decisionNote:
+          type: string
+        rolledBackByMemberId:
+          type: string
+          format: uuid
+        rolledBackByName:
+          type: string
+        rolledBackAt:
+          type: string
+          format: date-time
+        rollbackReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ReleaseRecordListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseRecord"
+    CreateReleaseRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - targetEnvironment
+        - versionTag
+        - commitSha
+        - imageOrArtifactRef
+      properties:
+        repoId:
+          type: string
+          format: uuid
+        pipelineRunId:
+          type: string
+          format: uuid
+        targetEnvironment:
+          type: string
+        versionTag:
+          type: string
+        commitSha:
+          type: string
+        branchName:
+          type: string
+        imageOrArtifactRef:
+          type: string
+    DecideReleaseRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+      properties:
+        decision:
+          $ref: "#/components/schemas/ReleaseDecision"
+        note:
+          type: string
+    RollbackReleaseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        targetReleaseId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+    RollbackReleaseResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - rolledBack
+        - restored
+      properties:
+        rolledBack:
+          $ref: "#/components/schemas/ReleaseRecord"
+        restored:
+          $ref: "#/components/schemas/ReleaseRecord"
     Error:
       type: object
       additionalProperties: false
@@ -8244,6 +14394,7 @@ components:
             - APPROVAL_REQUIRED
             - CAPABILITY_DISABLED
             - DCO_CHECK_FAILED
+            - DOC_CHECK_FAILED
             - POLICY_BLOCKED
             - BUDGET_EXCEEDED
             - SOURCE_UNAVAILABLE

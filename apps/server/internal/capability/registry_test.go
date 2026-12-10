@@ -26,6 +26,20 @@ func TestRegistryInvariants(t *testing.T) {
 	shippedCount := 0
 	seenKeys := map[string]bool{}
 	seenFeatures := map[string]bool{}
+	shippedV03Keys := map[string]bool{
+		"skillshare_sync":       true,
+		"context_freshness":     true,
+		"high_risk_approval":    true,
+		"file_lane_guard":       true,
+		"hybrid_synthesis":      true,
+		"shareable_review_link": true,
+		"rrweb_replay":          true,
+		"bug_to_ai_fix":         true,
+		"team_bots":             true,
+		"trust_proof_card":      true,
+		"doc_check":             true,
+		"release_gate_rollback": true,
+	}
 
 	featureMapPath := filepath.Join("..", "..", "..", "..", "FEATURE_MAP.md")
 	featureMapBytes, err := os.ReadFile(featureMapPath)
@@ -59,8 +73,9 @@ func TestRegistryInvariants(t *testing.T) {
 				t.Fatalf("v0.2 capability %q must have Shipped=true and DefaultEnabled=false", d.Key)
 			}
 		case "v0.3":
-			if d.Shipped || d.DefaultEnabled {
-				t.Fatalf("v0.3 capability %q must have Shipped=false and DefaultEnabled=false", d.Key)
+			wantShipped := shippedV03Keys[d.Key]
+			if d.Shipped != wantShipped || d.DefaultEnabled {
+				t.Fatalf("v0.3 capability %q must have Shipped=%v and DefaultEnabled=false", d.Key, wantShipped)
 			}
 		default:
 			t.Fatalf("unexpected release %q on capability %q", d.Release, d.Key)
@@ -78,7 +93,7 @@ func TestRegistryInvariants(t *testing.T) {
 	if releaseCounts["v0.1"] != 10 || releaseCounts["v0.2"] != 13 || releaseCounts["v0.3"] != 12 {
 		t.Fatalf("release counts = %+v, want v0.1=10 v0.2=13 v0.3=12", releaseCounts)
 	}
-	if shippedCount != 23 {
-		t.Fatalf("shippedCount = %d, want 23 (10 v0.1 + all 13 v0.2)", shippedCount)
+	if shippedCount != 35 {
+		t.Fatalf("shippedCount = %d, want 35 (10 v0.1 + all 13 v0.2 + all 12 v0.3)", shippedCount)
 	}
 }

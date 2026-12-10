@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -151,10 +152,10 @@ func toAPIProxyAuditLog(rec store.ProxyAuditLogRecord) ProxyAuditLog {
 		MemberId:         parseOptionalOpenAPIUUID(rec.MemberID),
 		Kind:             ProxyAuditKind(rec.Kind),
 		Action:           rec.Action,
-		RequestSummary:   rec.RequestSummary,
+		RequestSummary:   sanitizeAuditError(rec.RequestSummary),
 		Decision:         ProxyAuditDecision(rec.Decision),
-		RewrittenSummary: rec.RewrittenSummary,
-		ErrorMessage:     rec.ErrorMessage,
+		RewrittenSummary: sanitizeAuditError(rec.RewrittenSummary),
+		ErrorMessage:     sanitizeAuditError(rec.ErrorMessage),
 		DurationMs:       rec.DurationMS,
 		CreatedAt:        rec.CreatedAt,
 	}
@@ -165,6 +166,7 @@ func (s *Server) auditProxyEvent(
 	teamID string,
 	resourceID string,
 	memberID string,
+	nodePath string,
 	kind string,
 	action string,
 	reqSummary string,
@@ -176,18 +178,21 @@ func (s *Server) auditProxyEvent(
 	if s.repo == nil {
 		return
 	}
-	_, _ = s.repo.InsertProxyAuditLog(ctx, store.CreateProxyAuditLogParams{
-		TeamID:           teamID,
-		ResourceID:       resourceID,
-		MemberID:         memberID,
-		Kind:             kind,
-		Action:           action,
-		RequestSummary:   truncateSummary(reqSummary, 512),
-		Decision:         decision,
-		RewrittenSummary: truncateSummary(rewrittenSummary, 512),
-		ErrorMessage:     truncateSummary(errMsg, 512),
-		DurationMS:       time.Since(startedAt).Milliseconds(),
-	})
+	if _, auditErr := s.repo.InsertProxyAuditLog(ctx, store.CreateProxyAuditLogParams{
+		TeamID:             teamID,
+		ResourceID:         resourceID,
+		MemberID:           memberID,
+		PermissionNodePath: strings.TrimSpace(nodePath),
+		Kind:               kind,
+		Action:             action,
+		RequestSummary:     truncateSummary(reqSummary, 512),
+		Decision:           decision,
+		RewrittenSummary:   truncateSummary(rewrittenSummary, 512),
+		ErrorMessage:       truncateSummary(sanitizeAuditError(errMsg), 512),
+		DurationMS:         time.Since(startedAt).Milliseconds(),
+	}); auditErr != nil {
+		slog.WarnContext(ctx, "failed to persist proxy audit log", "team_id", teamID, "kind", kind, "action", action, "error", auditErr)
+	}
 }
 
 func truncateSummary(s string, maxLen int) string {
@@ -196,6 +201,21 @@ func truncateSummary(s string, maxLen int) string {
 		return trimmed
 	}
 	return trimmed[:maxLen]
+}
+
+func capabilityForManagedResourceKind(kind string) string {
+	switch kind {
+	case "ssh":
+		return "ssh_secret_proxy"
+	case "sql":
+		return "sql_secret_proxy"
+	case "container":
+		return "container_action_proxy"
+	case "http_api":
+		return "model_auth_core"
+	default:
+		return "access_resource_map"
+	}
 }
 
 // ListManagedResources lists managed target resources visible to the caller in a team space.
@@ -209,12 +229,18 @@ func (s *Server) ListManagedResources(ctx context.Context, request ListManagedRe
 	}
 
 	teamID := request.TeamId.String()
-	member, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team", acl.ActionView, "team_space_core")
+	member, aclStatus, aclErr := s.authorizeTeamAction(ctx, teamID, user.ID, "/team", acl.ActionView)
 	if aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return ListManagedResources503JSONResponse(aclErr), nil
 		}
 		return ListManagedResources403JSONResponse(aclErr), nil
+	}
+	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "access_resource_map", "ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy", "model_auth_core"); capStatus != http.StatusOK {
+		if capStatus == http.StatusServiceUnavailable {
+			return ListManagedResources503JSONResponse(capErr), nil
+		}
+		return ListManagedResources403JSONResponse(capErr), nil
 	}
 
 	rows, err := s.repo.ListManagedResources(ctx, teamID)
@@ -224,12 +250,15 @@ func (s *Server) ListManagedResources(ctx context.Context, request ListManagedRe
 
 	items := make([]ManagedResource, 0, len(rows))
 	for _, row := range rows {
-		nodePath := row.PermissionNodePath
+		nodePath := strings.TrimSpace(row.PermissionNodePath)
 		if nodePath == "" {
-			nodePath = "/team/resources"
+			continue
 		}
 		dec, checkErr := s.aclEngine.Check(ctx, teamID, member.ID, acl.Node{Path: nodePath}, acl.ActionView)
-		if checkErr == nil && dec.Allowed {
+		if checkErr != nil || dec.Reason == acl.ReasonSourceUnavailable {
+			return ListManagedResources503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+		}
+		if dec.Allowed {
 			items = append(items, toAPIManagedResource(row))
 		}
 	}
@@ -266,7 +295,7 @@ func (s *Server) CreateManagedResource(ctx context.Context, request CreateManage
 		return CreateManagedResource400JSONResponse{Code: INVALIDARGUMENT, Message: "parentPath must be under /team/resources"}, nil
 	}
 
-	member, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, parentPath, acl.ActionManage, "team_space_core")
+	member, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, parentPath, acl.ActionManage, capabilityForManagedResourceKind(string(request.Body.Kind)))
 	if aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return CreateManagedResource503JSONResponse(aclErr), nil
@@ -337,11 +366,17 @@ func (s *Server) UpdateManagedResource(ctx context.Context, request UpdateManage
 	teamID := request.TeamId.String()
 	resourceID := request.ResourceId.String()
 
-	if _, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/resources", acl.ActionView, "team_space_core"); aclStatus != http.StatusOK {
+	if _, aclStatus, aclErr := s.authorizeTeamAction(ctx, teamID, user.ID, "/team/resources", acl.ActionView); aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return UpdateManagedResource503JSONResponse(aclErr), nil
 		}
 		return UpdateManagedResource403JSONResponse(aclErr), nil
+	}
+	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "access_resource_map", "ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy", "model_auth_core"); capStatus != http.StatusOK {
+		if capStatus == http.StatusServiceUnavailable {
+			return UpdateManagedResource503JSONResponse(capErr), nil
+		}
+		return UpdateManagedResource403JSONResponse(capErr), nil
 	}
 
 	existing, err := s.repo.GetManagedResource(ctx, teamID, resourceID)
@@ -351,10 +386,16 @@ func (s *Server) UpdateManagedResource(ctx context.Context, request UpdateManage
 		}
 		return UpdateManagedResource503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
+	if capStatus, capErr := s.requireTeamCapability(ctx, teamID, capabilityForManagedResourceKind(existing.Kind)); capStatus != http.StatusOK {
+		if capStatus == http.StatusServiceUnavailable {
+			return UpdateManagedResource503JSONResponse(capErr), nil
+		}
+		return UpdateManagedResource403JSONResponse(capErr), nil
+	}
 
-	nodePath := existing.PermissionNodePath
+	nodePath := strings.TrimSpace(existing.PermissionNodePath)
 	if nodePath == "" {
-		nodePath = "/team/resources"
+		nodePath = "/team/governance/acl"
 	}
 	if _, aclStatus, aclErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, acl.ActionManage); aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
@@ -460,11 +501,17 @@ func (s *Server) DeleteManagedResource(ctx context.Context, request DeleteManage
 	teamID := request.TeamId.String()
 	resourceID := request.ResourceId.String()
 
-	if _, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/resources", acl.ActionView, "team_space_core"); aclStatus != http.StatusOK {
+	if _, aclStatus, aclErr := s.authorizeTeamAction(ctx, teamID, user.ID, "/team/resources", acl.ActionView); aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return DeleteManagedResource503JSONResponse(aclErr), nil
 		}
 		return DeleteManagedResource403JSONResponse(aclErr), nil
+	}
+	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "access_resource_map", "ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy", "model_auth_core"); capStatus != http.StatusOK {
+		if capStatus == http.StatusServiceUnavailable {
+			return DeleteManagedResource503JSONResponse(capErr), nil
+		}
+		return DeleteManagedResource403JSONResponse(capErr), nil
 	}
 
 	existing, err := s.repo.GetManagedResource(ctx, teamID, resourceID)
@@ -474,10 +521,16 @@ func (s *Server) DeleteManagedResource(ctx context.Context, request DeleteManage
 		}
 		return DeleteManagedResource503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
+	if capStatus, capErr := s.requireTeamCapability(ctx, teamID, capabilityForManagedResourceKind(existing.Kind)); capStatus != http.StatusOK {
+		if capStatus == http.StatusServiceUnavailable {
+			return DeleteManagedResource503JSONResponse(capErr), nil
+		}
+		return DeleteManagedResource403JSONResponse(capErr), nil
+	}
 
-	nodePath := existing.PermissionNodePath
+	nodePath := strings.TrimSpace(existing.PermissionNodePath)
 	if nodePath == "" {
-		nodePath = "/team/resources"
+		nodePath = "/team/governance/acl"
 	}
 	if _, aclStatus, aclErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, acl.ActionManage); aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
@@ -535,20 +588,29 @@ func (s *Server) ExecSSHProxy(ctx context.Context, request ExecSSHProxyRequestOb
 	}
 
 	cmd := strings.TrimSpace(request.Body.Command)
+	nodePath := strings.TrimSpace(res.PermissionNodePath)
+	if nodePath == "" {
+		msg := "managed resource has no bound permission node and is suspended"
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "", "ssh", "exec", sanitizeSSHForAudit(cmd, nil), "acl_denied", "", msg, started)
+		return ExecSSHProxy403JSONResponse{Code: ACLDENIED, Message: msg}, nil
+	}
+
 	verdict, valErr := sshproxy.ValidateCommand(cmd, member.IsOwner)
 	if valErr != nil {
+		auditCmd := sanitizeSSHForAudit(cmd, nil)
 		if errors.Is(valErr, sshproxy.ErrInvalidCommand) {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", "exec", cmd, "policy_blocked", "", valErr.Error(), started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", "exec", auditCmd, "policy_blocked", "", valErr.Error(), started)
 			return ExecSSHProxy400JSONResponse{Code: INVALIDARGUMENT, Message: valErr.Error()}, nil
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", "exec", cmd, "policy_blocked", "", valErr.Error(), started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", "exec", auditCmd, "policy_blocked", "", valErr.Error(), started)
 		return ExecSSHProxy403JSONResponse{Code: POLICYBLOCKED, Message: valErr.Error()}, nil
 	}
 
+	auditCmd := sanitizeSSHForAudit(cmd, verdict.Tokens)
 	pol := parseResourcePolicyJSON(res.PolicyJSON)
 	if len(pol.AllowedCommands) > 0 && !sshproxy.MatchesAllowedCommands(verdict.Tokens, pol.AllowedCommands) {
 		msg := "command is not permitted by resource allowedCommands policy"
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", verdict.ActionClass, cmd, "policy_blocked", verdict.Normalized, msg, started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", verdict.ActionClass, auditCmd, "policy_blocked", auditCmd, msg, started)
 		return ExecSSHProxy403JSONResponse{Code: POLICYBLOCKED, Message: msg}, nil
 	}
 
@@ -556,20 +618,41 @@ func (s *Server) ExecSSHProxy(ctx context.Context, request ExecSSHProxyRequestOb
 	if verdict.ActionClass == "write" {
 		requiredAction = acl.ActionWrite
 	}
-	nodePath := res.PermissionNodePath
-	if nodePath == "" {
-		nodePath = "/team/resources"
-	}
 	if _, checkStatus, checkErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, requiredAction); checkStatus != http.StatusOK {
 		if checkStatus == http.StatusServiceUnavailable {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", verdict.ActionClass, cmd, "source_unavailable", "", checkErr.Message, started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", verdict.ActionClass, auditCmd, "source_unavailable", "", checkErr.Message, started)
 			return ExecSSHProxy503JSONResponse(checkErr), nil
+		}
+		if checkErr.Code == APPROVALREQUIRED {
+			hrEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "high_risk_approval")
+			if capErr != nil {
+				return ExecSSHProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify high_risk_approval capability"}, nil
+			}
+			if hrEnabled {
+				pendingResp, pendStatus, pendErr := s.enqueueHighRiskApproval(
+					ctx, teamID, member, res, nodePath,
+					"ssh", "ssh", verdict.ActionClass, auditCmd, auditCmd,
+					sshApprovalPayload{Command: cmd},
+					request.Body.WorkspaceId, request.Body.RequesterHarness, request.Body.TimeoutSeconds,
+					started,
+				)
+				switch pendStatus {
+				case http.StatusAccepted:
+					return ExecSSHProxy202JSONResponse(pendingResp), nil
+				case http.StatusBadRequest:
+					return ExecSSHProxy400JSONResponse(pendErr), nil
+				case http.StatusForbidden:
+					return ExecSSHProxy403JSONResponse(pendErr), nil
+				default:
+					return ExecSSHProxy503JSONResponse(pendErr), nil
+				}
+			}
 		}
 		decision := "acl_denied"
 		if checkErr.Code == APPROVALREQUIRED {
 			decision = "approval_required"
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", verdict.ActionClass, cmd, decision, "", checkErr.Message, started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", verdict.ActionClass, auditCmd, decision, "", checkErr.Message, started)
 		return ExecSSHProxy403JSONResponse(checkErr), nil
 	}
 
@@ -579,14 +662,15 @@ func (s *Server) ExecSSHProxy(ctx context.Context, request ExecSSHProxyRequestOb
 		Username:           res.TargetUser,
 		EncryptedSecret:    res.EncryptedSecret,
 		HostKeyFingerprint: res.HostKeyFingerprint,
-		Command:            verdict.Normalized,
+		Command:            verdict.ShellCommand,
 	})
 	if execErr != nil {
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", verdict.ActionClass, cmd, "source_unavailable", verdict.Normalized, execErr.Error(), started)
-		return ExecSSHProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: execErr.Error()}, nil
+		cleanErr := sanitizeAuditError(execErr.Error())
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", verdict.ActionClass, auditCmd, "source_unavailable", auditCmd, cleanErr, started)
+		return ExecSSHProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: cleanErr}, nil
 	}
 
-	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "ssh", verdict.ActionClass, cmd, "allowed", verdict.Normalized, "", started)
+	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "ssh", verdict.ActionClass, auditCmd, "allowed", auditCmd, "", started)
 	return ExecSSHProxy200JSONResponse{
 		ResourceId:  parseOpenAPIUUID(resourceID),
 		Command:     verdict.Normalized,
@@ -642,19 +726,28 @@ func (s *Server) QuerySQLProxy(ctx context.Context, request QuerySQLProxyRequest
 	}
 
 	rawSQL := request.Body.Sql
+	auditRawSQL := sanitizeSQLForAudit(rawSQL)
+	nodePath := strings.TrimSpace(res.PermissionNodePath)
+	if nodePath == "" {
+		msg := "managed resource has no bound permission node and is suspended"
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "", "sql", "query", auditRawSQL, "acl_denied", "", msg, started)
+		return QuerySQLProxy403JSONResponse{Code: ACLDENIED, Message: msg}, nil
+	}
+
 	analysis, astErr := sqlast.AnalyzeAndRewrite(rawSQL, maxRows, false)
 	if astErr != nil {
 		if errors.Is(astErr, sqlast.ErrInvalidSQL) {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", "query", rawSQL, "policy_blocked", "", astErr.Error(), started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", "query", auditRawSQL, "policy_blocked", "", astErr.Error(), started)
 			return QuerySQLProxy400JSONResponse{Code: INVALIDARGUMENT, Message: astErr.Error()}, nil
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", "query", rawSQL, "policy_blocked", "", astErr.Error(), started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", "query", auditRawSQL, "policy_blocked", "", astErr.Error(), started)
 		return QuerySQLProxy403JSONResponse{Code: POLICYBLOCKED, Message: astErr.Error()}, nil
 	}
 
+	auditRewrittenSQL := sanitizeSQLForAudit(analysis.RewrittenSQL)
 	if !analysis.IsReadOnly && pol.ReadOnly {
 		msg := "resource policy restricts SQL proxy to read-only queries"
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", analysis.StatementKind, rawSQL, "policy_blocked", "", msg, started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", analysis.StatementKind, auditRawSQL, "policy_blocked", "", msg, started)
 		return QuerySQLProxy403JSONResponse{Code: POLICYBLOCKED, Message: msg}, nil
 	}
 
@@ -662,20 +755,41 @@ func (s *Server) QuerySQLProxy(ctx context.Context, request QuerySQLProxyRequest
 	if !analysis.IsReadOnly {
 		requiredAction = acl.ActionWrite
 	}
-	nodePath := res.PermissionNodePath
-	if nodePath == "" {
-		nodePath = "/team/resources"
-	}
 	if _, checkStatus, checkErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, requiredAction); checkStatus != http.StatusOK {
 		if checkStatus == http.StatusServiceUnavailable {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", analysis.StatementKind, rawSQL, "source_unavailable", analysis.RewrittenSQL, checkErr.Message, started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", analysis.StatementKind, auditRawSQL, "source_unavailable", auditRewrittenSQL, checkErr.Message, started)
 			return QuerySQLProxy503JSONResponse(checkErr), nil
+		}
+		if checkErr.Code == APPROVALREQUIRED {
+			hrEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "high_risk_approval")
+			if capErr != nil {
+				return QuerySQLProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify high_risk_approval capability"}, nil
+			}
+			if hrEnabled {
+				pendingResp, pendStatus, pendErr := s.enqueueHighRiskApproval(
+					ctx, teamID, member, res, nodePath,
+					"sql", "sql", analysis.StatementKind, auditRawSQL, auditRewrittenSQL,
+					sqlApprovalPayload{SQL: rawSQL},
+					request.Body.WorkspaceId, request.Body.RequesterHarness, request.Body.TimeoutSeconds,
+					started,
+				)
+				switch pendStatus {
+				case http.StatusAccepted:
+					return QuerySQLProxy202JSONResponse(pendingResp), nil
+				case http.StatusBadRequest:
+					return QuerySQLProxy400JSONResponse(pendErr), nil
+				case http.StatusForbidden:
+					return QuerySQLProxy403JSONResponse(pendErr), nil
+				default:
+					return QuerySQLProxy503JSONResponse(pendErr), nil
+				}
+			}
 		}
 		decision := "acl_denied"
 		if checkErr.Code == APPROVALREQUIRED {
 			decision = "approval_required"
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", analysis.StatementKind, rawSQL, decision, analysis.RewrittenSQL, checkErr.Message, started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", analysis.StatementKind, auditRawSQL, decision, auditRewrittenSQL, checkErr.Message, started)
 		return QuerySQLProxy403JSONResponse(checkErr), nil
 	}
 
@@ -687,13 +801,15 @@ func (s *Server) QuerySQLProxy(ctx context.Context, request QuerySQLProxyRequest
 		EncryptedSecret: res.EncryptedSecret,
 		SQL:             analysis.RewrittenSQL,
 		MaxRows:         maxRows,
+		ReadOnly:        analysis.IsReadOnly || pol.ReadOnly,
 	})
 	if execErr != nil {
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", analysis.StatementKind, rawSQL, "source_unavailable", analysis.RewrittenSQL, execErr.Error(), started)
-		return QuerySQLProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: execErr.Error()}, nil
+		cleanErr := sanitizeAuditError(execErr.Error())
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", analysis.StatementKind, auditRawSQL, "source_unavailable", auditRewrittenSQL, cleanErr, started)
+		return QuerySQLProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: cleanErr}, nil
 	}
 
-	cols, maskedRows, maskedCols := sqlast.MaskRows(qr.Columns, qr.Rows, pol.MaskedColumns)
+	cols, maskedRows, maskedCols := sqlast.MaskRowsWithProvenance(qr.Columns, qr.SourceColumns, qr.Rows, pol.MaskedColumns, analysis.RewrittenSQL)
 	if maskedCols == nil {
 		maskedCols = []string{}
 	}
@@ -704,7 +820,7 @@ func (s *Server) QuerySQLProxy(ctx context.Context, request QuerySQLProxyRequest
 		maskedRows = [][]any{}
 	}
 
-	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "sql", analysis.StatementKind, rawSQL, "allowed", analysis.RewrittenSQL, "", started)
+	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "sql", analysis.StatementKind, auditRawSQL, "allowed", auditRewrittenSQL, "", started)
 	return QuerySQLProxy200JSONResponse{
 		ResourceId:    parseOpenAPIUUID(resourceID),
 		StatementKind: analysis.StatementKind,
@@ -758,34 +874,80 @@ func (s *Server) ExecContainerProxy(ctx context.Context, request ExecContainerPr
 
 	pol := parseResourcePolicyJSON(res.PolicyJSON)
 	reqSummary := string(request.Body.Action) + " " + strings.TrimSpace(request.Body.ContainerName)
+	nodePath := strings.TrimSpace(res.PermissionNodePath)
+	if nodePath == "" {
+		msg := "managed resource has no bound permission node and is suspended"
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "", "container", string(request.Body.Action), reqSummary, "acl_denied", "", msg, started)
+		return ExecContainerProxy403JSONResponse{Code: ACLDENIED, Message: msg}, nil
+	}
+
 	verdict, valErr := containerproxy.ValidateAction(request.Body.ContainerName, containerproxy.Action(request.Body.Action), pol.AllowedContainers)
 	if valErr != nil {
 		if errors.Is(valErr, containerproxy.ErrInvalidRequest) {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "container", string(request.Body.Action), reqSummary, "policy_blocked", "", valErr.Error(), started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(request.Body.Action), reqSummary, "policy_blocked", "", valErr.Error(), started)
 			return ExecContainerProxy400JSONResponse{Code: INVALIDARGUMENT, Message: valErr.Error()}, nil
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "container", string(request.Body.Action), reqSummary, "policy_blocked", "", valErr.Error(), started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(request.Body.Action), reqSummary, "policy_blocked", "", valErr.Error(), started)
 		return ExecContainerProxy403JSONResponse{Code: POLICYBLOCKED, Message: valErr.Error()}, nil
+	}
+
+	imageTag := derefString(request.Body.ImageTag)
+	if verdict.Action == containerproxy.ActionRollingUpdate {
+		validatedTag, tagErr := containerproxy.ValidateImageTag(imageTag)
+		if tagErr != nil {
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(verdict.Action), reqSummary, "policy_blocked", "", tagErr.Error(), started)
+			return ExecContainerProxy400JSONResponse{Code: INVALIDARGUMENT, Message: tagErr.Error()}, nil
+		}
+		imageTag = validatedTag
+		reqSummary = string(verdict.Action) + " " + verdict.ContainerName + " -> " + imageTag
+	} else {
+		reqSummary = string(verdict.Action) + " " + verdict.ContainerName
 	}
 
 	requiredAction := acl.ActionView
 	if verdict.ActionClass == "write" {
 		requiredAction = acl.ActionWrite
 	}
-	nodePath := res.PermissionNodePath
-	if nodePath == "" {
-		nodePath = "/team/resources"
-	}
 	if _, checkStatus, checkErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, requiredAction); checkStatus != http.StatusOK {
 		if checkStatus == http.StatusServiceUnavailable {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "container", string(verdict.Action), reqSummary, "source_unavailable", "", checkErr.Message, started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(verdict.Action), reqSummary, "source_unavailable", "", checkErr.Message, started)
 			return ExecContainerProxy503JSONResponse(checkErr), nil
+		}
+		if checkErr.Code == APPROVALREQUIRED {
+			hrEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "high_risk_approval")
+			if capErr != nil {
+				return ExecContainerProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify high_risk_approval capability"}, nil
+			}
+			if hrEnabled {
+				pendingResp, pendStatus, pendErr := s.enqueueHighRiskApproval(
+					ctx, teamID, member, res, nodePath,
+					"container", "container", string(verdict.Action), reqSummary, verdict.ContainerName,
+					containerApprovalPayload{
+						ContainerName: verdict.ContainerName,
+						Action:        string(verdict.Action),
+						ImageTag:      imageTag,
+						TailLines:     derefInt32(request.Body.TailLines),
+					},
+					request.Body.WorkspaceId, request.Body.RequesterHarness, request.Body.TimeoutSeconds,
+					started,
+				)
+				switch pendStatus {
+				case http.StatusAccepted:
+					return ExecContainerProxy202JSONResponse(pendingResp), nil
+				case http.StatusBadRequest:
+					return ExecContainerProxy400JSONResponse(pendErr), nil
+				case http.StatusForbidden:
+					return ExecContainerProxy403JSONResponse(pendErr), nil
+				default:
+					return ExecContainerProxy503JSONResponse(pendErr), nil
+				}
+			}
 		}
 		decision := "acl_denied"
 		if checkErr.Code == APPROVALREQUIRED {
 			decision = "approval_required"
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "container", string(verdict.Action), reqSummary, decision, "", checkErr.Message, started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(verdict.Action), reqSummary, decision, "", checkErr.Message, started)
 		return ExecContainerProxy403JSONResponse(checkErr), nil
 	}
 
@@ -793,15 +955,20 @@ func (s *Server) ExecContainerProxy(ctx context.Context, request ExecContainerPr
 		BaseURL:       res.BaseURL,
 		ContainerName: verdict.ContainerName,
 		Action:        verdict.Action,
-		ImageTag:      derefString(request.Body.ImageTag),
+		ImageTag:      imageTag,
 		TailLines:     derefInt32(request.Body.TailLines),
 	})
 	if execErr != nil {
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "container", string(verdict.Action), reqSummary, "source_unavailable", "", execErr.Error(), started)
-		return ExecContainerProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: execErr.Error()}, nil
+		cleanErr := sanitizeAuditError(execErr.Error())
+		if errors.Is(execErr, containerproxy.ErrInvalidRequest) {
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(verdict.Action), reqSummary, "policy_blocked", "", cleanErr, started)
+			return ExecContainerProxy400JSONResponse{Code: INVALIDARGUMENT, Message: cleanErr}, nil
+		}
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(verdict.Action), reqSummary, "source_unavailable", "", cleanErr, started)
+		return ExecContainerProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: cleanErr}, nil
 	}
 
-	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "container", string(verdict.Action), reqSummary, "allowed", verdict.ContainerName, "", started)
+	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "container", string(verdict.Action), reqSummary, "allowed", verdict.ContainerName, "", started)
 	return ExecContainerProxy200JSONResponse{
 		ResourceId:    parseOpenAPIUUID(resourceID),
 		ContainerName: verdict.ContainerName,
@@ -849,35 +1016,69 @@ func (s *Server) ExecHTTPProxy(ctx context.Context, request ExecHTTPProxyRequest
 		return ExecHTTPProxy400JSONResponse{Code: INVALIDARGUMENT, Message: "resource kind must be http_api"}, nil
 	}
 
-	reqSummary := strings.ToUpper(string(request.Body.Method)) + " " + strings.TrimSpace(request.Body.Path)
+	reqSummary, _ := sanitizeHTTPForAudit(string(request.Body.Method), request.Body.Path, "")
+	nodePath := strings.TrimSpace(res.PermissionNodePath)
+	if nodePath == "" {
+		msg := "managed resource has no bound permission node and is suspended"
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "", "http_api", strings.ToUpper(string(request.Body.Method)), reqSummary, "acl_denied", "", msg, started)
+		return ExecHTTPProxy403JSONResponse{Code: ACLDENIED, Message: msg}, nil
+	}
+
 	resolvedURL, actionClass, normMethod, valErr := httpproxy.ValidateTargetAndMethod(res.BaseURL, string(request.Body.Method), request.Body.Path)
 	if valErr != nil {
 		if errors.Is(valErr, httpproxy.ErrInvalidRequest) {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", string(request.Body.Method), reqSummary, "policy_blocked", "", valErr.Error(), started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", string(request.Body.Method), reqSummary, "policy_blocked", "", valErr.Error(), started)
 			return ExecHTTPProxy400JSONResponse{Code: INVALIDARGUMENT, Message: valErr.Error()}, nil
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", string(request.Body.Method), reqSummary, "policy_blocked", "", valErr.Error(), started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", string(request.Body.Method), reqSummary, "policy_blocked", "", valErr.Error(), started)
 		return ExecHTTPProxy403JSONResponse{Code: POLICYBLOCKED, Message: valErr.Error()}, nil
 	}
+	reqSummary, cleanResolvedURL := sanitizeHTTPForAudit(normMethod, request.Body.Path, resolvedURL)
 
 	requiredAction := acl.ActionView
 	if actionClass == "write" {
 		requiredAction = acl.ActionWrite
 	}
-	nodePath := res.PermissionNodePath
-	if nodePath == "" {
-		nodePath = "/team/resources"
-	}
 	if _, checkStatus, checkErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, requiredAction); checkStatus != http.StatusOK {
 		if checkStatus == http.StatusServiceUnavailable {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", normMethod, reqSummary, "source_unavailable", resolvedURL, checkErr.Message, started)
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", normMethod, reqSummary, "source_unavailable", cleanResolvedURL, checkErr.Message, started)
 			return ExecHTTPProxy503JSONResponse(checkErr), nil
+		}
+		if checkErr.Code == APPROVALREQUIRED {
+			hrEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "high_risk_approval")
+			if capErr != nil {
+				return ExecHTTPProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify high_risk_approval capability"}, nil
+			}
+			if hrEnabled {
+				pendingResp, pendStatus, pendErr := s.enqueueHighRiskApproval(
+					ctx, teamID, member, res, nodePath,
+					"http", "http_api", normMethod, reqSummary, cleanResolvedURL,
+					httpApprovalPayload{
+						Method:      normMethod,
+						Path:        strings.TrimSpace(request.Body.Path),
+						Body:        derefString(request.Body.Body),
+						ContentType: derefString(request.Body.ContentType),
+					},
+					request.Body.WorkspaceId, request.Body.RequesterHarness, request.Body.TimeoutSeconds,
+					started,
+				)
+				switch pendStatus {
+				case http.StatusAccepted:
+					return ExecHTTPProxy202JSONResponse(pendingResp), nil
+				case http.StatusBadRequest:
+					return ExecHTTPProxy400JSONResponse(pendErr), nil
+				case http.StatusForbidden:
+					return ExecHTTPProxy403JSONResponse(pendErr), nil
+				default:
+					return ExecHTTPProxy503JSONResponse(pendErr), nil
+				}
+			}
 		}
 		decision := "acl_denied"
 		if checkErr.Code == APPROVALREQUIRED {
 			decision = "approval_required"
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", normMethod, reqSummary, decision, resolvedURL, checkErr.Message, started)
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", normMethod, reqSummary, decision, cleanResolvedURL, checkErr.Message, started)
 		return ExecHTTPProxy403JSONResponse(checkErr), nil
 	}
 
@@ -893,15 +1094,16 @@ func (s *Server) ExecHTTPProxy(ctx context.Context, request ExecHTTPProxyRequest
 		AuthScheme:      pol.AuthScheme,
 	})
 	if execErr != nil {
+		cleanErr := sanitizeAuditError(execErr.Error())
 		if errors.Is(execErr, httpproxy.ErrPolicyBlocked) {
-			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", normMethod, reqSummary, "policy_blocked", resolvedURL, execErr.Error(), started)
-			return ExecHTTPProxy403JSONResponse{Code: POLICYBLOCKED, Message: execErr.Error()}, nil
+			s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", normMethod, reqSummary, "policy_blocked", cleanResolvedURL, cleanErr, started)
+			return ExecHTTPProxy403JSONResponse{Code: POLICYBLOCKED, Message: cleanErr}, nil
 		}
-		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", normMethod, reqSummary, "source_unavailable", resolvedURL, execErr.Error(), started)
-		return ExecHTTPProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: execErr.Error()}, nil
+		s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", normMethod, reqSummary, "source_unavailable", cleanResolvedURL, cleanErr, started)
+		return ExecHTTPProxy503JSONResponse{Code: SOURCEUNAVAILABLE, Message: cleanErr}, nil
 	}
 
-	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, "http_api", normMethod, reqSummary, "allowed", resolvedURL, "", started)
+	s.auditProxyEvent(ctx, teamID, resourceID, member.ID, nodePath, "http_api", normMethod, reqSummary, "allowed", cleanResolvedURL, "", started)
 	return ExecHTTPProxy200JSONResponse{
 		ResourceId: parseOpenAPIUUID(resourceID),
 		Method:     normMethod,
@@ -924,12 +1126,18 @@ func (s *Server) ListProxyAuditLogs(ctx context.Context, request ListProxyAuditL
 	}
 
 	teamID := request.TeamId.String()
-	member, aclStatus, aclErr := s.authorizeTeamCapability(ctx, teamID, user.ID, "/team/resources", acl.ActionView, "team_space_core")
+	member, aclStatus, aclErr := s.authorizeTeamAction(ctx, teamID, user.ID, "/team/resources", acl.ActionView)
 	if aclStatus != http.StatusOK {
 		if aclStatus == http.StatusServiceUnavailable {
 			return ListProxyAuditLogs503JSONResponse(aclErr), nil
 		}
 		return ListProxyAuditLogs403JSONResponse(aclErr), nil
+	}
+	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "access_resource_map", "ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy", "model_auth_core"); capStatus != http.StatusOK {
+		if capStatus == http.StatusServiceUnavailable {
+			return ListProxyAuditLogs503JSONResponse(capErr), nil
+		}
+		return ListProxyAuditLogs403JSONResponse(capErr), nil
 	}
 
 	var kind string
@@ -949,9 +1157,9 @@ func (s *Server) ListProxyAuditLogs(ctx context.Context, request ListProxyAuditL
 			}
 			return ListProxyAuditLogs503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 		}
-		nodePath := res.PermissionNodePath
+		nodePath := strings.TrimSpace(res.PermissionNodePath)
 		if nodePath == "" {
-			nodePath = "/team/resources"
+			return ListProxyAuditLogs403JSONResponse{Code: ACLDENIED, Message: "managed resource has no bound permission node"}, nil
 		}
 		if _, checkStatus, checkErr := s.authorizeTeamAction(ctx, teamID, user.ID, nodePath, acl.ActionView); checkStatus != http.StatusOK {
 			if checkStatus == http.StatusServiceUnavailable {
@@ -968,6 +1176,12 @@ func (s *Server) ListProxyAuditLogs(ctx context.Context, request ListProxyAuditL
 		limit = 50
 	}
 
+	govDec, govErr := s.aclEngine.Check(ctx, teamID, member.ID, acl.Node{Path: "/team/governance/acl"}, acl.ActionManage)
+	if govErr != nil || govDec.Reason == acl.ReasonSourceUnavailable {
+		return ListProxyAuditLogs503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+	}
+	canManageGov := govDec.Allowed
+
 	fetchLimit := limit
 	var nodePathByResourceID map[string]string
 	if resourceID == "" {
@@ -977,11 +1191,7 @@ func (s *Server) ListProxyAuditLogs(ctx context.Context, request ListProxyAuditL
 		}
 		nodePathByResourceID = make(map[string]string, len(resources))
 		for _, r := range resources {
-			nodePath := r.PermissionNodePath
-			if nodePath == "" {
-				nodePath = "/team/resources"
-			}
-			nodePathByResourceID[r.ID] = nodePath
+			nodePathByResourceID[r.ID] = strings.TrimSpace(r.PermissionNodePath)
 		}
 		fetchLimit = limit * 4
 		if fetchLimit > 200 {
@@ -1004,23 +1214,57 @@ func (s *Server) ListProxyAuditLogs(ctx context.Context, request ListProxyAuditL
 
 	items := make([]ProxyAuditLog, 0, len(rows))
 	allowedCache := make(map[string]bool)
+	checkNodeView := func(path string) (bool, bool) {
+		if allowed, seen := allowedCache[path]; seen {
+			return allowed, true
+		}
+		dec, checkErr := s.aclEngine.Check(ctx, teamID, member.ID, acl.Node{Path: path}, acl.ActionView)
+		if checkErr != nil || dec.Reason == acl.ReasonSourceUnavailable {
+			return false, false
+		}
+		allowedCache[path] = dec.Allowed
+		return dec.Allowed, true
+	}
+
 	for _, row := range rows {
-		if resourceID == "" && row.ResourceID != "" {
-			nodePath, ok := nodePathByResourceID[row.ResourceID]
-			if !ok {
-				continue
-			}
-			allowed, seen := allowedCache[nodePath]
-			if !seen {
-				dec, checkErr := s.aclEngine.Check(ctx, teamID, member.ID, acl.Node{Path: nodePath}, acl.ActionView)
-				if checkErr != nil || dec.Reason == acl.ReasonSourceUnavailable {
+		if resourceID == "" {
+			if row.Kind == "model_budget" {
+				allowed, ok := checkNodeView("/team/workspaces")
+				if !ok {
 					return ListProxyAuditLogs503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
 				}
-				allowed = dec.Allowed
-				allowedCache[nodePath] = allowed
-			}
-			if !allowed {
-				continue
+				if !allowed {
+					continue
+				}
+			} else if row.ResourceID != "" {
+				nodePath, ok := nodePathByResourceID[row.ResourceID]
+				if !ok || nodePath == "" {
+					if !canManageGov {
+						continue
+					}
+				} else {
+					allowed, checkOK := checkNodeView(nodePath)
+					if !checkOK {
+						return ListProxyAuditLogs503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+					}
+					if !allowed {
+						continue
+					}
+				}
+			} else {
+				// Deleted resource (resource_id IS NULL): fail closed unless governance admin (and node path still visible if recorded).
+				if !canManageGov {
+					continue
+				}
+				if row.PermissionNodePath != "" {
+					allowed, checkOK := checkNodeView(row.PermissionNodePath)
+					if !checkOK {
+						return ListProxyAuditLogs503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+					}
+					if !allowed {
+						continue
+					}
+				}
 			}
 		}
 		items = append(items, toAPIProxyAuditLog(row))

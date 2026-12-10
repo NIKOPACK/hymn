@@ -22,19 +22,32 @@ import (
 )
 
 type fakeGitAdapter struct {
-	syncResult       gitadapter.SyncResult
-	syncErr          error
-	createdBranch    []string
-	createdBaseSHAs  []string
-	branchErr        error
-	headSHA          string
-	headErr          error
-	mergedBranches   []string
-	mergeResult      gitadapter.MergeBranchResult
-	mergeErr         error
-	branchCommits    []gitadapter.CommitInfo
-	branchCommitsErr error
-	listCommitsCalls int
+	changedFiles      []string
+	receipt           gitadapter.PullRequestReceipt
+	receiptErr        error
+	syncResult        gitadapter.SyncResult
+	syncErr           error
+	createdBranch     []string
+	createdBaseSHAs   []string
+	branchErr         error
+	headSHA           string
+	headErr           error
+	mergedBranches    []string
+	mergedExpectedSHA []string
+	mergeResult       gitadapter.MergeBranchResult
+	mergeErr          error
+	branchCommits     []gitadapter.CommitInfo
+	branchCommitsErr  error
+	listCommitsCalls  int
+	listCommitRefs    []string
+}
+
+func (f *fakeGitAdapter) ListChangedFiles(_ context.Context, _ gitadapter.Repository, _, _, _ string) ([]string, error) {
+	return f.changedFiles, nil
+}
+
+func (f *fakeGitAdapter) GetPullRequestReceipt(_ context.Context, _ gitadapter.Repository, _ string, _ int32) (gitadapter.PullRequestReceipt, error) {
+	return f.receipt, f.receiptErr
 }
 
 func (f *fakeGitAdapter) SyncSince(_ context.Context, _ gitadapter.Repository, _ string, _ gitadapter.SyncBookmark) (gitadapter.SyncResult, error) {
@@ -63,11 +76,12 @@ func (f *fakeGitAdapter) GetHeadCommitSHA(_ context.Context, _ gitadapter.Reposi
 	return "basehead123", nil
 }
 
-func (f *fakeGitAdapter) MergeBranch(_ context.Context, _ gitadapter.Repository, _, _, headBranch, _ string) (gitadapter.MergeBranchResult, error) {
+func (f *fakeGitAdapter) MergeBranch(_ context.Context, _ gitadapter.Repository, _, _, headBranch, expectedHeadSHA, _ string) (gitadapter.MergeBranchResult, error) {
 	if f.mergeErr != nil {
 		return gitadapter.MergeBranchResult{}, f.mergeErr
 	}
 	f.mergedBranches = append(f.mergedBranches, headBranch)
+	f.mergedExpectedSHA = append(f.mergedExpectedSHA, expectedHeadSHA)
 	if f.mergeResult.MergeCommitSHA != "" || f.mergeResult.PRURL != "" {
 		return f.mergeResult, nil
 	}
@@ -77,8 +91,9 @@ func (f *fakeGitAdapter) MergeBranch(_ context.Context, _ gitadapter.Repository,
 	}, nil
 }
 
-func (f *fakeGitAdapter) ListBranchCommits(_ context.Context, _ gitadapter.Repository, _, _, _ string) ([]gitadapter.CommitInfo, error) {
+func (f *fakeGitAdapter) ListBranchCommits(_ context.Context, _ gitadapter.Repository, _, _, headRef string) ([]gitadapter.CommitInfo, error) {
 	f.listCommitsCalls++
+	f.listCommitRefs = append(f.listCommitRefs, headRef)
 	if f.branchCommitsErr != nil {
 		return nil, f.branchCommitsErr
 	}
@@ -376,7 +391,7 @@ func TestSlice2ReposSyncTasksAndPartialPatch(t *testing.T) {
 	}
 	var patched api.TaskCard
 	_ = json.NewDecoder(patchTask.Body).Decode(&patched)
-	if patched.Title != "Implement dark header" || patched.Description != "Original details" || patched.Priority != api.High || patched.Status != api.InReview || patched.AssigneeMemberId != nil || patched.PrStatus != api.TaskPrStatusPrOpen {
+	if patched.Title != "Implement dark header" || patched.Description != "Original details" || patched.Priority != api.TaskPriorityHigh || patched.Status != api.InReview || patched.AssigneeMemberId != nil || patched.PrStatus != api.TaskPrStatusPrOpen {
 		t.Fatalf("partial patch corrupted fields: %+v", patched)
 	}
 

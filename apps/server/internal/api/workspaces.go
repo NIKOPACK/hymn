@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -192,6 +193,10 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 
 	blueprintID := ""
 	blueprintPreset := ""
+	var blueprintStacks []string
+	var blueprintPorts []int32
+	blueprintAIToolsJSON := ""
+	var blueprintCachePaths []string
 	cpuMillicores := int32(2000)
 	memoryMB := int32(2048)
 	idleTimeout := int32(30)
@@ -209,6 +214,12 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 			}
 		}
 		blueprintPreset = bp.RolePreset
+		blueprintStacks = bp.LanguageStacks
+		blueprintPorts = bp.ExposedPorts
+		if len(bp.AIToolsJSON) > 0 {
+			blueprintAIToolsJSON = string(bp.AIToolsJSON)
+		}
+		blueprintCachePaths = bp.SharedCachePaths
 		cpuMillicores = bp.CPUMillicores
 		memoryMB = bp.MemoryMB
 		idleTimeout = bp.IdleTimeoutMinutes
@@ -232,16 +243,20 @@ func (s *Server) CreateWorkspace(ctx context.Context, request CreateWorkspaceReq
 	ws, sleptIDs, code, msg, launchStatus := s.provisionAndStartWorkspace(
 		ctx,
 		provisionWorkspaceOptions{
-			TeamID:             teamID,
-			MemberID:           member.ID,
-			RepoID:             repoID,
-			BlueprintID:        blueprintID,
-			BlueprintPreset:    blueprintPreset,
-			Name:               wsName,
-			BranchName:         branchName,
-			CPUMillicores:      cpuMillicores,
-			MemoryMB:           memoryMB,
-			IdleTimeoutMinutes: idleTimeout,
+			TeamID:                    teamID,
+			MemberID:                  member.ID,
+			RepoID:                    repoID,
+			BlueprintID:               blueprintID,
+			BlueprintPreset:           blueprintPreset,
+			BlueprintLanguageStacks:   blueprintStacks,
+			BlueprintExposedPorts:     blueprintPorts,
+			BlueprintAIToolsJSON:      blueprintAIToolsJSON,
+			BlueprintSharedCachePaths: blueprintCachePaths,
+			Name:                      wsName,
+			BranchName:                branchName,
+			CPUMillicores:             cpuMillicores,
+			MemoryMB:                  memoryMB,
+			IdleTimeoutMinutes:        idleTimeout,
 		},
 	)
 	if launchStatus != http.StatusCreated {
@@ -558,17 +573,23 @@ func (s *Server) HeartbeatWorkspace(ctx context.Context, request HeartbeatWorksp
 }
 
 type provisionWorkspaceOptions struct {
-	TeamID               string
-	MemberID             string
-	RepoID               string
-	BlueprintID          string
-	BlueprintPreset      string
-	ClonedFromSnapshotID string
-	Name                 string
-	BranchName           string
-	CPUMillicores        int32
-	MemoryMB             int32
-	IdleTimeoutMinutes   int32
+	TeamID                    string
+	MemberID                  string
+	RepoID                    string
+	BlueprintID               string
+	BlueprintPreset           string
+	BlueprintLanguageStacks   []string
+	BlueprintExposedPorts     []int32
+	BlueprintAIToolsJSON      string
+	BlueprintSharedCachePaths []string
+	ClonedFromSnapshotID      string
+	SnapshotCommitSHA         string
+	SnapshotBundleB64         string
+	Name                      string
+	BranchName                string
+	CPUMillicores             int32
+	MemoryMB                  int32
+	IdleTimeoutMinutes        int32
 }
 
 func (s *Server) provisionAndStartWorkspace(
@@ -602,7 +623,7 @@ func (s *Server) provisionAndStartWorkspace(
 		Name:                       name,
 		BranchName:                 branchName,
 		Status:                     string(WorkspaceStatusCreating),
-		HarnessType:                string(T3Code),
+		HarnessType:                string(HarnessTypeT3Code),
 		CredentialMountPolicy:      string(policy.CredentialMountPolicy),
 		DirectLoginAllowed:         policy.DirectLoginAllowed,
 		UpstreamSecretsInWorkspace: policy.UpstreamSecretsInWorkspace,
@@ -654,18 +675,24 @@ func (s *Server) provisionAndStartWorkspace(
 	}
 
 	inst, err := s.workspaceAdapter.Provision(ctx, workspace.ProvisionRequest{
-		TeamID:               teamID,
-		MemberID:             memberID,
-		WorkspaceID:          created.ID,
-		Name:                 created.Name,
-		RepoRemoteURL:        repoURL,
-		BranchName:           branchName,
-		BlueprintPreset:      opts.BlueprintPreset,
-		ClonedFromSnapshotID: opts.ClonedFromSnapshotID,
-		CPUMillicores:        cpuMillicores,
-		MemoryMB:             memoryMB,
-		IdleTimeoutMinutes:   idleTimeout,
-		HarnessSpec:          spec,
+		TeamID:                    teamID,
+		MemberID:                  memberID,
+		WorkspaceID:               created.ID,
+		Name:                      created.Name,
+		RepoRemoteURL:             repoURL,
+		BranchName:                branchName,
+		BlueprintPreset:           opts.BlueprintPreset,
+		BlueprintLanguageStacks:   opts.BlueprintLanguageStacks,
+		BlueprintExposedPorts:     opts.BlueprintExposedPorts,
+		BlueprintAIToolsJSON:      opts.BlueprintAIToolsJSON,
+		BlueprintSharedCachePaths: opts.BlueprintSharedCachePaths,
+		ClonedFromSnapshotID:      opts.ClonedFromSnapshotID,
+		SnapshotCommitSHA:         opts.SnapshotCommitSHA,
+		SnapshotBundleB64:         opts.SnapshotBundleB64,
+		CPUMillicores:             cpuMillicores,
+		MemoryMB:                  memoryMB,
+		IdleTimeoutMinutes:        idleTimeout,
+		HarnessSpec:               spec,
 	})
 	if err != nil {
 		_, _ = s.repo.UpdateWorkspaceState(ctx, store.UpdateWorkspaceStateParams{
@@ -741,18 +768,67 @@ func (s *Server) startExistingWorkspace(ctx context.Context, ws store.WorkspaceR
 				repoURL = repoRec.RemoteURL
 			}
 		}
-		inst, err = s.workspaceAdapter.Provision(ctx, workspace.ProvisionRequest{
-			TeamID:             freshWS.TeamID,
-			MemberID:           freshWS.MemberID,
-			WorkspaceID:        freshWS.ID,
-			Name:               freshWS.Name,
-			RepoRemoteURL:      repoURL,
-			BranchName:         freshWS.BranchName,
-			CPUMillicores:      freshWS.CPUMillicores,
-			MemoryMB:           freshWS.MemoryMB,
-			IdleTimeoutMinutes: freshWS.IdleTimeoutMinutes,
-			HarnessSpec:        spec,
-		})
+		provReq := workspace.ProvisionRequest{
+			TeamID:               freshWS.TeamID,
+			MemberID:             freshWS.MemberID,
+			WorkspaceID:          freshWS.ID,
+			Name:                 freshWS.Name,
+			RepoRemoteURL:        repoURL,
+			BranchName:           freshWS.BranchName,
+			ClonedFromSnapshotID: freshWS.ClonedFromSnapshotID,
+			CPUMillicores:        freshWS.CPUMillicores,
+			MemoryMB:             freshWS.MemoryMB,
+			IdleTimeoutMinutes:   freshWS.IdleTimeoutMinutes,
+			HarnessSpec:          spec,
+		}
+		if freshWS.BlueprintID != "" {
+			if bpRec, bpErr := s.repo.GetWorkspaceBlueprint(ctx, freshWS.TeamID, freshWS.BlueprintID); bpErr == nil {
+				provReq.BlueprintPreset = bpRec.RolePreset
+				provReq.BlueprintLanguageStacks = bpRec.LanguageStacks
+				provReq.BlueprintExposedPorts = bpRec.ExposedPorts
+				provReq.BlueprintAIToolsJSON = string(bpRec.AIToolsJSON)
+				provReq.BlueprintSharedCachePaths = bpRec.SharedCachePaths
+			}
+		}
+		if freshWS.ClonedFromSnapshotID != "" {
+			snap, snapErr := s.repo.GetWorkspaceSnapshot(ctx, freshWS.TeamID, freshWS.ClonedFromSnapshotID)
+			if snapErr != nil {
+				slog.WarnContext(ctx, "failed to load handoff snapshot before workspace provision", "workspace_id", freshWS.ID, "snapshot_id", freshWS.ClonedFromSnapshotID, "error", snapErr)
+				return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "handoff snapshot unavailable for workspace restore", http.StatusServiceUnavailable
+			}
+			provReq.SnapshotCommitSHA = snap.CommitSHA
+			var snapContents map[string]string
+			if len(snap.UntrackedFileContentsJSON) > 0 {
+				if err := json.Unmarshal(snap.UntrackedFileContentsJSON, &snapContents); err != nil {
+					slog.WarnContext(ctx, "failed to decode snapshot untracked files", "workspace_id", freshWS.ID, "snapshot_id", snap.ID, "error", err)
+					return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "handoff snapshot payload corrupted", http.StatusServiceUnavailable
+				}
+			}
+			var snapT3State any
+			if len(snap.SanitizedT3StateJSON) > 0 {
+				if err := json.Unmarshal(snap.SanitizedT3StateJSON, &snapT3State); err != nil {
+					slog.WarnContext(ctx, "failed to decode snapshot T3 state", "workspace_id", freshWS.ID, "snapshot_id", snap.ID, "error", err)
+					return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "handoff snapshot state corrupted", http.StatusServiceUnavailable
+				}
+			}
+			bundleB64, bundleErr := workspace.EncodeSnapshotRestoreBundle(workspace.SnapshotRestoreBundle{
+				SnapshotID:            snap.ID,
+				BranchName:            freshWS.BranchName,
+				CommitSHA:             snap.CommitSHA,
+				HandoffNote:           snap.HandoffNote,
+				DirtyDiffSummary:      snap.DirtyDiffSummary,
+				UntrackedFiles:        snap.UntrackedFiles,
+				UntrackedFileContents: snapContents,
+				CachePaths:            snap.CachePaths,
+				SanitizedT3State:      snapT3State,
+			})
+			if bundleErr != nil {
+				slog.WarnContext(ctx, "failed to encode snapshot restore bundle", "workspace_id", freshWS.ID, "snapshot_id", snap.ID, "error", bundleErr)
+				return nil, store.WorkspaceRecord{}, SOURCEUNAVAILABLE, "failed to prepare snapshot restore bundle", http.StatusServiceUnavailable
+			}
+			provReq.SnapshotBundleB64 = bundleB64
+		}
+		inst, err = s.workspaceAdapter.Provision(ctx, provReq)
 	} else {
 		inst, err = s.workspaceAdapter.Start(ctx, workspace.StartRequest{
 			ExternalWorkspaceID: extID,

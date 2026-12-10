@@ -2,11 +2,13 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/budget"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 )
 
@@ -30,6 +32,16 @@ func fakeSlug(name string) string {
 		return "resource"
 	}
 	return slug
+}
+
+func (f *fakeRepo) ClearResourceNodeForTest(resourceID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r, ok := f.resources[resourceID]; ok {
+		r.PermissionNodeID = ""
+		r.PermissionNodePath = ""
+		f.resources[resourceID] = r
+	}
 }
 
 func (f *fakeRepo) ListManagedResources(_ context.Context, teamID string) ([]store.ManagedResourceRecord, error) {
@@ -211,18 +223,19 @@ func (f *fakeRepo) InsertProxyAuditLog(_ context.Context, params store.CreatePro
 		return store.ProxyAuditLogRecord{}, store.ErrDatabaseUnavailable
 	}
 	rec := store.ProxyAuditLogRecord{
-		ID:               f.nextUUID(),
-		TeamID:           params.TeamID,
-		ResourceID:       params.ResourceID,
-		MemberID:         params.MemberID,
-		Kind:             params.Kind,
-		Action:           params.Action,
-		RequestSummary:   params.RequestSummary,
-		Decision:         params.Decision,
-		RewrittenSummary: params.RewrittenSummary,
-		ErrorMessage:     params.ErrorMessage,
-		DurationMS:       params.DurationMS,
-		CreatedAt:        time.Now().UTC(),
+		ID:                 f.nextUUID(),
+		TeamID:             params.TeamID,
+		ResourceID:         params.ResourceID,
+		MemberID:           params.MemberID,
+		Kind:               params.Kind,
+		Action:             params.Action,
+		RequestSummary:     params.RequestSummary,
+		Decision:           params.Decision,
+		RewrittenSummary:   params.RewrittenSummary,
+		ErrorMessage:       params.ErrorMessage,
+		DurationMS:         params.DurationMS,
+		CreatedAt:          time.Now().UTC(),
+		PermissionNodePath: params.PermissionNodePath,
 	}
 	f.auditLogs = append(f.auditLogs, rec)
 	return rec, nil
@@ -298,6 +311,57 @@ func (f *fakeRepo) GetModelBudgetSummary(_ context.Context, teamID string, month
 		}
 	}
 	return sum, nil
+}
+
+func (f *fakeRepo) RecordTeamModelUsageAtomic(_ context.Context, params store.RecordModelUsageAtomicParams) (store.RecordModelUsageAtomicResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.RecordModelUsageAtomicResult{}, store.ErrDatabaseUnavailable
+	}
+	cfg := f.modelAuth[params.TeamID]
+	var usedCents int64
+	var currentRPM int64
+	for _, u := range f.modelUsage {
+		if u.TeamID != params.TeamID {
+			continue
+		}
+		if !u.CreatedAt.Before(params.MonthStart) {
+			usedCents += int64(u.CostCents)
+		}
+		if !u.CreatedAt.Before(params.RPMWindowStart) {
+			currentRPM++
+		}
+	}
+	if checkErr := budget.CheckBeforeRecord(usedCents, params.CostCents, cfg.MonthlyBudgetCents, currentRPM, cfg.RPMLimit); errors.Is(checkErr, budget.ErrBudgetExceeded) {
+		return store.RecordModelUsageAtomicResult{
+			Exceeded:           true,
+			UsedCents:          usedCents,
+			MonthlyBudgetCents: cfg.MonthlyBudgetCents,
+			CurrentRPM:         currentRPM,
+			RPMLimit:           cfg.RPMLimit,
+		}, nil
+	}
+	rec := store.ModelUsageRecord{
+		ID:           f.nextUUID(),
+		TeamID:       params.TeamID,
+		MemberID:     params.MemberID,
+		ModelName:    strings.TrimSpace(params.ModelName),
+		ProviderKind: params.ProviderKind,
+		InputTokens:  params.InputTokens,
+		OutputTokens: params.OutputTokens,
+		CostCents:    params.CostCents,
+		CreatedAt:    time.Now().UTC(),
+	}
+	f.modelUsage = append(f.modelUsage, rec)
+	return store.RecordModelUsageAtomicResult{
+		Record:             rec,
+		Exceeded:           false,
+		UsedCents:          usedCents + int64(rec.CostCents),
+		MonthlyBudgetCents: cfg.MonthlyBudgetCents,
+		CurrentRPM:         currentRPM + 1,
+		RPMLimit:           cfg.RPMLimit,
+	}, nil
 }
 
 func (f *fakeRepo) ListLocalLLMProviders(_ context.Context, teamID string) ([]store.LocalLLMProviderRecord, error) {
@@ -610,22 +674,23 @@ func (f *fakeRepo) CreateWorkspaceSnapshot(_ context.Context, params store.Creat
 		status = "ready"
 	}
 	rec := store.WorkspaceSnapshotRecord{
-		ID:                   f.nextUUID(),
-		TeamID:               params.TeamID,
-		SourceWorkspaceID:    params.SourceWorkspaceID,
-		CreatorMemberID:      params.CreatorMemberID,
-		RecipientMemberID:    params.RecipientMemberID,
-		BranchName:           params.BranchName,
-		CommitSHA:            params.CommitSHA,
-		HandoffNote:          params.HandoffNote,
-		DirtyDiffSummary:     params.DirtyDiffSummary,
-		UntrackedFiles:       append([]string{}, params.UntrackedFiles...),
-		CachePaths:           append([]string{}, params.CachePaths...),
-		SanitizedT3StateJSON: append([]byte{}, params.SanitizedT3StateJSON...),
-		StrippedSecretPaths:  append([]string{}, params.StrippedSecretPaths...),
-		SizeBytes:            params.SizeBytes,
-		Status:               status,
-		CreatedAt:            now,
+		ID:                        f.nextUUID(),
+		TeamID:                    params.TeamID,
+		SourceWorkspaceID:         params.SourceWorkspaceID,
+		CreatorMemberID:           params.CreatorMemberID,
+		RecipientMemberID:         params.RecipientMemberID,
+		BranchName:                params.BranchName,
+		CommitSHA:                 params.CommitSHA,
+		HandoffNote:               params.HandoffNote,
+		DirtyDiffSummary:          params.DirtyDiffSummary,
+		UntrackedFiles:            append([]string{}, params.UntrackedFiles...),
+		UntrackedFileContentsJSON: append([]byte{}, params.UntrackedFileContentsJSON...),
+		CachePaths:                append([]string{}, params.CachePaths...),
+		SanitizedT3StateJSON:      append([]byte{}, params.SanitizedT3StateJSON...),
+		StrippedSecretPaths:       append([]string{}, params.StrippedSecretPaths...),
+		SizeBytes:                 params.SizeBytes,
+		Status:                    status,
+		CreatedAt:                 now,
 	}
 	f.snapshots[rec.ID] = rec
 	return rec, nil
@@ -664,6 +729,86 @@ func (f *fakeRepo) ListWorkspaceIDESessions(_ context.Context, teamID, workspace
 	return out, nil
 }
 
+func (f *fakeRepo) GetWorkspaceIDESession(_ context.Context, teamID, workspaceID, sessionID string) (store.WorkspaceIDESessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceIDESessionRecord{}, store.ErrDatabaseUnavailable
+	}
+	s, ok := f.ideSessions[sessionID]
+	if !ok || s.TeamID != teamID || s.WorkspaceID != workspaceID {
+		return store.WorkspaceIDESessionRecord{}, store.ErrNotFound
+	}
+	return s, nil
+}
+
+func (f *fakeRepo) GetWorkspaceIDESessionByTokenHash(_ context.Context, tokenHash string) (store.WorkspaceIDESessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceIDESessionRecord{}, store.ErrDatabaseUnavailable
+	}
+	for _, s := range f.ideSessions {
+		if s.TokenHash == tokenHash {
+			return s, nil
+		}
+	}
+	return store.WorkspaceIDESessionRecord{}, store.ErrNotFound
+}
+
+func (f *fakeRepo) ListActiveWorkspaceIDEPublicKeys(_ context.Context, workspaceID string) ([]store.ActiveWorkspaceIDEPublicKey, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return nil, store.ErrDatabaseUnavailable
+	}
+	now := time.Now().UTC()
+	var rows []store.WorkspaceIDESessionRecord
+	for _, s := range f.ideSessions {
+		if s.WorkspaceID == workspaceID && s.RevokedAt == nil && s.ExpiresAt.After(now) && strings.TrimSpace(s.SSHPublicKey) != "" {
+			rows = append(rows, s)
+		}
+	}
+	slices.SortFunc(rows, func(a, b store.WorkspaceIDESessionRecord) int {
+		return b.CreatedAt.Compare(a.CreatedAt)
+	})
+	out := make([]store.ActiveWorkspaceIDEPublicKey, 0, len(rows))
+	for _, s := range rows {
+		out = append(out, store.ActiveWorkspaceIDEPublicKey{
+			MemberID:     s.MemberID,
+			SSHPublicKey: s.SSHPublicKey,
+		})
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) GetPersonalWorkspaceByID(_ context.Context, workspaceID string) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	ws, ok := f.workspaces[workspaceID]
+	if !ok {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	return ws, nil
+}
+
+func (f *fakeRepo) ExistsPreviewSlugInTeam(_ context.Context, teamID, slug string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return false, store.ErrDatabaseUnavailable
+	}
+	for _, c := range f.arenaCands {
+		if c.TeamID == teamID && c.PreviewRouteSlug == slug {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeRepo) CreateWorkspaceIDESession(_ context.Context, params store.CreateWorkspaceIDESessionParams) (store.WorkspaceIDESessionRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -672,14 +817,16 @@ func (f *fakeRepo) CreateWorkspaceIDESession(_ context.Context, params store.Cre
 	}
 	now := time.Now().UTC()
 	rec := store.WorkspaceIDESessionRecord{
-		ID:          f.nextUUID(),
-		TeamID:      params.TeamID,
-		WorkspaceID: params.WorkspaceID,
-		MemberID:    params.MemberID,
-		ClientKind:  params.ClientKind,
-		TokenHash:   params.TokenHash,
-		ExpiresAt:   params.ExpiresAt,
-		CreatedAt:   now,
+		ID:              f.nextUUID(),
+		TeamID:          params.TeamID,
+		WorkspaceID:     params.WorkspaceID,
+		MemberID:        params.MemberID,
+		ClientKind:      params.ClientKind,
+		TokenHash:       params.TokenHash,
+		ExternalTokenID: params.ExternalTokenID,
+		SSHPublicKey:    params.SSHPublicKey,
+		ExpiresAt:       params.ExpiresAt,
+		CreatedAt:       now,
 	}
 	f.ideSessions[rec.ID] = rec
 	return rec, nil
@@ -928,6 +1075,11 @@ func (f *fakeRepo) CreateBugReportWithTask(_ context.Context, params store.Creat
 		AnnotationsJSON:     defaultNonEmptyFake(params.AnnotationsJSON, "[]"),
 		ConsoleErrorsJSON:   defaultNonEmptyFake(params.ConsoleErrorsJSON, "[]"),
 		NetworkErrorsJSON:   defaultNonEmptyFake(params.NetworkErrorsJSON, "[]"),
+		ReplayEventsJSON:    defaultNonEmptyFake(params.ReplayEventsJSON, "[]"),
+		ReplayDurationMs:    params.ReplayDurationMs,
+		ReplayEventCount:    params.ReplayEventCount,
+		ReplaySummary:       params.ReplaySummary,
+		AIFixStatus:         "none",
 		CreatedAt:           now,
 		TaskSeqNumber:       task.SeqNumber,
 		TaskTitle:           task.Title,
@@ -953,7 +1105,9 @@ func (f *fakeRepo) ListBugReports(_ context.Context, teamID string) ([]store.Bug
 				b.TaskStatus = t.Status
 				b.TaskTitle = t.Title
 				b.TaskPriority = t.Priority
+				b.TaskRepoID = t.RepoID
 			}
+			b.ReplayEventsJSON = "[]"
 			out = append(out, b)
 		}
 	}
@@ -980,6 +1134,129 @@ func (f *fakeRepo) GetBugReport(_ context.Context, teamID, bugID string) (store.
 		b.TaskStatus = t.Status
 		b.TaskTitle = t.Title
 		b.TaskPriority = t.Priority
+		b.TaskRepoID = t.RepoID
+	}
+	return b, nil
+}
+
+func (f *fakeRepo) GetBugReportByTask(_ context.Context, teamID, taskID string) (store.BugReportRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.BugReportRecord{}, store.ErrDatabaseUnavailable
+	}
+	var matches []store.BugReportRecord
+	for _, b := range f.bugReports {
+		if b.TeamID == teamID && b.TaskID == taskID {
+			if t, tOK := f.tasks[b.TaskID]; tOK {
+				b.TaskStatus = t.Status
+				b.TaskTitle = t.Title
+				b.TaskPriority = t.Priority
+				b.TaskRepoID = t.RepoID
+			}
+			matches = append(matches, b)
+		}
+	}
+	if len(matches) == 0 {
+		return store.BugReportRecord{}, store.ErrNotFound
+	}
+	slices.SortFunc(matches, func(a, b store.BugReportRecord) int {
+		if cmp := b.CreatedAt.Compare(a.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return matches[0], nil
+}
+
+func (f *fakeRepo) ReserveBugAIFix(_ context.Context, teamID, bugID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	b, ok := f.bugReports[bugID]
+	if !ok || b.TeamID != teamID {
+		return "", store.ErrNotFound
+	}
+	if f.aiFixDispatch == nil {
+		f.aiFixDispatch = make(map[string]string)
+	}
+	if f.aiFixDispatch[bugID] != "" || b.AIFixStatus == "running" {
+		return "", store.ErrConflict
+	}
+	id := f.nextUUID()
+	f.aiFixDispatch[bugID] = id
+	return id, nil
+}
+
+func (f *fakeRepo) ReleaseBugAIFixReservation(_ context.Context, _, bugID, dispatchID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.aiFixDispatch[bugID] == dispatchID {
+		delete(f.aiFixDispatch, bugID)
+	}
+	return nil
+}
+
+func (f *fakeRepo) UpdateBugReportAIFix(_ context.Context, params store.UpdateBugReportAIFixParams) (store.BugReportRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.BugReportRecord{}, store.ErrDatabaseUnavailable
+	}
+	b, ok := f.bugReports[params.BugID]
+	if !ok || b.TeamID != params.TeamID {
+		return store.BugReportRecord{}, store.ErrNotFound
+	}
+	if b.AIFixStatus == "running" || f.aiFixDispatch[b.ID] != params.DispatchID {
+		return store.BugReportRecord{}, store.ErrConflict
+	}
+	delete(f.aiFixDispatch, b.ID)
+	b.AIFixStatus = params.Status
+	b.AIFixBranch = params.BranchName
+	b.AIFixWorkspaceID = params.WorkspaceID
+	b.AIFixHarness = params.Harness
+	b.AIFixPromptSummary = params.PromptSummary
+	b.AIFixTriggeredByMemberID = params.TriggeredByMemberID
+	b.AIFixTriggeredByName = f.memberDisplayNameLocked(params.TriggeredByMemberID)
+	ts := params.TriggeredAt.UTC()
+	b.AIFixTriggeredAt = &ts
+	f.bugReports[b.ID] = b
+	if t, tOK := f.tasks[b.TaskID]; tOK {
+		t.BranchName = params.BranchName
+		if params.WorkspaceID != "" {
+			t.WorkspaceID = params.WorkspaceID
+		}
+		if t.Status == "todo" {
+			t.Status = "in_progress"
+		}
+		f.tasks[t.ID] = t
+		b.TaskStatus = t.Status
+		b.TaskTitle = t.Title
+		b.TaskPriority = t.Priority
+		b.TaskRepoID = t.RepoID
+	}
+	return b, nil
+}
+
+func (f *fakeRepo) UpdateBugReportAIFixStatus(_ context.Context, params store.UpdateBugReportAIFixStatusParams) (store.BugReportRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.BugReportRecord{}, store.ErrDatabaseUnavailable
+	}
+	b, ok := f.bugReports[params.BugID]
+	if !ok || b.TeamID != params.TeamID {
+		return store.BugReportRecord{}, store.ErrNotFound
+	}
+	b.AIFixStatus = params.Status
+	if params.HasPreviewURL {
+		b.AIFixPreviewURL = params.PreviewURL
+	}
+	f.bugReports[b.ID] = b
+	if t, tOK := f.tasks[b.TaskID]; tOK {
+		b.TaskStatus = t.Status
+		b.TaskTitle = t.Title
+		b.TaskPriority = t.Priority
+		b.TaskRepoID = t.RepoID
 	}
 	return b, nil
 }
@@ -1152,6 +1429,7 @@ func (f *fakeRepo) CreateDCOCheckResult(_ context.Context, params store.CreateDC
 		return store.DCOCheckResultRecord{}, store.ErrDatabaseUnavailable
 	}
 	rec := store.DCOCheckResultRecord{
+		CommitSHA:           params.CommitSHA,
 		ID:                  f.nextUUID(),
 		TeamID:              params.TeamID,
 		RepoID:              params.RepoID,

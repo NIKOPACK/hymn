@@ -3,8 +3,14 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +38,7 @@ const defaultSessionTTL = 7 * 24 * time.Hour
 
 // ServerOptions configures the Hymn control plane API server.
 type ServerOptions struct {
+	WorkspaceLookup           func(context.Context, string, string) ([]netip.Addr, error)
 	Domain                    string
 	Version                   string
 	Pool                      *pgxpool.Pool
@@ -42,6 +49,7 @@ type ServerOptions struct {
 	GitAdapter                gitadapter.Adapter
 	HarnessAdapter            harness.Adapter
 	WorkspaceAdapter          workspace.Adapter
+	IDEBridgeDialer           IDEBridgeDialer
 	PreviewRuntime            preview.RuntimeAdapter
 	SleepManager              *workspace.SleepManager
 	SSHExecutor               sshproxy.Executor
@@ -63,10 +71,12 @@ type ServerOptions struct {
 	SessionTTL                time.Duration
 	ArenaAdoptionLease        time.Duration
 	TrustedOrigins            []string
+	Now                       func() time.Time
 }
 
 // Server implements StrictServerInterface for the Hymn control plane API.
 type Server struct {
+	workspaceLookup    func(context.Context, string, string) ([]netip.Addr, error)
 	domain             string
 	version            string
 	pool               *pgxpool.Pool
@@ -77,6 +87,8 @@ type Server struct {
 	gitAdapter         gitadapter.Adapter
 	harnessAdapter     harness.Adapter
 	workspaceAdapter   workspace.Adapter
+	ideBridgeDialer    IDEBridgeDialer
+	ideBridgeHub       *IDEBridgeHub
 	previewRuntime     preview.RuntimeAdapter
 	sleepManager       *workspace.SleepManager
 	sshExecutor        sshproxy.Executor
@@ -88,12 +100,17 @@ type Server struct {
 	adoptingTopics     map[string]struct{}
 	arenaAdoptionLease time.Duration
 	workspaceMu        sync.Mutex
+	fileLaneMu         sync.Mutex
+	botMu              sync.Mutex
 	registrationMode   config.RegistrationMode
 	liteLLMBaseURL     string
 	allowedLiteLLMURLs []string
 	forgejoBaseURL     string
 	sessionTTL         time.Duration
 	trustedOrigins     []string
+	reviewTokenKey     []byte
+	shareVerifiers     chan struct{}
+	now                func() time.Time
 }
 
 // NewServer constructs an API server with database, ACL, and gateway dependencies.
@@ -147,6 +164,10 @@ func NewServer(opts ServerOptions) *Server {
 	if workspaceAdapter == nil {
 		workspaceAdapter = workspace.NewCoderAdapter(opts.CoderAccessURL, opts.CoderSessionToken, opts.CoderTemplateID, opts.CoderTemplateName, nil)
 	}
+	ideBridgeDialer := opts.IDEBridgeDialer
+	if ideBridgeDialer == nil {
+		ideBridgeDialer = tcpIDEBridgeDialer{}
+	}
 
 	previewRuntime := opts.PreviewRuntime
 	if previewRuntime == nil {
@@ -197,6 +218,15 @@ func NewServer(opts ServerOptions) *Server {
 	if arenaLease <= 0 {
 		arenaLease = 15 * time.Second
 	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	if opts.WorkspaceLookup == nil {
+		opts.WorkspaceLookup = net.DefaultResolver.LookupNetIP
+	}
+	reviewTokenKey := derivePublicReviewSigningKey(opts.MasterKey)
 
 	return &Server{
 		domain:             domain,
@@ -209,6 +239,8 @@ func NewServer(opts ServerOptions) *Server {
 		gitAdapter:         gitAdapter,
 		harnessAdapter:     harnessAdapter,
 		workspaceAdapter:   workspaceAdapter,
+		ideBridgeDialer:    ideBridgeDialer,
+		ideBridgeHub:       NewIDEBridgeHub(),
 		previewRuntime:     previewRuntime,
 		sleepManager:       sleepManager,
 		sshExecutor:        sshExecutor,
@@ -224,7 +256,25 @@ func NewServer(opts ServerOptions) *Server {
 		forgejoBaseURL:     opts.ForgejoBaseURL,
 		sessionTTL:         sessionTTL,
 		trustedOrigins:     opts.TrustedOrigins,
+		reviewTokenKey:     reviewTokenKey,
+		workspaceLookup:    opts.WorkspaceLookup,
+		shareVerifiers:     make(chan struct{}, shareLinkLockThreshold),
+		now:                nowFn,
 	}
+}
+
+func derivePublicReviewSigningKey(masterKey string) []byte {
+	trimmed := strings.TrimSpace(masterKey)
+	if trimmed != "" {
+		mac := hmac.New(sha256.New, []byte(trimmed))
+		_, _ = mac.Write([]byte("hymn:public-review-token:v1"))
+		return mac.Sum(nil)
+	}
+	ephemeral := make([]byte, 32)
+	if _, err := rand.Read(ephemeral); err != nil {
+		return nil
+	}
+	return ephemeral
 }
 
 // GetHealthz reports server liveness and database connectivity status.
@@ -497,7 +547,19 @@ func strictServerHandlerOptions() StrictHTTPServerOptions {
 	}
 }
 
-// NewHTTPHandler builds the configured OpenAPI HTTP handler with session, CI HMAC, and CSRF middleware.
+// IDEBridgeHub returns the server's live IDE bridge tunnel hub.
+func (s *Server) IDEBridgeHub() *IDEBridgeHub {
+	return s.ideBridgeHub
+}
+
+func (s *Server) previewSlugBelongsToTeam(ctx context.Context, teamID, slug string) (bool, error) {
+	if s.repo == nil {
+		return false, store.ErrDatabaseUnavailable
+	}
+	return s.repo.ExistsPreviewSlugInTeam(ctx, teamID, slug)
+}
+
+// NewHTTPHandler builds the configured OpenAPI HTTP handler with session, IDE tunnel, CI HMAC, and CSRF middleware.
 func NewHTTPHandler(srv *Server) http.Handler {
 	strictHandler := NewStrictHandlerWithOptions(
 		srv,
@@ -507,5 +569,23 @@ func NewHTTPHandler(srv *Server) http.Handler {
 	baseHandler := HandlerWithOptions(strictHandler, StdHTTPServerOptions{
 		ErrorHandlerFunc: JSONStdErrorHandler,
 	})
-	return CSRFMiddleware(srv.trustedOrigins)(ciWebhookAuthMiddleware(srv)(baseHandler))
+	return PreviewBugCORSMiddlewareWithChecker(srv.domain, srv.trustedOrigins, srv.previewSlugBelongsToTeam)(
+		CSRFMiddlewareWithPreviewChecker(srv.trustedOrigins, srv.domain, srv.previewSlugBelongsToTeam)(
+			limitRequestBodies(ideBridgeTunnelMiddleware(srv)(
+				ciWebhookAuthMiddleware(srv)(baseHandler),
+			)),
+		),
+	)
+}
+
+func limitRequestBodies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const maxBody = 8 << 20
+		if r.ContentLength > maxBody {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, INVALIDARGUMENT, "request body too large")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		next.ServeHTTP(w, r)
+	})
 }

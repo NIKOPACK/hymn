@@ -9,6 +9,7 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/gitadapter"
 	"github.com/hymn-dev/hymn/apps/server/internal/preview"
+	"github.com/hymn-dev/hymn/apps/server/internal/replay"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 )
 
@@ -133,7 +134,7 @@ func (s *Server) ListBugReports(ctx context.Context, request ListBugReportsReque
 		}
 		return ListBugReports403JSONResponse(aclErr), nil
 	}
-	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "qa_desk_view", "bug_floating_ball"); capStatus != http.StatusOK {
+	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "qa_desk_view", "bug_floating_ball", "rrweb_replay", "bug_to_ai_fix"); capStatus != http.StatusOK {
 		if capStatus == http.StatusServiceUnavailable {
 			return ListBugReports503JSONResponse(capErr), nil
 		}
@@ -213,7 +214,7 @@ func (s *Server) CreateBugReport(ctx context.Context, request CreateBugReportReq
 		}
 	}
 
-	priority := string(Medium)
+	priority := string(TaskPriorityMedium)
 	if request.Body.Priority != nil {
 		if !request.Body.Priority.Valid() {
 			return CreateBugReport400JSONResponse{
@@ -242,7 +243,7 @@ func (s *Server) CreateBugReport(ctx context.Context, request CreateBugReportReq
 				Message: "invalid previewUrl: " + err.Error(),
 			}, nil
 		}
-		previewURL = cleanURL
+		previewURL = replay.ScrubURL(cleanURL)
 	}
 
 	branchName := ""
@@ -329,7 +330,14 @@ func (s *Server) CreateBugReport(ctx context.Context, request CreateBugReportReq
 				Message: "consoleErrorsJson: " + err.Error(),
 			}, nil
 		}
-		consoleErrorsJSON = clean
+		scrubbed, scrubErr := replay.ScrubJSONArraySecrets(clean)
+		if scrubErr != nil {
+			return CreateBugReport400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "consoleErrorsJson: " + scrubErr.Error(),
+			}, nil
+		}
+		consoleErrorsJSON = scrubbed
 	}
 	networkErrorsJSON := "[]"
 	if request.Body.NetworkErrorsJson != nil {
@@ -340,7 +348,41 @@ func (s *Server) CreateBugReport(ctx context.Context, request CreateBugReportReq
 				Message: "networkErrorsJson: " + err.Error(),
 			}, nil
 		}
-		networkErrorsJSON = clean
+		scrubbed, scrubErr := replay.ScrubJSONArraySecrets(clean)
+		if scrubErr != nil {
+			return CreateBugReport400JSONResponse{
+				Code:    INVALIDARGUMENT,
+				Message: "networkErrorsJson: " + scrubErr.Error(),
+			}, nil
+		}
+		networkErrorsJSON = scrubbed
+	}
+
+	replayEventsJSON := "[]"
+	var replayDurationMs int32
+	var replayEventCount int32
+	replaySummary := ""
+	if request.Body.ReplayEventsJson != nil {
+		trimmedReplay := strings.TrimSpace(*request.Body.ReplayEventsJson)
+		if !replay.IsEmptyReplayPayload(trimmedReplay) {
+			if capStatus, capErr := s.requireTeamCapability(ctx, teamID, "rrweb_replay"); capStatus != http.StatusOK {
+				if capStatus == http.StatusServiceUnavailable {
+					return CreateBugReport503JSONResponse(capErr), nil
+				}
+				return CreateBugReport403JSONResponse(capErr), nil
+			}
+			sanitizedReplay, replayErr := replay.SanitizeAndValidate(trimmedReplay)
+			if replayErr != nil {
+				return CreateBugReport400JSONResponse{
+					Code:    INVALIDARGUMENT,
+					Message: replayErr.Error(),
+				}, nil
+			}
+			replayEventsJSON = sanitizedReplay.EventsJSON
+			replayDurationMs = sanitizedReplay.DurationMs
+			replayEventCount = sanitizedReplay.EventCount
+			replaySummary = replay.BuildTimelineSummary(replayEventsJSON, 25)
+		}
 	}
 
 	if description == "" && reproSteps != "" {
@@ -365,6 +407,10 @@ func (s *Server) CreateBugReport(ctx context.Context, request CreateBugReportReq
 		AnnotationsJSON:   annotationsJSON,
 		ConsoleErrorsJSON: consoleErrorsJSON,
 		NetworkErrorsJSON: networkErrorsJSON,
+		ReplayEventsJSON:  replayEventsJSON,
+		ReplayDurationMs:  replayDurationMs,
+		ReplayEventCount:  replayEventCount,
+		ReplaySummary:     replaySummary,
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -405,7 +451,7 @@ func (s *Server) GetBugReport(ctx context.Context, request GetBugReportRequestOb
 		}
 		return GetBugReport403JSONResponse(aclErr), nil
 	}
-	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "qa_desk_view", "bug_floating_ball"); capStatus != http.StatusOK {
+	if capStatus, capErr := s.requireAnyTeamCapability(ctx, teamID, "qa_desk_view", "bug_floating_ball", "rrweb_replay", "bug_to_ai_fix"); capStatus != http.StatusOK {
 		if capStatus == http.StatusServiceUnavailable {
 			return GetBugReport503JSONResponse(capErr), nil
 		}
@@ -430,29 +476,55 @@ func (s *Server) GetBugReport(ctx context.Context, request GetBugReportRequestOb
 }
 
 func toAPIBugReport(r store.BugReportRecord) BugReport {
+	aiFixStatus := BugAIFixStatus(r.AIFixStatus)
+	if aiFixStatus == "" {
+		aiFixStatus = BugAIFixStatusNone
+	}
+	var triggeredByName *string
+	if r.AIFixTriggeredByName != "" {
+		name := r.AIFixTriggeredByName
+		triggeredByName = &name
+	}
+	replayEvents := r.ReplayEventsJSON
+	if replayEvents == "" {
+		replayEvents = "[]"
+	}
 	return BugReport{
-		Id:                  parseOpenAPIUUID(r.ID),
-		TeamId:              parseOpenAPIUUID(r.TeamID),
-		TaskId:              parseOpenAPIUUID(r.TaskID),
-		CandidateId:         parseOptionalOpenAPIUUID(r.CandidateID),
-		ReporterMemberId:    parseOpenAPIUUID(r.ReporterMemberID),
-		ReporterDisplayName: r.ReporterDisplayName,
-		PreviewUrl:          r.PreviewURL,
-		BranchName:          r.BranchName,
-		CommitSha:           r.CommitSHA,
-		Viewport:            r.Viewport,
-		UserAgent:           r.UserAgent,
-		ReproSteps:          r.ReproSteps,
-		ScreenshotDataUrl:   r.ScreenshotDataURL,
-		AnnotationsJson:     r.AnnotationsJSON,
-		ConsoleErrorsJson:   r.ConsoleErrorsJSON,
-		NetworkErrorsJson:   r.NetworkErrorsJSON,
-		TaskSeqNumber:       r.TaskSeqNumber,
-		TaskTitle:           r.TaskTitle,
-		TaskDescription:     r.TaskDescription,
-		TaskStatus:          TaskStatus(r.TaskStatus),
-		TaskPriority:        TaskPriority(r.TaskPriority),
-		TaskRepoId:          parseOptionalOpenAPIUUID(r.TaskRepoID),
-		CreatedAt:           r.CreatedAt,
+		Id:                       parseOpenAPIUUID(r.ID),
+		TeamId:                   parseOpenAPIUUID(r.TeamID),
+		TaskId:                   parseOpenAPIUUID(r.TaskID),
+		CandidateId:              parseOptionalOpenAPIUUID(r.CandidateID),
+		ReporterMemberId:         parseOpenAPIUUID(r.ReporterMemberID),
+		ReporterDisplayName:      r.ReporterDisplayName,
+		PreviewUrl:               replay.ScrubURL(r.PreviewURL),
+		BranchName:               r.BranchName,
+		CommitSha:                r.CommitSHA,
+		Viewport:                 r.Viewport,
+		UserAgent:                r.UserAgent,
+		ReproSteps:               r.ReproSteps,
+		ScreenshotDataUrl:        r.ScreenshotDataURL,
+		AnnotationsJson:          r.AnnotationsJSON,
+		ConsoleErrorsJson:        r.ConsoleErrorsJSON,
+		NetworkErrorsJson:        r.NetworkErrorsJSON,
+		ReplayEventsJson:         replayEvents,
+		ReplayDurationMs:         r.ReplayDurationMs,
+		ReplayEventCount:         r.ReplayEventCount,
+		ReplaySummary:            r.ReplaySummary,
+		AiFixStatus:              aiFixStatus,
+		AiFixBranch:              r.AIFixBranch,
+		AiFixWorkspaceId:         parseOptionalOpenAPIUUID(r.AIFixWorkspaceID),
+		AiFixHarness:             r.AIFixHarness,
+		AiFixPromptSummary:       r.AIFixPromptSummary,
+		AiFixPreviewUrl:          replay.ScrubURL(r.AIFixPreviewURL),
+		AiFixTriggeredByMemberId: parseOptionalOpenAPIUUID(r.AIFixTriggeredByMemberID),
+		AiFixTriggeredByName:     triggeredByName,
+		AiFixTriggeredAt:         r.AIFixTriggeredAt,
+		TaskSeqNumber:            r.TaskSeqNumber,
+		TaskTitle:                r.TaskTitle,
+		TaskDescription:          r.TaskDescription,
+		TaskStatus:               TaskStatus(r.TaskStatus),
+		TaskPriority:             TaskPriority(r.TaskPriority),
+		TaskRepoId:               parseOptionalOpenAPIUUID(r.TaskRepoID),
+		CreatedAt:                r.CreatedAt,
 	}
 }

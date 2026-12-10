@@ -78,7 +78,7 @@ func Load() (Config, error) {
 
 	version := strings.TrimSpace(os.Getenv("HYMN_VERSION"))
 	if version == "" {
-		version = "0.1.0-dev"
+		version = "0.3.0"
 	}
 
 	masterKey := strings.TrimSpace(os.Getenv("HYMN_MASTER_KEY"))

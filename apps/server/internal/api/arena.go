@@ -777,28 +777,52 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
 
+	abortAdoption := func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if abortErr := s.repo.AbortArenaAdoption(cleanupCtx, teamID, topic.ID, winner.ID); abortErr != nil {
+			slog.WarnContext(cleanupCtx, "failed to abort arena adoption lock", "topic_id", topic.ID, "winner_id", winner.ID, "error", abortErr)
+		}
+	}
+
 	dcoEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "dco_gate")
 	if capErr != nil {
-		_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+		abortAdoption()
 		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify dco_gate capability"}, nil
+	}
+	docCheckEnabled, docCapErr := s.repo.IsCapabilityEnabled(ctx, teamID, "doc_check")
+	if docCapErr != nil {
+		abortAdoption()
+		return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify doc_check capability"}, nil
 	}
 
 	var mergeRes gitadapter.MergeBranchResult
+	expectedHeadSHA := ""
 	if topic.RepoID != "" {
 		repoRec, repoErr := s.repo.GetGitRepository(ctx, teamID, topic.RepoID)
 		if repoErr != nil {
-			_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+			abortAdoption()
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to load topic repository"}, nil
 		}
 		token, decErr := s.decryptRepoToken(repoRec)
 		if decErr != nil {
-			_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+			abortAdoption()
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to decrypt repository access token"}, nil
 		}
+		adapterRepo := toAdapterRepo(repoRec)
+		if dcoEnabled || docCheckEnabled {
+			headSHA, headErr := s.gitAdapter.GetHeadCommitSHA(ctx, adapterRepo, token, winner.BranchName)
+			if headErr != nil || strings.TrimSpace(headSHA) == "" {
+				abortAdoption()
+				slog.WarnContext(ctx, "arena adopt HEAD SHA lookup failed upstream", "topic_id", topic.ID, "winner_id", winner.ID, "error", headErr)
+				return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "upstream git provider unavailable for pre-merge checks"}, nil
+			}
+			expectedHeadSHA = strings.TrimSpace(headSHA)
+		}
 		if dcoEnabled {
-			commits, listErr := s.gitAdapter.ListBranchCommits(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, winner.BranchName)
+			commits, listErr := s.gitAdapter.ListBranchCommits(ctx, adapterRepo, token, topic.BaseBranch, expectedHeadSHA)
 			if listErr != nil {
-				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				abortAdoption()
 				slog.WarnContext(ctx, "arena adopt DCO check failed upstream", "topic_id", topic.ID, "winner_id", winner.ID, "error", listErr)
 				return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "upstream git provider unavailable for DCO check"}, nil
 			}
@@ -815,6 +839,7 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 			dcoRes := dco.CheckCommits(dcoInputs)
 			unsignedJSON, _ := json.Marshal(dcoRes.UnsignedCommits)
 			if _, recErr := s.repo.CreateDCOCheckResult(ctx, store.CreateDCOCheckResultParams{
+				CommitSHA:           expectedHeadSHA,
 				TeamID:              teamID,
 				RepoID:              topic.RepoID,
 				BranchName:          winner.BranchName,
@@ -823,11 +848,11 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 				TotalCommits:        int32(dcoRes.TotalCommits),
 				UnsignedCommitsJSON: string(unsignedJSON),
 			}); recErr != nil {
-				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				abortAdoption()
 				return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 			}
 			if !dcoRes.Passed {
-				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				abortAdoption()
 				shas := make([]string, 0, len(dcoRes.UnsignedCommits))
 				for _, u := range dcoRes.UnsignedCommits {
 					if u.SHA != "" {
@@ -840,10 +865,19 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 				}, nil
 			}
 		}
-		merged, mergeErr := s.gitAdapter.MergeBranch(ctx, toAdapterRepo(repoRec), token, topic.BaseBranch, winner.BranchName, commitTitle)
+		if docCheckEnabled {
+			if docCode, docMsg, docStatus := s.verifyAdoptDocCheckGate(ctx, teamID, topic.RepoID, winner.BranchName, topic.BaseBranch, expectedHeadSHA); docStatus != http.StatusOK {
+				abortAdoption()
+				if docStatus == http.StatusConflict {
+					return AdoptArenaCandidate409JSONResponse{Code: docCode, Message: docMsg}, nil
+				}
+				return AdoptArenaCandidate503JSONResponse{Code: docCode, Message: docMsg}, nil
+			}
+		}
+		merged, mergeErr := s.gitAdapter.MergeBranch(ctx, adapterRepo, token, topic.BaseBranch, winner.BranchName, expectedHeadSHA, commitTitle)
 		if mergeErr != nil {
 			if errors.Is(mergeErr, gitadapter.ErrMergeConflict) {
-				_ = s.repo.AbortArenaAdoption(ctx, teamID, topic.ID, winner.ID)
+				abortAdoption()
 				return AdoptArenaCandidate409JSONResponse{Code: CONFLICT, Message: "merge conflict between candidate branch and baseBranch"}, nil
 			}
 			// Keep topic locked in 'adopting' for winner.ID when remote merge outcome is uncertain.
@@ -851,6 +885,14 @@ func (s *Server) AdoptArenaCandidate(ctx context.Context, request AdoptArenaCand
 			return AdoptArenaCandidate503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "upstream git merge unavailable"}, nil
 		}
 		mergeRes = merged
+	} else if docCheckEnabled {
+		if docCode, docMsg, docStatus := s.verifyAdoptDocCheckGate(ctx, teamID, "", winner.BranchName, topic.BaseBranch, ""); docStatus != http.StatusOK {
+			abortAdoption()
+			if docStatus == http.StatusConflict {
+				return AdoptArenaCandidate409JSONResponse{Code: docCode, Message: docMsg}, nil
+			}
+			return AdoptArenaCandidate503JSONResponse{Code: docCode, Message: docMsg}, nil
+		}
 	}
 
 	adoptRes, err := s.repo.AdoptArenaCandidate(ctx, store.AdoptArenaParams{
@@ -1183,4 +1225,93 @@ func toAPIArenaPinComment(p store.ArenaPinCommentRecord) ArenaPinComment {
 		CreatedAt:         p.CreatedAt,
 		UpdatedAt:         p.UpdatedAt,
 	}
+}
+
+func (s *Server) verifyAdoptDocCheckGate(ctx context.Context, teamID, repoID, branchName, baseBranch, headSHA string) (ErrorCode, string, int) {
+	rules, err := s.repo.ListDocCheckRules(ctx, teamID)
+	if err != nil {
+		return SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+	}
+	hasBlockingRule := false
+	var latestBlockingRuleChange time.Time
+	for _, r := range rules {
+		if !r.Enabled || r.Enforcement != "block" {
+			continue
+		}
+		if r.RepoID == "" || (repoID != "" && r.RepoID == repoID) {
+			hasBlockingRule = true
+			if r.UpdatedAt.After(latestBlockingRuleChange) {
+				latestBlockingRuleChange = r.UpdatedAt
+			}
+			if r.CreatedAt.After(latestBlockingRuleChange) {
+				latestBlockingRuleChange = r.CreatedAt
+			}
+		}
+	}
+
+	results, err := s.repo.ListDocCheckResults(ctx, store.ListDocCheckResultsParams{
+		TeamID:     teamID,
+		BranchName: branchName,
+		RepoID:     repoID,
+	})
+	if err != nil {
+		return SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+	}
+
+	var branchResults []store.DocCheckResultRecord
+	var shaMatched []store.DocCheckResultRecord
+	for _, res := range results {
+		if res.BranchName != branchName {
+			continue
+		}
+		if res.RepoID != repoID {
+			continue
+		}
+		if hasBlockingRule && (!res.VerifiedDiff || res.BaseBranch != baseBranch) {
+			continue
+		}
+		branchResults = append(branchResults, res)
+		if headSHA != "" && res.CommitSHA == headSHA {
+			shaMatched = append(shaMatched, res)
+		}
+	}
+
+	if headSHA != "" {
+		if len(shaMatched) > 0 {
+			if shaMatched[0].Status == "failed" {
+				return DOCCHECKFAILED, fmt.Sprintf("Doc Check failed on %s (%s): %s", branchName, headSHA, shaMatched[0].Summary), http.StatusConflict
+			}
+			if hasBlockingRule && shaMatched[0].Status != "passed" {
+				return DOCCHECKFAILED, fmt.Sprintf("Doc Check must pass cleanly on %s (%s) while blocking rules are active (got %s)", branchName, headSHA, shaMatched[0].Status), http.StatusConflict
+			}
+			if hasBlockingRule && !latestBlockingRuleChange.IsZero() && latestBlockingRuleChange.After(shaMatched[0].CheckedAt) {
+				return DOCCHECKFAILED, fmt.Sprintf("Doc Check blocking rules changed since last check on %s (%s); re-run Doc Check before merge", branchName, headSHA), http.StatusConflict
+			}
+			return "", "", http.StatusOK
+		}
+		if hasBlockingRule {
+			return DOCCHECKFAILED, fmt.Sprintf("Doc Check with passing commit %s required before merge", headSHA), http.StatusConflict
+		}
+		if len(branchResults) > 0 && branchResults[0].Status == "failed" {
+			return DOCCHECKFAILED, fmt.Sprintf("Doc Check failed on %s: %s", branchName, branchResults[0].Summary), http.StatusConflict
+		}
+		return "", "", http.StatusOK
+	}
+
+	if len(branchResults) > 0 {
+		if branchResults[0].Status == "failed" {
+			return DOCCHECKFAILED, fmt.Sprintf("Doc Check failed on %s: %s", branchName, branchResults[0].Summary), http.StatusConflict
+		}
+		if hasBlockingRule && branchResults[0].Status != "passed" {
+			return DOCCHECKFAILED, fmt.Sprintf("Doc Check must pass cleanly on %s while blocking rules are active (got %s)", branchName, branchResults[0].Status), http.StatusConflict
+		}
+		if hasBlockingRule && !latestBlockingRuleChange.IsZero() && latestBlockingRuleChange.After(branchResults[0].CheckedAt) {
+			return DOCCHECKFAILED, fmt.Sprintf("Doc Check blocking rules changed since last check on %s; re-run Doc Check before merge", branchName), http.StatusConflict
+		}
+		return "", "", http.StatusOK
+	}
+	if hasBlockingRule {
+		return DOCCHECKFAILED, fmt.Sprintf("Doc Check required for branch %s before merge", branchName), http.StatusConflict
+	}
+	return "", "", http.StatusOK
 }

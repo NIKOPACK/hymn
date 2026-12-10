@@ -4,14 +4,18 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/api"
+	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/config"
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/httpserver"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
@@ -20,6 +24,14 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "ide-tunnel" {
+		if err := runIDETunnelCLI(os.Args[2:]); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "hymn ide-tunnel: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
@@ -27,6 +39,26 @@ func main() {
 		logger.Error("server exited with error", "error", err)
 		os.Exit(1)
 	}
+}
+
+func runIDETunnelCLI(args []string) error {
+	fs := flag.NewFlagSet("ide-tunnel", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	tunnelURL := fs.String("url", "", "Hymn workspace IDE tunnel URL")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	token := strings.TrimSpace(os.Getenv("HYMN_IDE_TOKEN"))
+	if strings.TrimSpace(*tunnelURL) == "" {
+		return errors.New("--url is required")
+	}
+	if token == "" {
+		return errors.New("HYMN_IDE_TOKEN environment variable is required")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return api.RunIDEBridgeTunnelClient(ctx, *tunnelURL, token, os.Stdin, os.Stdout)
 }
 
 func run(logger *slog.Logger) error {
@@ -38,6 +70,13 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	var sealer crypto.Sealer
+	if cfg.MasterKey != "" {
+		sealer, err = crypto.NewAESGCMSealer(cfg.MasterKey)
+		if err != nil {
+			return err
+		}
+	}
 	var pool *pgxpool.Pool
 	if cfg.DatabaseURL == "" {
 		logger.Warn("HYMN_DATABASE_URL is empty; running without database and skipping migrations")
@@ -48,7 +87,7 @@ func run(logger *slog.Logger) error {
 		}
 		defer pool.Close()
 
-		if err := store.Migrate(ctx, pool); err != nil {
+		if err := store.MigrateWithSealer(ctx, pool, sealer); err != nil {
 			return err
 		}
 		logger.Info("database migrations applied")
@@ -63,6 +102,7 @@ func run(logger *slog.Logger) error {
 		LiteLLMAllowedURLs:        cfg.LiteLLMAllowedURLs,
 		LiteLLMMasterKey:          cfg.LiteLLMMasterKey,
 		MasterKey:                 cfg.MasterKey,
+		Sealer:                    sealer,
 		CoderAccessURL:            cfg.CoderAccessURL,
 		CoderSessionToken:         cfg.CoderSessionToken,
 		CoderTemplateID:           cfg.CoderTemplateID,
@@ -83,6 +123,7 @@ func run(logger *slog.Logger) error {
 		Addr:              cfg.HTTPAddr,
 		Handler:           rootHandler,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
 	}
 
 	errCh := make(chan error, 1)

@@ -1,13 +1,18 @@
 package httpserver_test
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/platform/httpserver"
 )
@@ -112,4 +117,99 @@ func TestNewWithDomainPreviewFallbackAndControlPlaneRouting(t *testing.T) {
 			t.Fatalf("localhost preview host code=%d, want 503", previewRec.Code)
 		}
 	})
+}
+
+func TestNewWithDomainPreservesHijacker(t *testing.T) {
+	t.Parallel()
+
+	apiHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: hymn-ide-tunnel\r\n\r\n")
+		_ = rw.Flush()
+		line, rErr := rw.ReadString('\n')
+		if rErr == nil {
+			_, _ = conn.Write([]byte("echo:" + line))
+		}
+	})
+	spaHandler := http.NotFoundHandler()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ts := httptest.NewServer(httpserver.NewWithDomain("hymn.local", apiHandler, spaHandler, logger))
+	defer ts.Close()
+
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial server: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	req := fmt.Sprintf("GET /api/v1/teams/t/workspaces/w/ide-bridge/tunnel HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: hymn-ide-tunnel\r\n\r\n", addr)
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	br := bufio.NewReader(conn)
+	statusLine, err := br.ReadString('\n')
+	if err != nil || !strings.Contains(statusLine, "101") {
+		t.Fatalf("statusLine=%q err=%v, want 101", statusLine, err)
+	}
+	for {
+		line, hErr := br.ReadString('\n')
+		if hErr != nil {
+			t.Fatalf("read header: %v", hErr)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+	if _, err := conn.Write([]byte("hello\n")); err != nil {
+		t.Fatalf("write payload: %v", err)
+	}
+	reply, err := br.ReadString('\n')
+	if err != nil || reply != "echo:hello\n" {
+		t.Fatalf("reply=%q err=%v, want echo:hello\\n", reply, err)
+	}
+}
+
+func TestLoggingMiddlewareRedactsPublicReviewTokens(t *testing.T) {
+	t.Parallel()
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	handler := httpserver.NewWithDomain("hymn.example.com", okHandler, okHandler, logger)
+
+	secretTok := "hymn_rev_SuperSecretReviewTokenXYZ"
+	for _, tc := range []struct {
+		method string
+		path   string
+		want   string
+	}{
+		{http.MethodGet, "/review/" + secretTok, "/review/[redacted]"},
+		{http.MethodPost, "/api/v1/public/review/" + secretTok + "/verify", "/api/v1/public/review/[redacted]/verify"},
+		{http.MethodGet, "/api/v1/public/review/" + secretTok, "/api/v1/public/review/[redacted]"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Host = "hymn.example.com"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s status = %d", tc.method, tc.path, rec.Code)
+		}
+		logged := logBuf.String()
+		if strings.Contains(logged, secretTok) {
+			t.Fatalf("log output leaked secret review token: %s", logged)
+		}
+		if !strings.Contains(logged, tc.want) {
+			t.Fatalf("log output missing redacted path %q: %s", tc.want, logged)
+		}
+	}
 }

@@ -2,6 +2,7 @@
 package httpserver
 
 import (
+	"bufio"
 	"encoding/json"
 	"html"
 	"log/slog"
@@ -19,6 +20,18 @@ type statusRecorder struct {
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+func (r *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(r.ResponseWriter).Hijack()
+	if err == nil {
+		r.status = http.StatusSwitchingProtocols
+	}
+	return conn, rw, err
 }
 
 // New constructs the root HTTP handler combining API routes and the embedded SPA using localhost as the base domain.
@@ -108,6 +121,22 @@ func writePreviewUnavailable(w http.ResponseWriter, r *http.Request, slug string
 `))
 }
 
+func redactLogPath(rawPath string) string {
+	for _, prefix := range []string{"/api/v1/public/review/", "/review/"} {
+		if strings.HasPrefix(rawPath, prefix) {
+			rest := strings.TrimPrefix(rawPath, prefix)
+			if rest == "" {
+				return rawPath
+			}
+			if idx := strings.IndexByte(rest, '/'); idx >= 0 {
+				return prefix + "[redacted]" + rest[idx:]
+			}
+			return prefix + "[redacted]"
+		}
+	}
+	return rawPath
+}
+
 func loggingMiddleware(next http.Handler, logger *slog.Logger) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
@@ -119,7 +148,7 @@ func loggingMiddleware(next http.Handler, logger *slog.Logger) http.Handler {
 		next.ServeHTTP(rec, r)
 		logger.Info("http request",
 			"method", r.Method,
-			"path", r.URL.Path,
+			"path", redactLogPath(r.URL.Path),
 			"status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
 		)

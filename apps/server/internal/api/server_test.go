@@ -26,79 +26,118 @@ import (
 )
 
 type fakeRepo struct {
-	mu           sync.Mutex
-	seq          int
-	failDB       bool
-	usersByID    map[string]store.UserRecord
-	usersByMail  map[string]string
-	sessions     map[string]string
-	teams        map[string]store.TeamRecord
-	members      map[string]store.TeamMemberRecord
-	caps         map[string]map[string]bool
-	invites      map[string]store.TeamInviteRecord
-	inviteCodes  map[string]string
-	modelAuth    map[string]store.TeamModelAuthRecord
-	repos        map[string]store.GitRepoRecord
-	syncEvents   map[string]map[string]bool
-	tasks        map[string]store.TaskCardRecord
-	taskSeq      map[string]int32
-	workspaces   map[string]store.WorkspaceRecord
-	arenaTopics  map[string]store.ArenaTopicRecord
-	arenaCands   map[string]store.ArenaCandidateRecord
-	arenaArts    map[string]store.PreviewArtifactRecord
-	arenaPins    map[string]store.ArenaPinCommentRecord
-	arenaVotes   map[string]store.ArenaVoteRecord
-	aclNodes     map[string]store.PermissionNodeRecord
-	aclRoles     map[string]store.TeamRoleRecord
-	memberRoles  map[string][]string
-	aclEntries   map[string]store.ACLEntryRecord
-	resources    map[string]store.ManagedResourceRecord
-	auditLogs    []store.ProxyAuditLogRecord
-	modelUsage   []store.ModelUsageRecord
-	localLLMs    map[string]store.LocalLLMProviderRecord
-	blueprints   map[string]store.WorkspaceBlueprintRecord
-	snapshots    map[string]store.WorkspaceSnapshotRecord
-	ideSessions  map[string]store.WorkspaceIDESessionRecord
-	bugReports   map[string]store.BugReportRecord
-	pipelineRuns map[string]store.PipelineRunRecord
-	dcoChecks    map[string]store.DCOCheckResultRecord
-	lastArtTime  time.Time
-	failAdoptDB  bool
+	aiFixDispatch      map[string]string
+	mu                 sync.Mutex
+	seq                int
+	failDB             bool
+	usersByID          map[string]store.UserRecord
+	usersByMail        map[string]string
+	sessions           map[string]string
+	teams              map[string]store.TeamRecord
+	members            map[string]store.TeamMemberRecord
+	caps               map[string]map[string]bool
+	invites            map[string]store.TeamInviteRecord
+	inviteCodes        map[string]string
+	modelAuth          map[string]store.TeamModelAuthRecord
+	repos              map[string]store.GitRepoRecord
+	syncEvents         map[string]map[string]bool
+	tasks              map[string]store.TaskCardRecord
+	taskSeq            map[string]int32
+	workspaces         map[string]store.WorkspaceRecord
+	arenaTopics        map[string]store.ArenaTopicRecord
+	arenaCands         map[string]store.ArenaCandidateRecord
+	arenaArts          map[string]store.PreviewArtifactRecord
+	arenaPins          map[string]store.ArenaPinCommentRecord
+	arenaVotes         map[string]store.ArenaVoteRecord
+	aclNodes           map[string]store.PermissionNodeRecord
+	aclRoles           map[string]store.TeamRoleRecord
+	memberRoles        map[string][]string
+	aclEntries         map[string]store.ACLEntryRecord
+	resources          map[string]store.ManagedResourceRecord
+	auditLogs          []store.ProxyAuditLogRecord
+	modelUsage         []store.ModelUsageRecord
+	localLLMs          map[string]store.LocalLLMProviderRecord
+	blueprints         map[string]store.WorkspaceBlueprintRecord
+	snapshots          map[string]store.WorkspaceSnapshotRecord
+	ideSessions        map[string]store.WorkspaceIDESessionRecord
+	bugReports         map[string]store.BugReportRecord
+	pipelineRuns       map[string]store.PipelineRunRecord
+	dcoChecks          map[string]store.DCOCheckResultRecord
+	approvals          map[string]store.ApprovalRequestRecord
+	skillshareConfigs  map[string]store.SkillshareConfigRecord
+	skillshareAudits   map[string]store.SkillshareAuditRunRecord
+	freshnessDocs      map[string]store.ContextFreshnessDocRecord
+	ruleDistillations  map[string]store.RuleLintDistillationRecord
+	fileLaneClaims     map[string]store.FileLaneClaimRecord
+	fileLaneCollisions map[string]store.FileLaneCollisionRecord
+	arenaSyntheses     map[string]store.ArenaSynthesisRecord
+	arenaShareLinks    map[string]store.ArenaShareLinkRecord
+	arenaGuestPins     map[string]store.ArenaGuestPinRecord
+	arenaGuestVotes    map[string]store.ArenaGuestVoteRecord
+	teamBots           map[string]store.TeamBotProfileRecord
+	botJobs            map[string]store.AsyncAgentJobRecord
+	ruleProposals      map[string]store.RuleProposalRecord
+	trustProofCards    map[string]store.TrustProofCardRecord
+	docCheckRules      map[string]store.DocCheckRuleRecord
+	docCheckResults    map[string]store.DocCheckResultRecord
+	releaseRecords     map[string]store.ReleaseRecord
+	skillshareGets     int
+	docCheckQueries    int
+	lastArtTime        time.Time
+	failAdoptDB        bool
 }
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
-		usersByID:    make(map[string]store.UserRecord),
-		usersByMail:  make(map[string]string),
-		sessions:     make(map[string]string),
-		teams:        make(map[string]store.TeamRecord),
-		members:      make(map[string]store.TeamMemberRecord),
-		caps:         make(map[string]map[string]bool),
-		invites:      make(map[string]store.TeamInviteRecord),
-		inviteCodes:  make(map[string]string),
-		modelAuth:    make(map[string]store.TeamModelAuthRecord),
-		repos:        make(map[string]store.GitRepoRecord),
-		syncEvents:   make(map[string]map[string]bool),
-		tasks:        make(map[string]store.TaskCardRecord),
-		taskSeq:      make(map[string]int32),
-		workspaces:   make(map[string]store.WorkspaceRecord),
-		arenaTopics:  make(map[string]store.ArenaTopicRecord),
-		arenaCands:   make(map[string]store.ArenaCandidateRecord),
-		arenaArts:    make(map[string]store.PreviewArtifactRecord),
-		arenaPins:    make(map[string]store.ArenaPinCommentRecord),
-		arenaVotes:   make(map[string]store.ArenaVoteRecord),
-		aclNodes:     make(map[string]store.PermissionNodeRecord),
-		aclRoles:     make(map[string]store.TeamRoleRecord),
-		memberRoles:  make(map[string][]string),
-		aclEntries:   make(map[string]store.ACLEntryRecord),
-		resources:    make(map[string]store.ManagedResourceRecord),
-		localLLMs:    make(map[string]store.LocalLLMProviderRecord),
-		blueprints:   make(map[string]store.WorkspaceBlueprintRecord),
-		snapshots:    make(map[string]store.WorkspaceSnapshotRecord),
-		ideSessions:  make(map[string]store.WorkspaceIDESessionRecord),
-		bugReports:   make(map[string]store.BugReportRecord),
-		pipelineRuns: make(map[string]store.PipelineRunRecord),
-		dcoChecks:    make(map[string]store.DCOCheckResultRecord),
+		usersByID:          make(map[string]store.UserRecord),
+		usersByMail:        make(map[string]string),
+		sessions:           make(map[string]string),
+		teams:              make(map[string]store.TeamRecord),
+		members:            make(map[string]store.TeamMemberRecord),
+		caps:               make(map[string]map[string]bool),
+		invites:            make(map[string]store.TeamInviteRecord),
+		inviteCodes:        make(map[string]string),
+		modelAuth:          make(map[string]store.TeamModelAuthRecord),
+		repos:              make(map[string]store.GitRepoRecord),
+		syncEvents:         make(map[string]map[string]bool),
+		tasks:              make(map[string]store.TaskCardRecord),
+		taskSeq:            make(map[string]int32),
+		workspaces:         make(map[string]store.WorkspaceRecord),
+		arenaTopics:        make(map[string]store.ArenaTopicRecord),
+		arenaCands:         make(map[string]store.ArenaCandidateRecord),
+		arenaArts:          make(map[string]store.PreviewArtifactRecord),
+		arenaPins:          make(map[string]store.ArenaPinCommentRecord),
+		arenaVotes:         make(map[string]store.ArenaVoteRecord),
+		aclNodes:           make(map[string]store.PermissionNodeRecord),
+		aclRoles:           make(map[string]store.TeamRoleRecord),
+		memberRoles:        make(map[string][]string),
+		aclEntries:         make(map[string]store.ACLEntryRecord),
+		resources:          make(map[string]store.ManagedResourceRecord),
+		localLLMs:          make(map[string]store.LocalLLMProviderRecord),
+		blueprints:         make(map[string]store.WorkspaceBlueprintRecord),
+		snapshots:          make(map[string]store.WorkspaceSnapshotRecord),
+		ideSessions:        make(map[string]store.WorkspaceIDESessionRecord),
+		bugReports:         make(map[string]store.BugReportRecord),
+		pipelineRuns:       make(map[string]store.PipelineRunRecord),
+		dcoChecks:          make(map[string]store.DCOCheckResultRecord),
+		approvals:          make(map[string]store.ApprovalRequestRecord),
+		skillshareConfigs:  make(map[string]store.SkillshareConfigRecord),
+		skillshareAudits:   make(map[string]store.SkillshareAuditRunRecord),
+		freshnessDocs:      make(map[string]store.ContextFreshnessDocRecord),
+		ruleDistillations:  make(map[string]store.RuleLintDistillationRecord),
+		fileLaneClaims:     make(map[string]store.FileLaneClaimRecord),
+		fileLaneCollisions: make(map[string]store.FileLaneCollisionRecord),
+		arenaSyntheses:     make(map[string]store.ArenaSynthesisRecord),
+		arenaShareLinks:    make(map[string]store.ArenaShareLinkRecord),
+		arenaGuestPins:     make(map[string]store.ArenaGuestPinRecord),
+		arenaGuestVotes:    make(map[string]store.ArenaGuestVoteRecord),
+		teamBots:           make(map[string]store.TeamBotProfileRecord),
+		botJobs:            make(map[string]store.AsyncAgentJobRecord),
+		ruleProposals:      make(map[string]store.RuleProposalRecord),
+		trustProofCards:    make(map[string]store.TrustProofCardRecord),
+		docCheckRules:      make(map[string]store.DocCheckRuleRecord),
+		docCheckResults:    make(map[string]store.DocCheckResultRecord),
+		releaseRecords:     make(map[string]store.ReleaseRecord),
 	}
 }
 
@@ -366,6 +405,9 @@ func (f *fakeRepo) ListTeamMembers(_ context.Context, teamID string) ([]store.Te
 	var out []store.TeamMemberRecord
 	for _, m := range f.members {
 		if m.TeamID == teamID {
+			if bot, ok := f.teamBots[m.ID]; ok && bot.DisplayName != "" {
+				m.DisplayName = bot.DisplayName
+			}
 			out = append(out, m)
 		}
 	}
@@ -925,6 +967,27 @@ func (f *fakeRepo) FindMemberWorkspaceByBranch(_ context.Context, teamID, member
 	return *best, nil
 }
 
+func (f *fakeRepo) FindMemberWorkspaceByBranchAndRepo(_ context.Context, teamID, memberID, branchName, repoID string) (store.WorkspaceRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failDB {
+		return store.WorkspaceRecord{}, store.ErrDatabaseUnavailable
+	}
+	var best *store.WorkspaceRecord
+	for _, ws := range f.workspaces {
+		if ws.TeamID == teamID && ws.MemberID == memberID && ws.BranchName == branchName && ws.RepoID == repoID {
+			if best == nil || ws.UpdatedAt.After(best.UpdatedAt) {
+				copyWS := ws
+				best = &copyWS
+			}
+		}
+	}
+	if best == nil {
+		return store.WorkspaceRecord{}, store.ErrNotFound
+	}
+	return *best, nil
+}
+
 func (f *fakeRepo) UpdateWorkspaceState(_ context.Context, params store.UpdateWorkspaceStateParams) (store.WorkspaceRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1276,7 +1339,10 @@ func (f *fakeRepo) CreatePreviewArtifact(_ context.Context, params store.CreateP
 		CreatedAt:           now,
 	}
 	f.arenaArts[art.ID] = art
-	if params.Status == "ready" && c.Status == "exploring" {
+	if params.Status == "failed" && c.Status == "synthesizing" {
+		c.Status = "failed"
+	}
+	if params.Status == "ready" && (c.Status == "exploring" || c.Status == "synthesizing" || c.Status == "failed") {
 		c.Status = "ready"
 	}
 	if params.PreviewContainerID != "" {
@@ -1284,6 +1350,16 @@ func (f *fakeRepo) CreatePreviewArtifact(_ context.Context, params store.CreateP
 	}
 	c.UpdatedAt = time.Now().UTC()
 	f.arenaCands[c.ID] = c
+	if params.Status == "ready" || params.Status == "failed" {
+		for sid, syn := range f.arenaSyntheses {
+			if syn.TeamID == params.TeamID && syn.ResultCandidateID == c.ID &&
+				(syn.Status == "synthesizing" || (syn.Status == "failed" && params.Status == "ready")) {
+				syn.Status = params.Status
+				syn.UpdatedAt = now
+				f.arenaSyntheses[sid] = syn
+			}
+		}
+	}
 	return art, nil
 }
 
@@ -1465,6 +1541,9 @@ func (f *fakeRepo) BeginArenaAdoption(_ context.Context, teamID, topicID, candid
 	cand, ok := f.arenaCands[candidateID]
 	if !ok || cand.TeamID != teamID || cand.TopicID != topicID {
 		return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrNotFound
+	}
+	if cand.Status != "exploring" && cand.Status != "ready" {
+		return store.ArenaTopicRecord{}, store.ArenaCandidateRecord{}, store.ErrConflict
 	}
 	switch topic.Status {
 	case "open":
@@ -1843,6 +1922,16 @@ func (f *fakeRepo) DeletePermissionNode(_ context.Context, teamID, nodeID string
 	}
 	if n.IsSystem {
 		return store.ErrSystemNodeProtected
+	}
+	for _, r := range f.resources {
+		if r.TeamID != teamID || r.PermissionNodeID == "" {
+			continue
+		}
+		if rn, exists := f.aclNodes[r.PermissionNodeID]; exists {
+			if rn.Path == n.Path || strings.HasPrefix(rn.Path, n.Path+"/") {
+				return store.ErrNodeInUse
+			}
+		}
 	}
 	delete(f.aclNodes, nodeID)
 	for eid, e := range f.aclEntries {
@@ -2600,12 +2689,22 @@ func TestTeamCreationProvidersAndIsolationAndGovernance(t *testing.T) {
 		t.Fatalf("disable team_space_core status = %d, want 400", disableCore.Code)
 	}
 
-	enableV03 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/team_bots", map[string]bool{
+	unknownCap := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/nonexistent_capability", map[string]bool{
 		"enabled": true,
 	}, cookieA)
-	if enableV03.Code != http.StatusBadRequest {
-		t.Fatalf("enable unshipped v0.3 team_bots status = %d, want 400", enableV03.Code)
+	if unknownCap.Code != http.StatusBadRequest {
+		t.Fatalf("enable unknown capability status = %d, want 400", unknownCap.Code)
 	}
+
+	enableV03 := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/trust_proof_card", map[string]bool{
+		"enabled": true,
+	}, cookieA)
+	if enableV03.Code != http.StatusOK {
+		t.Fatalf("enable shipped v0.3 trust_proof_card status = %d, want 200", enableV03.Code)
+	}
+	_ = doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/trust_proof_card", map[string]bool{
+		"enabled": false,
+	}, cookieA)
 
 	enableTreeACL := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamA.Id.String()+"/capabilities/tree_acl", map[string]bool{
 		"enabled": true,

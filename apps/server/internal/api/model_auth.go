@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -295,28 +294,34 @@ func (s *Server) RecordTeamModelUsage(ctx context.Context, request RecordTeamMod
 		return RecordTeamModelUsage400JSONResponse{Code: INVALIDARGUMENT, Message: "token and cost fields must be non-negative"}, nil
 	}
 
-	cfg, err := s.repo.GetTeamModelAuth(ctx, teamID)
-	if err != nil {
-		return RecordTeamModelUsage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
-	}
-
 	now := time.Now().UTC()
 	monthStart := budget.MonthStartUTC(now)
-	summary, err := s.repo.GetModelBudgetSummary(ctx, teamID, monthStart, now.Add(-1*time.Minute))
+	result, err := s.repo.RecordTeamModelUsageAtomic(ctx, store.RecordModelUsageAtomicParams{
+		TeamID:         teamID,
+		MemberID:       member.ID,
+		ModelName:      strings.TrimSpace(request.Body.ModelName),
+		ProviderKind:   string(request.Body.ProviderKind),
+		InputTokens:    request.Body.InputTokens,
+		OutputTokens:   request.Body.OutputTokens,
+		CostCents:      request.Body.CostCents,
+		MonthStart:     monthStart,
+		RPMWindowStart: now.Add(-1 * time.Minute),
+	})
 	if err != nil {
 		return RecordTeamModelUsage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
 
-	if checkErr := budget.CheckBeforeRecord(summary.UsedCents, request.Body.CostCents, cfg.MonthlyBudgetCents, summary.CurrentRPM, cfg.RPMLimit); errors.Is(checkErr, budget.ErrBudgetExceeded) {
-		msg := fmt.Sprintf("model budget or RPM limit exceeded (used=%dc/%dc, rpm=%d/%d)", summary.UsedCents, cfg.MonthlyBudgetCents, summary.CurrentRPM, cfg.RPMLimit)
+	if result.Exceeded {
+		msg := fmt.Sprintf("model budget or RPM limit exceeded (used=%dc/%dc, rpm=%d/%d)", result.UsedCents, result.MonthlyBudgetCents, result.CurrentRPM, result.RPMLimit)
 		_, _ = s.repo.InsertProxyAuditLog(ctx, store.CreateProxyAuditLogParams{
-			TeamID:         teamID,
-			MemberID:       member.ID,
-			Kind:           "model_budget",
-			Action:         "record_usage",
-			RequestSummary: strings.TrimSpace(request.Body.ModelName),
-			Decision:       "budget_exceeded",
-			ErrorMessage:   msg,
+			TeamID:             teamID,
+			MemberID:           member.ID,
+			PermissionNodePath: "/team/workspaces",
+			Kind:               "model_budget",
+			Action:             "record_usage",
+			RequestSummary:     strings.TrimSpace(request.Body.ModelName),
+			Decision:           "budget_exceeded",
+			ErrorMessage:       msg,
 		})
 		return RecordTeamModelUsage429JSONResponse{
 			Code:    BUDGETEXCEEDED,
@@ -324,20 +329,8 @@ func (s *Server) RecordTeamModelUsage(ctx context.Context, request RecordTeamMod
 		}, nil
 	}
 
-	entry, err := s.repo.InsertModelUsage(ctx, store.CreateModelUsageParams{
-		TeamID:       teamID,
-		MemberID:     member.ID,
-		ModelName:    strings.TrimSpace(request.Body.ModelName),
-		ProviderKind: string(request.Body.ProviderKind),
-		InputTokens:  request.Body.InputTokens,
-		OutputTokens: request.Body.OutputTokens,
-		CostCents:    request.Body.CostCents,
-	})
-	if err != nil {
-		return RecordTeamModelUsage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
-	}
-
-	eval := budget.Evaluate(summary.UsedCents+int64(entry.CostCents), cfg.MonthlyBudgetCents, summary.CurrentRPM+1, cfg.RPMLimit, monthStart)
+	entry := result.Record
+	eval := budget.Evaluate(result.UsedCents, result.MonthlyBudgetCents, result.CurrentRPM, result.RPMLimit, monthStart)
 	return RecordTeamModelUsage201JSONResponse{
 		Record: ModelUsageEntry{
 			Id:           parseOpenAPIUUID(entry.ID),

@@ -418,8 +418,11 @@ func TestSlice6BlueprintsSnapshotsRebindingAndIDEBridge(t *testing.T) {
 	if !ideResp.ZeroSecretVerified || len(ideResp.MountedSecretPaths) != 0 {
 		t.Fatalf("expected zeroSecretVerified=true and mountedSecretPaths=[], got %+v", ideResp)
 	}
-	if !strings.HasPrefix(ideResp.CursorUri, "cursor://coder.coder-remote/open") || !strings.Contains(ideResp.SshCommand, "coder ssh ") {
+	if !strings.HasPrefix(ideResp.CursorUri, "cursor://vscode-remote/ssh-remote+hymn-") || !strings.Contains(ideResp.SshCommand, "/ide-bridge/tunnel") {
 		t.Fatalf("unexpected IDE URIs / SSH command: %+v", ideResp)
+	}
+	if strings.Contains(ideResp.SshCommand, "CODER_SESSION_TOKEN") || strings.Contains(ideResp.CursorUri, "coder.coder-remote") {
+		t.Fatalf("IDE bridge must never expose Coder service tokens: %+v", ideResp)
 	}
 
 	// List & revoke IDE session.

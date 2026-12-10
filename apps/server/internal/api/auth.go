@@ -19,6 +19,7 @@ type contextKey int
 
 const (
 	ctxSessionTokenKey contextKey = iota
+	ctxBearerTokenKey
 	ctxRequestSecureKey
 )
 
@@ -27,12 +28,27 @@ func SessionMiddleware() StrictMiddlewareFunc {
 	return func(next StrictHandlerFunc, _ string) StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 			token := extractSessionToken(r)
+			bearer := extractBearerToken(r)
 			secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 			ctx = context.WithValue(ctx, ctxSessionTokenKey, token)
+			ctx = context.WithValue(ctx, ctxBearerTokenKey, bearer)
 			ctx = context.WithValue(ctx, ctxRequestSecureKey, secure)
 			return next(ctx, w, r, request)
 		}
 	}
+}
+
+func extractBearerToken(r *http.Request) string {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+		return strings.TrimSpace(authHeader[7:])
+	}
+	return ""
+}
+
+func bearerTokenFromContext(ctx context.Context) string {
+	token, _ := ctx.Value(ctxBearerTokenKey).(string)
+	return token
 }
 
 func extractSessionToken(r *http.Request) string {

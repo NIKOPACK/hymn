@@ -97,11 +97,24 @@ func (s *Server) GetACLOverview(ctx context.Context, request GetACLOverviewReque
 	}
 
 	manageDec, manageErr := s.aclEngine.Check(ctx, teamID, member.ID, acl.Node{Path: "/team/governance/acl"}, acl.ActionManage)
-	canManage := manageErr == nil && manageDec.Allowed
+	if manageErr != nil || manageDec.Reason == acl.ReasonSourceUnavailable {
+		return GetACLOverview503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+	}
+	canManage := manageDec.Allowed
+
+	govViewDec, govViewErr := s.aclEngine.Check(ctx, teamID, member.ID, acl.Node{Path: "/team/governance/acl"}, acl.ActionView)
+	if govViewErr != nil || govViewDec.Reason == acl.ReasonSourceUnavailable {
+		return GetACLOverview503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+	}
+	canViewGov := govViewDec.Allowed
 
 	rolesByMember := make(map[string][]string)
 	for _, mr := range memberRoles {
 		rolesByMember[mr.MemberID] = append(rolesByMember[mr.MemberID], mr.RoleID)
+	}
+	callerRoleSet := make(map[string]struct{}, len(rolesByMember[member.ID]))
+	for _, rid := range rolesByMember[member.ID] {
+		callerRoleSet[rid] = struct{}{}
 	}
 	overrideCounts := make(map[string]int32)
 	for _, e := range entries {
@@ -110,16 +123,37 @@ func (s *Server) GetACLOverview(ctx context.Context, request GetACLOverviewReque
 		}
 	}
 
+	visibleNodeIDs := make(map[string]struct{}, len(nodes))
+	filteredCallerEff := make([]EffectivePermission, 0, len(callerEff))
+	for _, eff := range callerEff {
+		if team.ACLMode == "tree_acl" && eff.Permission == AclPermissionDeny {
+			continue
+		}
+		visibleNodeIDs[eff.NodeId.String()] = struct{}{}
+		filteredCallerEff = append(filteredCallerEff, eff)
+	}
+
 	apiNodes := make([]PermissionNode, 0, len(nodes))
 	for _, n := range nodes {
+		if _, visible := visibleNodeIDs[n.ID]; !visible {
+			continue
+		}
 		apiNodes = append(apiNodes, toAPIPermissionNode(n))
 	}
 	apiRoles := make([]TeamRole, 0, len(roles))
 	for _, r := range roles {
+		if team.ACLMode == "tree_acl" && !canViewGov {
+			if _, bound := callerRoleSet[r.ID]; !bound {
+				continue
+			}
+		}
 		apiRoles = append(apiRoles, toAPITeamRole(r))
 	}
 	apiMembers := make([]AclMemberSummary, 0, len(members))
 	for _, m := range members {
+		if team.ACLMode == "tree_acl" && !canViewGov && m.ID != member.ID {
+			continue
+		}
 		apiMembers = append(apiMembers, AclMemberSummary{
 			Id:            parseOpenAPIUUID(m.ID),
 			TeamId:        parseOpenAPIUUID(m.TeamID),
@@ -133,8 +167,13 @@ func (s *Server) GetACLOverview(ctx context.Context, request GetACLOverviewReque
 		})
 	}
 	apiEntries := make([]AclEntry, 0, len(entries))
-	for _, e := range entries {
-		apiEntries = append(apiEntries, toAPIACLEntry(e))
+	if team.ACLMode != "tree_acl" || canViewGov {
+		for _, e := range entries {
+			if _, visible := visibleNodeIDs[e.NodeID]; !visible {
+				continue
+			}
+			apiEntries = append(apiEntries, toAPIACLEntry(e))
+		}
 	}
 
 	return GetACLOverview200JSONResponse{
@@ -143,7 +182,7 @@ func (s *Server) GetACLOverview(ctx context.Context, request GetACLOverviewReque
 		Roles:           apiRoles,
 		Members:         apiMembers,
 		Entries:         apiEntries,
-		CallerEffective: callerEff,
+		CallerEffective: filteredCallerEff,
 		CanManage:       canManage,
 	}, nil
 }
@@ -217,6 +256,22 @@ func (s *Server) GetACLEffective(ctx context.Context, request GetACLEffectiveReq
 	items, err := s.explainNodes(ctx, teamID, targetMemberID, nodes)
 	if err != nil {
 		return GetACLEffective503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+	}
+
+	if team.ACLMode == "tree_acl" && targetMemberID == caller.ID {
+		govViewDec, govViewErr := s.aclEngine.Check(ctx, teamID, caller.ID, acl.Node{Path: "/team/governance/acl"}, acl.ActionView)
+		if govViewErr != nil || govViewDec.Reason == acl.ReasonSourceUnavailable {
+			return GetACLEffective503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "authorization source unavailable"}, nil
+		}
+		if !govViewDec.Allowed {
+			visible := make([]EffectivePermission, 0, len(items))
+			for _, it := range items {
+				if it.Permission != AclPermissionDeny {
+					visible = append(visible, it)
+				}
+			}
+			items = visible
+		}
 	}
 
 	return GetACLEffective200JSONResponse{
@@ -344,6 +399,8 @@ func (s *Server) UpdateTeamRole(ctx context.Context, request UpdateTeamRoleReque
 		switch {
 		case errors.Is(err, store.ErrInvalidInput):
 			return UpdateTeamRole400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid role update payload"}, nil
+		case errors.Is(err, store.ErrBotOwnerForbidden):
+			return UpdateTeamRole403JSONResponse{Code: ACLDENIED, Message: "bot members cannot hold reserved roles"}, nil
 		case errors.Is(err, store.ErrNotFound):
 			return UpdateTeamRole404JSONResponse{Code: NOTFOUND, Message: "role not found"}, nil
 		case errors.Is(err, store.ErrConflict):
@@ -464,6 +521,8 @@ func (s *Server) DeleteTeamRole(ctx context.Context, request DeleteTeamRoleReque
 		switch {
 		case errors.Is(err, store.ErrInvalidInput):
 			return DeleteTeamRole400JSONResponse{Code: INVALIDARGUMENT, Message: "cannot migrate a role onto itself"}, nil
+		case errors.Is(err, store.ErrBotOwnerForbidden):
+			return DeleteTeamRole403JSONResponse{Code: ACLDENIED, Message: "bot members cannot hold reserved roles"}, nil
 		case errors.Is(err, store.ErrNotFound):
 			return DeleteTeamRole404JSONResponse{Code: NOTFOUND, Message: "role not found"}, nil
 		case errors.Is(err, store.ErrConflict):
@@ -514,6 +573,9 @@ func (s *Server) SetTeamMemberRoles(ctx context.Context, request SetTeamMemberRo
 
 	updatedRoleIDs, err := s.repo.SetTeamMemberRoles(ctx, teamID, request.MemberId.String(), roleIDs)
 	if err != nil {
+		if errors.Is(err, store.ErrBotOwnerForbidden) {
+			return SetTeamMemberRoles403JSONResponse{Code: ACLDENIED, Message: "bot members cannot hold reserved roles"}, nil
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return SetTeamMemberRoles404JSONResponse{Code: NOTFOUND, Message: "member or role not found"}, nil
 		}
@@ -662,6 +724,8 @@ func (s *Server) DeletePermissionNode(ctx context.Context, request DeletePermiss
 			return DeletePermissionNode404JSONResponse{Code: NOTFOUND, Message: "permission node not found"}, nil
 		case errors.Is(err, store.ErrSystemNodeProtected):
 			return DeletePermissionNode409JSONResponse{Code: CONFLICT, Message: "system permission nodes cannot be deleted"}, nil
+		case errors.Is(err, store.ErrNodeInUse):
+			return DeletePermissionNode409JSONResponse{Code: CONFLICT, Message: "permission node or its subtree still has bound managed resources"}, nil
 		default:
 			return DeletePermissionNode503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 		}

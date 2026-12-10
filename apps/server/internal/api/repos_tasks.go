@@ -361,7 +361,7 @@ func (s *Server) CreateTeamTask(ctx context.Context, request CreateTeamTaskReque
 		kind = string(*request.Body.Kind)
 	}
 
-	priority := string(Medium)
+	priority := string(TaskPriorityMedium)
 	if request.Body.Priority != nil {
 		if !request.Body.Priority.Valid() {
 			return CreateTeamTask400JSONResponse{
@@ -687,6 +687,7 @@ func (s *Server) LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskReque
 
 	blueprintID := ""
 	blueprintPreset := ""
+	var blueprintRec *store.WorkspaceBlueprintRecord
 	cpuMillicores := int32(2000)
 	memoryMB := int32(2048)
 	idleTimeout := int32(30)
@@ -704,6 +705,8 @@ func (s *Server) LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskReque
 					return LaunchTaskDesk503JSONResponse{Code: bpCode, Message: bpMsg}, nil
 				}
 			}
+			bpCopy := bp
+			blueprintRec = &bpCopy
 			blueprintPreset = bp.RolePreset
 			cpuMillicores = bp.CPUMillicores
 			memoryMB = bp.MemoryMB
@@ -754,13 +757,14 @@ func (s *Server) LaunchTaskDesk(ctx context.Context, request LaunchTaskDeskReque
 		}
 	}
 
-	ws, sleptIDs, errCode, errMsg, httpStatus := s.ensureOrStartMemberWorkspaceWithBlueprint(
+	ws, sleptIDs, _, errCode, errMsg, httpStatus := s.ensureOrStartMemberWorkspaceWithBlueprint(
 		ctx,
 		teamID,
 		member.ID,
 		task.RepoID,
 		blueprintID,
 		blueprintPreset,
+		blueprintRec,
 		branchName,
 		branchName,
 		cpuMillicores,
@@ -878,6 +882,37 @@ func (s *Server) buildHarnessLaunchSpec(ctx context.Context, teamID, memberID, w
 		}
 	}
 
+	if ssEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, "skillshare_sync"); capErr == nil && ssEnabled {
+		cfg, cfgErr := s.repo.GetSkillshareConfig(ctx, teamID)
+		if cfgErr == nil {
+			// Fail closed: never sync a blocked skillshare manifest into workspaces.
+			if cfg.LastAuditStatus != "blocked" {
+				req.SkillshareSyncEnabled = true
+				req.SkillshareSourceDir = cfg.SourceDir
+				req.SkillshareTargets = cfg.Targets
+				req.SkillshareRulesLocked = cfg.RulesReadonlyLocked
+			}
+		} else if errors.Is(cfgErr, store.ErrNotFound) {
+			req.SkillshareSyncEnabled = true
+			req.SkillshareSourceDir = ".skillshare"
+			req.SkillshareTargets = []string{"claude_code", "codex", "local_ide"}
+			req.SkillshareRulesLocked = true
+		}
+		// Unlock rules read-only lock temporarily when launching a workspace on an active Context Freshness sync branch.
+		if req.SkillshareRulesLocked && branchName != "" {
+			if cfEnabled, cfErr := s.repo.IsCapabilityEnabled(ctx, teamID, "context_freshness"); cfErr == nil && cfEnabled {
+				if docs, docsErr := s.repo.ListContextFreshnessDocs(ctx, teamID); docsErr == nil {
+					for _, doc := range docs {
+						if doc.SyncBranchName != "" && doc.SyncBranchName == branchName {
+							req.SkillshareRulesLocked = false
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+
 	spec, err := s.harnessAdapter.BuildLaunchSpec(ctx, req)
 	if err != nil {
 		return harness.LaunchEnvSpec{}, SOURCEUNAVAILABLE, "failed to resolve AI model credentials for workspace", http.StatusServiceUnavailable
@@ -897,7 +932,8 @@ func (s *Server) ensureOrStartMemberWorkspace(
 	memoryMB int32,
 	idleTimeout int32,
 ) (store.WorkspaceRecord, []string, ErrorCode, string, int) {
-	return s.ensureOrStartMemberWorkspaceWithBlueprint(ctx, teamID, memberID, repoID, "", "", name, branchName, cpuMillicores, memoryMB, idleTimeout)
+	ws, sleptIDs, _, code, msg, status := s.ensureOrStartMemberWorkspaceWithBlueprint(ctx, teamID, memberID, repoID, "", "", nil, name, branchName, cpuMillicores, memoryMB, idleTimeout)
+	return ws, sleptIDs, code, msg, status
 }
 
 func (s *Server) ensureOrStartMemberWorkspaceWithBlueprint(
@@ -907,47 +943,55 @@ func (s *Server) ensureOrStartMemberWorkspaceWithBlueprint(
 	repoID string,
 	blueprintID string,
 	blueprintPreset string,
+	bp *store.WorkspaceBlueprintRecord,
 	name string,
 	branchName string,
 	cpuMillicores int32,
 	memoryMB int32,
 	idleTimeout int32,
-) (store.WorkspaceRecord, []string, ErrorCode, string, int) {
-	existing, err := s.repo.FindMemberWorkspaceByBranch(ctx, teamID, memberID, branchName)
+) (store.WorkspaceRecord, []string, bool, ErrorCode, string, int) {
+	existing, err := s.repo.FindMemberWorkspaceByBranchAndRepo(ctx, teamID, memberID, branchName, repoID)
 	if err == nil {
 		if existing.Status == string(WorkspaceStatusRunning) {
 			touched, touchErr := s.repo.TouchWorkspaceHeartbeat(ctx, teamID, existing.ID)
 			if touchErr != nil {
-				return store.WorkspaceRecord{}, nil, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+				return store.WorkspaceRecord{}, nil, false, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
 			}
-			return touched, []string{}, "", "", http.StatusOK
+			return touched, []string{}, false, "", "", http.StatusOK
 		}
 		sleptIDs, woken, code, msg, status := s.startExistingWorkspace(ctx, existing)
-		return woken, sleptIDs, code, msg, status
+		return woken, sleptIDs, status == http.StatusOK, code, msg, status
 	}
 	if !errors.Is(err, store.ErrNotFound) {
-		return store.WorkspaceRecord{}, nil, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
+		return store.WorkspaceRecord{}, nil, false, SOURCEUNAVAILABLE, "database unavailable", http.StatusServiceUnavailable
 	}
 
-	ws, sleptIDs, code, msg, status := s.provisionAndStartWorkspace(
-		ctx,
-		provisionWorkspaceOptions{
-			TeamID:             teamID,
-			MemberID:           memberID,
-			RepoID:             repoID,
-			BlueprintID:        blueprintID,
-			BlueprintPreset:    blueprintPreset,
-			Name:               name,
-			BranchName:         branchName,
-			CPUMillicores:      cpuMillicores,
-			MemoryMB:           memoryMB,
-			IdleTimeoutMinutes: idleTimeout,
-		},
-	)
+	opts := provisionWorkspaceOptions{
+		TeamID:             teamID,
+		MemberID:           memberID,
+		RepoID:             repoID,
+		BlueprintID:        blueprintID,
+		BlueprintPreset:    blueprintPreset,
+		Name:               name,
+		BranchName:         branchName,
+		CPUMillicores:      cpuMillicores,
+		MemoryMB:           memoryMB,
+		IdleTimeoutMinutes: idleTimeout,
+	}
+	if bp != nil {
+		opts.BlueprintLanguageStacks = bp.LanguageStacks
+		opts.BlueprintExposedPorts = bp.ExposedPorts
+		if len(bp.AIToolsJSON) > 0 {
+			opts.BlueprintAIToolsJSON = string(bp.AIToolsJSON)
+		}
+		opts.BlueprintSharedCachePaths = bp.SharedCachePaths
+	}
+
+	ws, sleptIDs, code, msg, status := s.provisionAndStartWorkspace(ctx, opts)
 	if status == http.StatusCreated {
 		status = http.StatusOK
 	}
-	return ws, sleptIDs, code, msg, status
+	return ws, sleptIDs, status == http.StatusOK, code, msg, status
 }
 
 func mapWorkspaceLaunchError(err error) (ErrorCode, string, int) {

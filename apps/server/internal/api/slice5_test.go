@@ -192,7 +192,39 @@ func TestSlice5ZeroSecretProxiesBudgetAndLocalLLM(t *testing.T) {
 	_ = json.NewDecoder(joinRec.Body).Decode(&bobTeam)
 	bobMemberID := bobTeam.CurrentMemberId.String()
 
-	// 3. Register SSH, SQL, Container, HTTP API resources; verify secret sealing and SSRF protection.
+	// 3. Day-0 capability gates on managed resource creation (ssh, sql, container require their proxy capabilities; http_api uses default-on model_auth_core).
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"ssh", map[string]any{"name": "Day0 SSH", "kind": "ssh", "targetHost": "bastion.internal"}},
+		{"sql", map[string]any{"name": "Day0 SQL", "kind": "sql", "targetHost": "pg.internal"}},
+		{"container", map[string]any{"name": "Day0 Ctr", "kind": "container", "baseUrl": "http://docker.internal:2375"}},
+	} {
+		rec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/resources", tc.body, cookieA)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("Day-0 create %s resource = %d, want 403", tc.name, rec.Code)
+		}
+		var errResp api.Error
+		_ = json.NewDecoder(rec.Body).Decode(&errResp)
+		if errResp.Code != api.CAPABILITYDISABLED {
+			t.Fatalf("Day-0 create %s resource code = %s, want CAPABILITY_DISABLED", tc.name, errResp.Code)
+		}
+	}
+	// Day-0 Local LLM returns 403 CAPABILITY_DISABLED before enabling.
+	if rec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/teams/"+teamID+"/local-llm", nil, cookieA); rec.Code != http.StatusForbidden {
+		t.Fatalf("Day-0 GET /local-llm = %d, want 403", rec.Code)
+	}
+
+	// Enable tree_acl + Slice 5 capabilities to register resources.
+	for _, key := range []string{"tree_acl", "ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy", "local_llm"} {
+		enRec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamID+"/capabilities/"+key, map[string]bool{"enabled": true}, cookieA)
+		if enRec.Code != http.StatusOK {
+			t.Fatalf("enable %s = %d: %s", key, enRec.Code, enRec.Body.String())
+		}
+	}
+
+	// Register SSH, SQL, Container, HTTP API resources; verify secret sealing and SSRF protection.
 	ssrfHTTP := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/resources", map[string]any{
 		"name": "Bad Metadata API", "kind": "http_api", "baseUrl": "http://169.254.169.254",
 	}, cookieA)
@@ -251,32 +283,39 @@ func TestSlice5ZeroSecretProxiesBudgetAndLocalLLM(t *testing.T) {
 	var httpRes api.ManagedResource
 	_ = json.NewDecoder(httpResRec.Body).Decode(&httpRes)
 
-	// 4. Day-0 capability gates: SSH, SQL, Container, Local LLM return 403 CAPABILITY_DISABLED before enabling.
+	// 4. Capability gates when disabled: execution and PATCH/DELETE return 403 CAPABILITY_DISABLED.
+	for _, key := range []string{"ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy"} {
+		disRec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamID+"/capabilities/"+key, map[string]bool{"enabled": false}, cookieA)
+		if disRec.Code != http.StatusOK {
+			t.Fatalf("disable %s = %d", key, disRec.Code)
+		}
+	}
 	for _, tc := range []struct {
 		method, path string
 		body         any
 	}{
 		{http.MethodPost, "/api/v1/teams/" + teamID + "/resources/" + sshRes.Id.String() + "/ssh/exec", map[string]string{"command": "uptime"}},
+		{http.MethodPatch, "/api/v1/teams/" + teamID + "/resources/" + sshRes.Id.String(), map[string]string{"name": "Renamed"}},
+		{http.MethodDelete, "/api/v1/teams/" + teamID + "/resources/" + sshRes.Id.String(), nil},
 		{http.MethodPost, "/api/v1/teams/" + teamID + "/resources/" + sqlRes.Id.String() + "/sql/query", map[string]string{"sql": "SELECT 1"}},
 		{http.MethodPost, "/api/v1/teams/" + teamID + "/resources/" + ctrRes.Id.String() + "/container/action", map[string]string{"containerName": "web-staging", "action": "logs"}},
-		{http.MethodGet, "/api/v1/teams/" + teamID + "/local-llm", nil},
 	} {
 		rec := doJSONRequest(t, handler, tc.method, tc.path, tc.body, cookieA)
 		if rec.Code != http.StatusForbidden {
-			t.Fatalf("Day-0 %s %s = %d, want 403", tc.method, tc.path, rec.Code)
+			t.Fatalf("Disabled %s %s = %d, want 403", tc.method, tc.path, rec.Code)
 		}
 		var errResp api.Error
 		_ = json.NewDecoder(rec.Body).Decode(&errResp)
 		if errResp.Code != api.CAPABILITYDISABLED {
-			t.Fatalf("Day-0 %s %s code = %s, want CAPABILITY_DISABLED", tc.method, tc.path, errResp.Code)
+			t.Fatalf("Disabled %s %s code = %s, want CAPABILITY_DISABLED", tc.method, tc.path, errResp.Code)
 		}
 	}
 
-	// Enable tree_acl + Slice 5 capabilities.
-	for _, key := range []string{"tree_acl", "ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy", "local_llm"} {
+	// Re-enable proxy capabilities for active execution tests.
+	for _, key := range []string{"ssh_secret_proxy", "sql_secret_proxy", "container_action_proxy"} {
 		enRec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamID+"/capabilities/"+key, map[string]bool{"enabled": true}, cookieA)
 		if enRec.Code != http.StatusOK {
-			t.Fatalf("enable %s = %d: %s", key, enRec.Code, enRec.Body.String())
+			t.Fatalf("re-enable %s = %d: %s", key, enRec.Code, enRec.Body.String())
 		}
 	}
 
@@ -297,23 +336,28 @@ func TestSlice5ZeroSecretProxiesBudgetAndLocalLLM(t *testing.T) {
 		t.Fatalf("bind Lead role = %d", bindRec.Code)
 	}
 
-	// 5. Test SSH proxy: read allowed, chaining blocked (POLICY_BLOCKED), prod write requires approval (APPROVAL_REQUIRED).
+	// 5. Test SSH proxy: read allowed (POSIX single-quoted to executor), chaining and backslash-split subshell blocked (POLICY_BLOCKED).
 	sshOK := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/resources/"+sshRes.Id.String()+"/ssh/exec", map[string]string{
 		"command": "uptime",
 	}, cookieB)
 	if sshOK.Code != http.StatusOK {
 		t.Fatalf("SSH uptime = %d: %s", sshOK.Code, sshOK.Body.String())
 	}
-	sshChain := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/resources/"+sshRes.Id.String()+"/ssh/exec", map[string]string{
-		"command": "uptime; cat /etc/shadow",
-	}, cookieB)
-	if sshChain.Code != http.StatusForbidden {
-		t.Fatalf("SSH chaining = %d, want 403", sshChain.Code)
+	if len(sshExec.reqs) == 0 || sshExec.reqs[0].Command != "'uptime'" {
+		t.Fatalf("expected POSIX single-quoted command to SSH executor, got %+v", sshExec.reqs)
 	}
-	var chainErr api.Error
-	_ = json.NewDecoder(sshChain.Body).Decode(&chainErr)
-	if chainErr.Code != api.POLICYBLOCKED {
-		t.Fatalf("SSH chaining code = %s, want POLICY_BLOCKED", chainErr.Code)
+	for _, badCmd := range []string{"uptime; cat /etc/shadow", `ls $\(id)`, `ls $HOME`} {
+		sshChain := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/resources/"+sshRes.Id.String()+"/ssh/exec", map[string]string{
+			"command": badCmd,
+		}, cookieB)
+		if sshChain.Code != http.StatusForbidden {
+			t.Fatalf("SSH blocked cmd %q = %d, want 403", badCmd, sshChain.Code)
+		}
+		var chainErr api.Error
+		_ = json.NewDecoder(sshChain.Body).Decode(&chainErr)
+		if chainErr.Code != api.POLICYBLOCKED {
+			t.Fatalf("SSH blocked cmd %q code = %s, want POLICY_BLOCKED", badCmd, chainErr.Code)
+		}
 	}
 
 	// 6. Test SQL proxy: Lead on /team/resources/prod has approve -> SELECT allowed (ActionView) with LIMIT 200 & masking; UPDATE returns APPROVAL_REQUIRED.
@@ -623,10 +667,82 @@ func TestSlice5RefusesPlaintextSecretWhenSealerUnconfigured(t *testing.T) {
 	var team api.Team
 	_ = json.NewDecoder(teamRec.Body).Decode(&team)
 
+	enRec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+team.Id.String()+"/capabilities/sql_secret_proxy", map[string]bool{"enabled": true}, cookie)
+	if enRec.Code != http.StatusOK {
+		t.Fatalf("enable sql_secret_proxy = %d", enRec.Code)
+	}
+
 	resRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+team.Id.String()+"/resources", map[string]any{
 		"name": "DB Without Sealer", "kind": "sql", "targetHost": "pg.internal", "secret": "plain-secret",
 	}, cookie)
 	if resRec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("create resource with secret and no sealer = %d, want 503", resRec.Code)
+	}
+}
+
+type failingPerResourceACLEngine struct {
+	inner         acl.Engine
+	failResources bool
+}
+
+func (e *failingPerResourceACLEngine) Check(ctx context.Context, teamID, memberID string, node acl.Node, action acl.Action) (acl.Decision, error) {
+	if e.failResources && strings.HasPrefix(node.Path, "/team/resources") {
+		return acl.Decision{Allowed: false, Reason: acl.ReasonSourceUnavailable}, context.DeadlineExceeded
+	}
+	return e.inner.Check(ctx, teamID, memberID, node, action)
+}
+
+func (e *failingPerResourceACLEngine) Explain(ctx context.Context, teamID, memberID, nodePath string) (acl.EffectivePermission, error) {
+	return e.inner.Explain(ctx, teamID, memberID, nodePath)
+}
+
+func (e *failingPerResourceACLEngine) InvalidateTeam(teamID string) {
+	e.inner.InvalidateTeam(teamID)
+}
+
+func TestListManagedResourcesFailsClosedOnACLError(t *testing.T) {
+	t.Parallel()
+
+	sealer, _ := crypto.NewAESGCMSealer("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+	repo := newFakeRepo()
+	engine := &failingPerResourceACLEngine{inner: acl.NewEngine(repo)}
+	srv := api.NewServer(api.ServerOptions{
+		Version:          "0.2.0-test",
+		Repo:             repo,
+		ACLEngine:        engine,
+		Sealer:           sealer,
+		RegistrationMode: config.RegistrationOpen,
+	})
+	handler := api.NewHTTPHandler(srv)
+
+	reg := doJSONRequest(t, handler, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email": "failclosed-mr@hymn.dev", "displayName": "Owner", "password": "super-secret-password",
+	})
+	cookie := sessionCookieFromRec(t, reg)
+	teamRec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams", map[string]string{
+		"name": "FailClosed-MR", "gitProvider": "github", "modelAuthMode": "byos",
+	}, cookie)
+	var team api.Team
+	_ = json.NewDecoder(teamRec.Body).Decode(&team)
+	teamID := team.Id.String()
+
+	if rec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamID+"/capabilities/sql_secret_proxy", map[string]bool{"enabled": true}, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("enable sql_secret_proxy = %d", rec.Code)
+	}
+	if rec := doJSONRequest(t, handler, http.MethodPatch, "/api/v1/teams/"+teamID+"/capabilities/tree_acl", map[string]bool{"enabled": true}, cookie); rec.Code != http.StatusOK {
+		t.Fatalf("enable tree_acl = %d", rec.Code)
+	}
+	if rec := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/resources", map[string]any{
+		"name": "Staging PG", "kind": "sql", "targetHost": "pg.internal", "secret": "pw",
+	}, cookie); rec.Code != http.StatusCreated {
+		t.Fatalf("create sql resource = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Simulate ACL outage specifically during per-resource authorization inside ListManagedResources.
+	engine.failResources = true
+
+	listRec := doJSONRequest(t, handler, http.MethodGet, "/api/v1/teams/"+teamID+"/resources", nil, cookie)
+	if listRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /resources on per-resource ACL outage = %d, want 503 (%s)", listRec.Code, listRec.Body.String())
 	}
 }

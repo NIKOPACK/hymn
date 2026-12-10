@@ -1126,6 +1126,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{teamId}/workspaces/{workspaceId}/ide-bridge/tunnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open a Bearer-authenticated workspace-scoped IDE SSH tunnel (Upgrade hymn-ide-tunnel) */
+        get: operations["openWorkspaceIDEBridgeTunnel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ide-bridge/authorized-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return active non-expired, non-revoked SSH public keys for a workspace's non-root sshd AuthorizedKeysCommand */
+        get: operations["getIDEBridgeAuthorizedKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{teamId}/repos/{repoId}/ci-secret": {
         parameters: {
             query?: never;
@@ -1210,6 +1244,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bugs/{bugId}/ai-fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hand off a bug report (with replay and log context) to Claude Code, Codex, or T3 Code on a fix branch */
+        post: operations["handoffBugToAIFix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update AI fix lifecycle status and optional retest preview URL on a bug report */
+        patch: operations["updateBugAIFixStatus"];
         trace?: never;
     };
     "/api/v1/bug-ball/sdk.js": {
@@ -1326,6 +1378,797 @@ export interface paths {
         put?: never;
         /** Prepare a deterministic DCO sign-off remediation command and optionally verify workspace readiness */
         post: operations["signoffDCO"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List high-risk approval requests visible to the caller in a team space */
+        get: operations["listApprovalRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/approvals/{approvalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a single high-risk approval request */
+        get: operations["getApprovalRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/approvals/{approvalId}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a pending high-risk operation request (subtree managers or Team Owner only) */
+        post: operations["decideApprovalRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/approvals/{approvalId}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute an approved high-risk operation once before expiry */
+        post: operations["executeApprovalRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List unified triage inbox items gated by team-enabled capabilities and ACL visibility */
+        get: operations["getTeamTriageInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/skillshare/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get team .skillshare synchronization configuration and latest security audit status */
+        get: operations["getSkillshareConfig"];
+        /** Validate, security-audit, and save team .skillshare configuration */
+        put: operations["upsertSkillshareConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/skillshare/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run security audit on a .skillshare manifest or external skill bundle */
+        post: operations["auditSkillshareBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/skillshare/audits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent skillshare security audit runs for a team */
+        get: operations["listSkillshareAudits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/skillshare/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-audit saved .skillshare manifest and record zero-secret sync bookmark */
+        post: operations["triggerSkillshareSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/context-freshness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get context freshness summary, tracked docs, and distilled lint guardrails */
+        get: operations["getContextFreshnessOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/context-freshness/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate and persist context freshness across submitted docs and commit bookmarks */
+        post: operations["scanContextFreshness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/context-freshness/docs/{docId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create optional freshness sync branch, unlock rules for branch, and optionally verify commit bookmark */
+        post: operations["syncFreshnessDoc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/context-freshness/distill-lint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Distill a repeatedly violated natural-language rule into a deterministic lint snippet */
+        post: operations["distillRuleToLint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/context-freshness/distillations/{distillationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update status (proposed, applied, dismissed) of a distilled lint guardrail */
+        patch: operations["updateRuleLintDistillation"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/file-lanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active file-lane claims and collisions for a team space */
+        get: operations["listFileLanes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/file-lanes/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Broadcast active workspace file-lane hot zones and detect overlapping teammate claims */
+        post: operations["heartbeatFileLane"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/file-lanes/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Acquire or refresh an exclusive hard file-lane lock */
+        put: operations["lockFileLane"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/file-lanes/{claimId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Release a file-lane claim held by the caller or managed by an authorized maintainer */
+        delete: operations["releaseFileLane"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/file-lanes/collisions/{collisionId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge or resolve a file-lane collision */
+        post: operations["resolveFileLaneCollision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/syntheses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List hybrid synthesis runs for a Branch Arena topic */
+        get: operations["listArenaSyntheses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/synthesize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synthesize highlights from selected pins across at least two distinct candidate branches */
+        post: operations["synthesizeArenaCandidates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/share-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List shareable review links for a Branch Arena topic */
+        get: operations["listArenaShareLinks"];
+        put?: never;
+        /** Create a time-limited, 4-digit access-code protected external review link */
+        post: operations["createArenaShareLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/share-links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Immediately revoke a shareable review link */
+        delete: operations["revokeArenaShareLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/arena/topics/{topicId}/guest-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List external reviewer guest pins and vote totals for a topic */
+        get: operations["listArenaGuestFeedback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/review/{token}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify a 4-digit access code and guest name for a shareable review link */
+        post: operations["verifyPublicReviewLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/review/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load sanitized read-only Branch Arena topic view for an authenticated guest reviewer */
+        get: operations["getPublicReviewTopic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/review/{token}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit an external guest pin comment when allowPins is enabled */
+        post: operations["createPublicReviewPin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/review/{token}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Idempotently toggle an external guest reviewer vote when allowVotes is enabled */
+        put: operations["togglePublicReviewVote"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List team bot members with live workload and spend counters */
+        get: operations["listTeamBots"];
+        put?: never;
+        /** Create a shared bot member in a team space */
+        post: operations["createTeamBot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bots/{botMemberId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a team bot member when no active jobs are running */
+        delete: operations["deleteTeamBot"];
+        options?: never;
+        head?: never;
+        /** Update a team bot member profile or pause/resume state */
+        patch: operations["updateTeamBot"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bot-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List async bot jobs with computed deterministic queue positions and blocked reasons */
+        get: operations["listBotJobs"];
+        put?: never;
+        /** Enqueue an async bot job sponsored by a human team member */
+        post: operations["createBotJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bot-jobs/{jobId}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a queued bot job after concurrency, dependency, and file-lane checks */
+        post: operations["startBotJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bot-jobs/{jobId}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Immediately cancel or yield an active or queued bot job and release its file lane lock */
+        post: operations["stopBotJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/bot-jobs/{jobId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run pre-PR re-validation and either record remote PR receipt or freeze a conflict handoff snapshot */
+        post: operations["completeBotJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/rule-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List rule proposals submitted for human maintainer review */
+        get: operations["listRuleProposals"];
+        put?: never;
+        /** Submit a rule change proposal instead of mutating protected rule files */
+        post: operations["createRuleProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/rule-proposals/{proposalId}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept or reject a pending rule proposal (human maintainer only) */
+        post: operations["decideRuleProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/{runId}/stages/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Reorder visual stages within a pipeline run */
+        patch: operations["reorderPipelineStages"];
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/proof-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trust Proof Cards for a team space */
+        get: operations["listTrustProofCards"];
+        put?: never;
+        /** Generate a heterogeneous dual-blind Trust Proof Card */
+        post: operations["generateTrustProofCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/proof-cards/{cardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a single Trust Proof Card */
+        get: operations["getTrustProofCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/doc-check/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List source-to-doc synchronization rules for a team space */
+        get: operations["listDocCheckRules"];
+        put?: never;
+        /** Create a source-to-doc synchronization rule */
+        post: operations["createDocCheckRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/doc-check/rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a source-to-doc synchronization rule */
+        delete: operations["deleteDocCheckRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/doc-check/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent Doc Check results for a team space */
+        get: operations["listDocCheckResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/pipelines/doc-check/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Doc Check lint, link validation, and source-to-doc gate */
+        post: operations["runDocCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List release gate and rollback ledger records */
+        get: operations["listReleases"];
+        put?: never;
+        /** Request a gated release awaiting human confirmation */
+        post: operations["createRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/releases/{releaseId}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a waiting release gate (human manager only) */
+        post: operations["decideRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{teamId}/releases/{releaseId}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Roll back an active release to a previous stable version (human manager only) */
+        post: operations["rollbackRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1696,7 +2539,7 @@ export interface components {
         /** @enum {string} */
         ArenaTopicStatus: "open" | "adopting" | "adopted" | "archived";
         /** @enum {string} */
-        ArenaCandidateStatus: "exploring" | "ready" | "adopted" | "eliminated";
+        ArenaCandidateStatus: "exploring" | "synthesizing" | "failed" | "ready" | "adopted" | "eliminated";
         /** @enum {string} */
         ArenaCleanupStatus: "none" | "cleaned" | "cleanup_failed";
         /** @enum {string} */
@@ -2115,6 +2958,11 @@ export interface components {
         ProxyActionClass: "read" | "write";
         SSHProxyExecRequest: {
             command: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            requesterHarness?: string;
+            /** Format: int32 */
+            timeoutSeconds?: number;
         };
         SSHProxyExecResponse: {
             /** Format: uuid */
@@ -2130,6 +2978,11 @@ export interface components {
         };
         SQLProxyQueryRequest: {
             sql: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            requesterHarness?: string;
+            /** Format: int32 */
+            timeoutSeconds?: number;
         };
         SQLProxyQueryResponse: {
             /** Format: uuid */
@@ -2154,6 +3007,11 @@ export interface components {
             imageTag?: string;
             /** Format: int32 */
             tailLines?: number;
+            /** Format: uuid */
+            workspaceId?: string;
+            requesterHarness?: string;
+            /** Format: int32 */
+            timeoutSeconds?: number;
         };
         ContainerProxyActionResponse: {
             /** Format: uuid */
@@ -2172,6 +3030,11 @@ export interface components {
             path: string;
             body?: string;
             contentType?: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            requesterHarness?: string;
+            /** Format: int32 */
+            timeoutSeconds?: number;
         };
         HTTPProxyResponse: {
             /** Format: uuid */
@@ -2190,7 +3053,7 @@ export interface components {
         /** @enum {string} */
         ProxyAuditKind: "ssh" | "sql" | "container" | "http_api" | "model_budget";
         /** @enum {string} */
-        ProxyAuditDecision: "allowed" | "acl_denied" | "approval_required" | "policy_blocked" | "source_unavailable" | "budget_exceeded";
+        ProxyAuditDecision: "allowed" | "acl_denied" | "approval_required" | "approval_granted" | "approval_rejected" | "approval_expired" | "policy_blocked" | "source_unavailable" | "budget_exceeded";
         ProxyAuditLog: {
             /** Format: uuid */
             id: string;
@@ -2404,6 +3267,9 @@ export interface components {
             handoffNote: string;
             dirtyDiffSummary: string;
             untrackedFiles: string[];
+            untrackedFileContents?: {
+                [key: string]: string;
+            };
             cachePaths: string[];
             sanitizedT3State: {
                 [key: string]: unknown;
@@ -2428,6 +3294,9 @@ export interface components {
             handoffNote?: string;
             dirtyDiffSummary?: string;
             untrackedFiles?: string[];
+            untrackedFileContents?: {
+                [key: string]: string;
+            };
             cachePaths?: string[];
             t3State?: {
                 [key: string]: unknown;
@@ -2499,6 +3368,7 @@ export interface components {
             clientKind: components["schemas"]["IDEClientKind"];
             /** Format: int32 */
             ttlMinutes?: number;
+            publicKey?: string;
         };
         CreateWorkspaceIDESessionResponse: {
             session: components["schemas"]["WorkspaceIDESession"];
@@ -2506,6 +3376,7 @@ export interface components {
             vscodeUri: string;
             cursorUri: string;
             jetbrainsUri: string;
+            sessionToken?: string;
             /** Format: date-time */
             expiresAt: string;
             zeroSecretVerified: boolean;
@@ -2578,6 +3449,10 @@ export interface components {
         QAPreviewListResponse: {
             items: components["schemas"]["QAPreviewCandidate"][];
         };
+        /** @enum {string} */
+        BugAIFixStatus: "none" | "queued" | "running" | "ready_for_retest" | "failed";
+        /** @enum {string} */
+        BugAIFixHarnessType: "claude_code" | "codex" | "t3_code";
         BugReport: {
             /** Format: uuid */
             id: string;
@@ -2600,6 +3475,24 @@ export interface components {
             annotationsJson: string;
             consoleErrorsJson: string;
             networkErrorsJson: string;
+            replayEventsJson: string;
+            /** Format: int32 */
+            replayDurationMs: number;
+            /** Format: int32 */
+            replayEventCount: number;
+            replaySummary: string;
+            aiFixStatus: components["schemas"]["BugAIFixStatus"];
+            aiFixBranch: string;
+            /** Format: uuid */
+            aiFixWorkspaceId?: string;
+            aiFixHarness: string;
+            aiFixPromptSummary: string;
+            aiFixPreviewUrl: string;
+            /** Format: uuid */
+            aiFixTriggeredByMemberId?: string;
+            aiFixTriggeredByName?: string;
+            /** Format: date-time */
+            aiFixTriggeredAt?: string;
             /** Format: int32 */
             taskSeqNumber: number;
             taskTitle: string;
@@ -2632,9 +3525,32 @@ export interface components {
             annotationsJson?: string;
             consoleErrorsJson?: string;
             networkErrorsJson?: string;
+            replayEventsJson?: string;
+        };
+        HandoffBugToAIFixRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            baseBranch?: string;
+            branchName?: string;
+            harnessType?: components["schemas"]["BugAIFixHarnessType"];
+            instructions?: string;
+            launchDesk?: boolean;
+            /** Format: uuid */
+            blueprintId?: string;
+        };
+        HandoffBugToAIFixResponse: {
+            bug: components["schemas"]["BugReport"];
+            task: components["schemas"]["TaskCard"];
+            branchName: string;
+            promptSummary: string;
+            workspace?: components["schemas"]["PersonalWorkspace"];
+        };
+        UpdateBugAIFixStatusRequest: {
+            status: components["schemas"]["BugAIFixStatus"];
+            previewUrl?: string;
         };
         /** @enum {string} */
-        PipelineStatus: "pending" | "running" | "passed" | "warning" | "failed";
+        PipelineStatus: "pending" | "running" | "waiting_approval" | "passed" | "warning" | "failed";
         /** @enum {string} */
         PipelineTriggerSource: "manual" | "arena_adopt" | "webhook" | "ci";
         PipelineStage: {
@@ -2769,9 +3685,1169 @@ export interface components {
             unsignedCommits: components["schemas"]["UnsignedCommit"][];
             message: string;
         };
+        /** @enum {string} */
+        ApprovalRequestStatus: "pending" | "approved" | "rejected" | "expired" | "executed";
+        /** @enum {string} */
+        ApprovalRequestKind: "ssh" | "sql" | "container" | "http";
+        /** @enum {string} */
+        ApprovalExecutionStatus: "" | "succeeded" | "failed" | "blocked";
+        ApprovalRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            resourceId?: string;
+            resourceName: string;
+            permissionNodePath: string;
+            kind: components["schemas"]["ApprovalRequestKind"];
+            /** Format: uuid */
+            requesterMemberId: string;
+            requesterName: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            requesterHarness: string;
+            actionSummary: string;
+            status: components["schemas"]["ApprovalRequestStatus"];
+            /** Format: int32 */
+            timeoutSeconds: number;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            decidedByMemberId?: string;
+            decidedByName?: string;
+            decisionNote: string;
+            /** Format: date-time */
+            decidedAt?: string;
+            /** Format: date-time */
+            executedAt?: string;
+            executionStatus: components["schemas"]["ApprovalExecutionStatus"];
+            executionResultJson: string;
+            canDecide: boolean;
+            canExecute: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ApprovalRequestListResponse: {
+            items: components["schemas"]["ApprovalRequest"][];
+        };
+        /** @enum {string} */
+        ApprovalDecision: "approve" | "reject";
+        DecideApprovalRequest: {
+            decision: components["schemas"]["ApprovalDecision"];
+            note?: string;
+        };
+        ApprovalExecutionResponse: {
+            approval: components["schemas"]["ApprovalRequest"];
+            sshResult?: components["schemas"]["SSHProxyExecResponse"];
+            sqlResult?: components["schemas"]["SQLProxyQueryResponse"];
+            containerResult?: components["schemas"]["ContainerProxyActionResponse"];
+            httpResult?: components["schemas"]["HTTPProxyResponse"];
+        };
+        ApprovalPendingResponse: {
+            /** @description Always "APPROVAL_REQUIRED" */
+            code: string;
+            message: string;
+            approvalRequest: components["schemas"]["ApprovalRequest"];
+        };
+        /** @enum {string} */
+        TriageInboxItemKind: "approval" | "snapshot" | "bug" | "rule_proposal" | "release_gate";
+        TriageInboxItem: {
+            id: string;
+            kind: components["schemas"]["TriageInboxItemKind"];
+            title: string;
+            subtitle: string;
+            status: string;
+            actionHint: string;
+            resourcePath?: string;
+            /** Format: uuid */
+            targetId: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            canApprove: boolean;
+        };
+        TriageInboxResponse: {
+            /** Format: int32 */
+            pendingApprovalsCount: number;
+            items: components["schemas"]["TriageInboxItem"][];
+        };
+        /** @enum {string} */
+        SkillshareTarget: "claude_code" | "codex" | "local_ide";
+        /** @enum {string} */
+        SkillshareAuditStatus: "unchecked" | "passed" | "warning" | "blocked";
+        /** @enum {string} */
+        SkillshareAuditRunStatus: "passed" | "warning" | "blocked";
+        /** @enum {string} */
+        SkillshareFindingSeverity: "block" | "warn";
+        SkillshareFinding: {
+            severity: components["schemas"]["SkillshareFindingSeverity"];
+            category: string;
+            target: string;
+            message: string;
+        };
+        SkillshareSkillItem: {
+            name: string;
+            path: string;
+            content: string;
+            sourceUrl?: string;
+        };
+        SkillshareHookItem: {
+            name: string;
+            event: string;
+            command: string;
+        };
+        SkillshareMCPDeclaration: {
+            name: string;
+            command?: string;
+            args?: string[];
+            url?: string;
+            env?: {
+                [key: string]: string;
+            };
+            headers?: {
+                [key: string]: string;
+            };
+        };
+        SkillshareManifest: {
+            skills?: components["schemas"]["SkillshareSkillItem"][];
+            hooks?: components["schemas"]["SkillshareHookItem"][];
+            mcpDeclarations?: components["schemas"]["SkillshareMCPDeclaration"][];
+        };
+        SkillshareConfig: {
+            /** Format: uuid */
+            id?: string;
+            configured: boolean;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            sourceDir: string;
+            targets: components["schemas"]["SkillshareTarget"][];
+            rulesReadonlyLocked: boolean;
+            manifest: components["schemas"]["SkillshareManifest"];
+            lastAuditStatus: components["schemas"]["SkillshareAuditStatus"];
+            lastAuditFindings: components["schemas"]["SkillshareFinding"][];
+            lastSyncedCommitSha: string;
+            /** Format: date-time */
+            lastSyncedAt?: string;
+            /** Format: uuid */
+            updatedByMemberId?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        UpsertSkillshareConfigRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            sourceDir: string;
+            targets: components["schemas"]["SkillshareTarget"][];
+            rulesReadonlyLocked: boolean;
+            manifest?: components["schemas"]["SkillshareManifest"];
+        };
+        AuditSkillshareRequest: {
+            sourceLabel?: string;
+            manifest?: components["schemas"]["SkillshareManifest"];
+            rawExternalText?: string;
+        };
+        SkillshareAuditRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            sourceLabel: string;
+            status: components["schemas"]["SkillshareAuditRunStatus"];
+            findings: components["schemas"]["SkillshareFinding"][];
+            /** Format: int32 */
+            blockedCount: number;
+            /** Format: int32 */
+            warningCount: number;
+            /** Format: uuid */
+            scannedByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SkillshareAuditListResponse: {
+            items: components["schemas"]["SkillshareAuditRun"][];
+        };
+        TriggerSkillshareSyncRequest: {
+            commitSha?: string;
+        };
+        SkillshareSyncResponse: {
+            config: components["schemas"]["SkillshareConfig"];
+            syncedTargets: components["schemas"]["SkillshareTarget"][];
+            rulesReadonlyLocked: boolean;
+            message: string;
+        };
+        /** @enum {string} */
+        ContextFreshnessDocKind: "rules" | "doc" | "feature_map";
+        /** @enum {string} */
+        ContextFreshnessStatus: "fresh" | "stale" | "broken";
+        /** @enum {string} */
+        WatchedSymbolKind: "file" | "route" | "symbol";
+        WatchedSymbol: {
+            kind: components["schemas"]["WatchedSymbolKind"];
+            ref: string;
+        };
+        ContextFreshnessDoc: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            docPath: string;
+            docKind: components["schemas"]["ContextFreshnessDocKind"];
+            verifiedAtCommitSha: string;
+            latestCommitSha: string;
+            status: components["schemas"]["ContextFreshnessStatus"];
+            /** Format: int32 */
+            lineCount: number;
+            /** Format: int32 */
+            lineBudget: number;
+            rulesOverBudget: boolean;
+            watchedSymbols: components["schemas"]["WatchedSymbol"][];
+            driftReasons: string[];
+            syncBranchName: string;
+            /** Format: date-time */
+            lastCheckedAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ContextFreshnessSummary: {
+            /** Format: int32 */
+            fresh: number;
+            /** Format: int32 */
+            stale: number;
+            /** Format: int32 */
+            broken: number;
+            /** Format: int32 */
+            rulesOverBudget: number;
+        };
+        /** @enum {string} */
+        RuleLintTargetLinter: "golangci_lint" | "eslint" | "custom_script";
+        /** @enum {string} */
+        RuleLintStatus: "proposed" | "applied" | "dismissed";
+        RuleLintDistillation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            docId?: string;
+            ruleText: string;
+            /** Format: int32 */
+            violationCount: number;
+            targetLinter: components["schemas"]["RuleLintTargetLinter"];
+            generatedLintSnippet: string;
+            /** Format: int32 */
+            promptLinesSaved: number;
+            status: components["schemas"]["RuleLintStatus"];
+            /** Format: uuid */
+            createdByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ContextFreshnessOverview: {
+            summary: components["schemas"]["ContextFreshnessSummary"];
+            docs: components["schemas"]["ContextFreshnessDoc"][];
+            distillations: components["schemas"]["RuleLintDistillation"][];
+        };
+        ScanContextFreshnessDocInput: {
+            docPath: string;
+            content: string;
+            verifiedAtCommitSha?: string;
+            /** Format: int32 */
+            lineBudget?: number;
+        };
+        ScanContextFreshnessRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            latestCommitSha?: string;
+            existingFiles?: string[];
+            deletedFilesSinceVerified?: string[];
+            changedFilesSinceVerified?: string[];
+            currentSymbols?: string[];
+            changedSymbolsSinceVerified?: string[];
+            currentRoutes?: string[];
+            changedRoutesSinceVerified?: string[];
+            sourceFiles?: {
+                [key: string]: string;
+            };
+            docs: components["schemas"]["ScanContextFreshnessDocInput"][];
+        };
+        SyncFreshnessDocRequest: {
+            createBranch?: boolean;
+            markVerified?: boolean;
+            docContent?: string;
+            latestCommitSha?: string;
+            baseBranch?: string;
+        };
+        SyncFreshnessDocResponse: {
+            doc: components["schemas"]["ContextFreshnessDoc"];
+            syncBranchName: string;
+            rulesUnlockedForBranch: boolean;
+            branchCreated: boolean;
+            message: string;
+        };
+        DistillRuleToLintRequest: {
+            /** Format: uuid */
+            docId?: string;
+            ruleText: string;
+            targetLinter: components["schemas"]["RuleLintTargetLinter"];
+            /** Format: int32 */
+            violationCount: number;
+        };
+        UpdateRuleLintDistillationRequest: {
+            status: components["schemas"]["RuleLintStatus"];
+        };
+        /** @enum {string} */
+        FileLaneMode: "soft" | "hard";
+        /** @enum {string} */
+        FileLaneCollisionSeverity: "warning" | "hard_block";
+        /** @enum {string} */
+        FileLaneCollisionStatus: "open" | "acknowledged" | "resolved";
+        /** @enum {string} */
+        FileLaneCollisionResolutionStatus: "acknowledged" | "resolved";
+        FileLaneClaim: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            workspaceId?: string;
+            /** Format: uuid */
+            memberId: string;
+            memberDisplayName: string;
+            /** Format: uuid */
+            taskId?: string;
+            branchName: string;
+            laneMode: components["schemas"]["FileLaneMode"];
+            paths: string[];
+            harnessType: string;
+            /** Format: date-time */
+            lastHeartbeatAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        FileLaneCollision: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            path: string;
+            /** Format: uuid */
+            activeClaimId: string;
+            /** Format: uuid */
+            collidingClaimId: string;
+            /** Format: uuid */
+            activeMemberId: string;
+            activeMemberDisplayName: string;
+            /** Format: uuid */
+            collidingMemberId: string;
+            collidingMemberDisplayName: string;
+            activeBranchName: string;
+            collidingBranchName: string;
+            severity: components["schemas"]["FileLaneCollisionSeverity"];
+            status: components["schemas"]["FileLaneCollisionStatus"];
+            avoidanceHint: string;
+            /** Format: uuid */
+            resolvedByMemberId?: string;
+            /** Format: date-time */
+            resolvedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        FileLaneOverviewResponse: {
+            claims: components["schemas"]["FileLaneClaim"][];
+            collisions: components["schemas"]["FileLaneCollision"][];
+        };
+        HeartbeatFileLaneRequest: {
+            /** Format: uuid */
+            workspaceId?: string;
+            /** Format: uuid */
+            taskId?: string;
+            branchName: string;
+            paths: string[];
+            harnessType?: string;
+            /** Format: int32 */
+            ttlSeconds?: number;
+        };
+        LockFileLaneRequest: {
+            /** Format: uuid */
+            workspaceId?: string;
+            /** Format: uuid */
+            taskId?: string;
+            branchName: string;
+            paths: string[];
+            harnessType?: string;
+            /** Format: int32 */
+            ttlMinutes?: number;
+            force?: boolean;
+        };
+        FileLaneMutationResponse: {
+            claim: components["schemas"]["FileLaneClaim"];
+            collisions: components["schemas"]["FileLaneCollision"][];
+            avoidancePrompts: string[];
+            hardBlocked: boolean;
+        };
+        ResolveFileLaneCollisionRequest: {
+            status: components["schemas"]["FileLaneCollisionResolutionStatus"];
+        };
+        /** @enum {string} */
+        SynthesisHarnessType: "claude_code" | "codex" | "t3_code";
+        /** @enum {string} */
+        ArenaSynthesisStatus: "synthesizing" | "ready" | "failed";
+        ArenaSynthesis: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            topicId: string;
+            /** Format: uuid */
+            resultCandidateId: string;
+            sourcePinIds: string[];
+            sourceCandidateIds: string[];
+            synthesisPrompt: string;
+            harnessType: components["schemas"]["SynthesisHarnessType"];
+            status: components["schemas"]["ArenaSynthesisStatus"];
+            /** Format: uuid */
+            createdByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ArenaSynthesisListResponse: {
+            items: components["schemas"]["ArenaSynthesis"][];
+        };
+        SynthesizeArenaCandidatesRequest: {
+            label: string;
+            pinIds: string[];
+            instructions?: string;
+            harnessType?: components["schemas"]["SynthesisHarnessType"];
+            launchDesk?: boolean;
+            /** Format: uuid */
+            blueprintId?: string;
+        };
+        ArenaSynthesisResponse: {
+            synthesis: components["schemas"]["ArenaSynthesis"];
+            candidate: components["schemas"]["ArenaCandidate"];
+            workspace?: components["schemas"]["PersonalWorkspace"];
+            sourcePins: components["schemas"]["ArenaPinComment"][];
+        };
+        ArenaShareLink: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            topicId: string;
+            label: string;
+            allowPins: boolean;
+            allowVotes: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            revoked: boolean;
+            /** Format: uuid */
+            createdByMemberId?: string;
+            /** Format: date-time */
+            lastAccessedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int32 */
+            guestPinCount: number;
+            /** Format: int32 */
+            guestVoteCount: number;
+        };
+        ArenaShareLinkListResponse: {
+            items: components["schemas"]["ArenaShareLink"][];
+        };
+        CreateArenaShareLinkRequest: {
+            label?: string;
+            /** Format: int32 */
+            ttlHours?: number;
+            accessCode?: string;
+            allowPins?: boolean;
+            allowVotes?: boolean;
+        };
+        CreateArenaShareLinkResponse: {
+            link: components["schemas"]["ArenaShareLink"];
+            shareToken: string;
+            sharePath: string;
+            accessCode: string;
+        };
+        ArenaGuestPin: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: uuid */
+            shareLinkId: string;
+            guestName: string;
+            /** Format: double */
+            xPct: number;
+            /** Format: double */
+            yPct: number;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ArenaGuestVoteSummary: {
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: int32 */
+            guestVoteCount: number;
+        };
+        ArenaGuestFeedbackResponse: {
+            pins: components["schemas"]["ArenaGuestPin"][];
+            voteTotals: components["schemas"]["ArenaGuestVoteSummary"][];
+        };
+        VerifyPublicReviewRequest: {
+            accessCode: string;
+            guestName: string;
+        };
+        VerifyPublicReviewResponse: {
+            guestToken: string;
+            guestName: string;
+            /** Format: date-time */
+            expiresAt: string;
+            allowPins: boolean;
+            allowVotes: boolean;
+            topicTitle: string;
+        };
+        PublicReviewArtifact: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            candidateId: string;
+            artifactType: components["schemas"]["PreviewArtifactType"];
+            status: components["schemas"]["PreviewArtifactStatus"];
+            previewUrl: string;
+            screenshotUrl: string;
+            commitSha: string;
+            platform: string;
+            screenshots: string[];
+            pixelDiffHeatmapUrl: string;
+            recordingUrl: string;
+            installBinaryUrl: string;
+            openapiDiffJson: string;
+            perfMetricsJson: string;
+            sampleResponseJson: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PublicReviewPin: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            candidateId: string;
+            authorDisplayName: string;
+            isGuest: boolean;
+            /** Format: double */
+            xPct: number;
+            /** Format: double */
+            yPct: number;
+            anchorPath: string;
+            body: string;
+            resolved: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PublicReviewCandidate: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            topicId: string;
+            memberDisplayName: string;
+            branchName: string;
+            label: string;
+            previewRouteSlug: string;
+            status: components["schemas"]["ArenaCandidateStatus"];
+            /** Format: int32 */
+            voteCount: number;
+            /** Format: int32 */
+            guestVoteCount: number;
+            callerVoted: boolean;
+            artifacts: components["schemas"]["PublicReviewArtifact"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PublicReviewTopicSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string;
+            baseBranch: string;
+            baseCommitSha: string;
+            status: components["schemas"]["ArenaTopicStatus"];
+            /** Format: uuid */
+            adoptedCandidateId?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PublicReviewTopicResponse: {
+            topic: components["schemas"]["PublicReviewTopicSummary"];
+            candidates: components["schemas"]["PublicReviewCandidate"][];
+            pins: components["schemas"]["PublicReviewPin"][];
+            allowPins: boolean;
+            allowVotes: boolean;
+            /** Format: date-time */
+            expiresAt: string;
+            guestName: string;
+        };
+        CreatePublicReviewPinRequest: {
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: double */
+            xPct?: number;
+            /** Format: double */
+            yPct?: number;
+            body: string;
+        };
+        TogglePublicReviewVoteRequest: {
+            /** Format: uuid */
+            candidateId: string;
+            voted: boolean;
+        };
+        PublicReviewVoteResponse: {
+            /** Format: uuid */
+            candidateId: string;
+            /** Format: int32 */
+            guestVoteCount: number;
+            callerVoted: boolean;
+        };
+        /** @enum {string} */
+        BotHarnessType: "claude_code" | "codex" | "openhands";
+        /** @enum {string} */
+        TeamBotStatus: "idle" | "running" | "paused";
+        /** @enum {string} */
+        AsyncAgentJobPriority: "urgent" | "high" | "normal" | "low";
+        /** @enum {string} */
+        AsyncAgentJobStatus: "queued" | "running" | "validating_pr" | "pr_opened" | "conflict_handoff" | "cancelled" | "failed";
+        /** @enum {string} */
+        CompleteBotJobOutcome: "pr_opened" | "conflict_handoff";
+        /** @enum {string} */
+        RuleProposalStatus: "pending" | "accepted" | "rejected";
+        /** @enum {string} */
+        RuleProposalDecision: "accept" | "reject";
+        TeamBotProfile: {
+            /** Format: uuid */
+            memberId: string;
+            /** Format: uuid */
+            teamId: string;
+            displayName: string;
+            slug: string;
+            harnessType: components["schemas"]["BotHarnessType"];
+            modelId: string;
+            status: components["schemas"]["TeamBotStatus"];
+            /** Format: int32 */
+            monthlyBudgetCents: number;
+            egressAllowlist: string[];
+            rulesReadonlyLocked: boolean;
+            /** Format: int32 */
+            maxConcurrentJobs: number;
+            /** Format: int32 */
+            runningJobCount: number;
+            /** Format: int32 */
+            queuedJobCount: number;
+            /** Format: int64 */
+            monthSpendCents: number;
+            /** Format: uuid */
+            createdByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TeamBotListResponse: {
+            items: components["schemas"]["TeamBotProfile"][];
+        };
+        CreateTeamBotRequest: {
+            displayName: string;
+            slug: string;
+            harnessType?: components["schemas"]["BotHarnessType"];
+            modelId?: string;
+            /** Format: int32 */
+            monthlyBudgetCents?: number;
+            egressAllowlist?: string[];
+            rulesReadonlyLocked?: boolean;
+            /** Format: int32 */
+            maxConcurrentJobs?: number;
+            roleIds?: string[];
+        };
+        UpdateTeamBotRequest: {
+            displayName?: string;
+            harnessType?: components["schemas"]["BotHarnessType"];
+            modelId?: string;
+            status?: components["schemas"]["TeamBotStatus"];
+            /** Format: int32 */
+            monthlyBudgetCents?: number;
+            egressAllowlist?: string[];
+            rulesReadonlyLocked?: boolean;
+            /** Format: int32 */
+            maxConcurrentJobs?: number;
+        };
+        AsyncAgentJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            botMemberId: string;
+            botDisplayName: string;
+            botSlug: string;
+            /** Format: uuid */
+            sponsorMemberId: string;
+            sponsorDisplayName: string;
+            /** Format: uuid */
+            taskId?: string;
+            /** Format: uuid */
+            bugId?: string;
+            /** Format: uuid */
+            repoId?: string;
+            title: string;
+            instructions: string;
+            baseBranch: string;
+            workingBranch: string;
+            priority: components["schemas"]["AsyncAgentJobPriority"];
+            /** Format: int32 */
+            queuePosition: number;
+            blockedReason: string;
+            /** Format: uuid */
+            dependsOnJobId?: string;
+            status: components["schemas"]["AsyncAgentJobStatus"];
+            statusDetail: string;
+            /** Format: int32 */
+            prNumber: number;
+            prUrl: string;
+            prCommitSha: string;
+            /** Format: uuid */
+            snapshotId?: string;
+            /** Format: uuid */
+            fileLaneClaimId?: string;
+            targetPaths: string[];
+            touchedPaths: string[];
+            ruleViolationBlocked: boolean;
+            egressPolicyApplied: boolean;
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            finishedAt?: string;
+            /** Format: uuid */
+            cancelledByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AsyncAgentJobListResponse: {
+            items: components["schemas"]["AsyncAgentJob"][];
+        };
+        CreateBotJobRequest: {
+            /** Format: uuid */
+            botMemberId: string;
+            /** Format: uuid */
+            taskId?: string;
+            /** Format: uuid */
+            bugId?: string;
+            /** Format: uuid */
+            repoId?: string;
+            title: string;
+            instructions?: string;
+            baseBranch?: string;
+            priority?: components["schemas"]["AsyncAgentJobPriority"];
+            /** Format: uuid */
+            dependsOnJobId?: string;
+            targetPaths?: string[];
+        };
+        StartBotJobRequest: {
+            createBranch?: boolean;
+        };
+        StopBotJobRequest: {
+            reason?: string;
+        };
+        CompleteBotJobRequest: {
+            /** Format: int32 */
+            prNumber?: number;
+            prUrl?: string;
+            prCommitSha?: string;
+            touchedPaths?: string[];
+            hasConflict?: boolean;
+            conflictDetail?: string;
+            dirtyDiffSummary?: string;
+            untrackedFiles?: string[];
+            statusDetail?: string;
+        };
+        CompleteBotJobResponse: {
+            outcome: components["schemas"]["CompleteBotJobOutcome"];
+            job: components["schemas"]["AsyncAgentJob"];
+            snapshot?: components["schemas"]["WorkspaceSnapshot"];
+        };
+        RuleProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            botMemberId?: string;
+            botDisplayName: string;
+            /** Format: uuid */
+            jobId?: string;
+            targetFile: string;
+            summary: string;
+            diffSnippet: string;
+            rationale: string;
+            status: components["schemas"]["RuleProposalStatus"];
+            /** Format: uuid */
+            decidedByMemberId?: string;
+            decidedByName: string;
+            decisionNote: string;
+            /** Format: date-time */
+            decidedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RuleProposalListResponse: {
+            items: components["schemas"]["RuleProposal"][];
+        };
+        CreateRuleProposalRequest: {
+            /** Format: uuid */
+            botMemberId?: string;
+            /** Format: uuid */
+            jobId?: string;
+            targetFile: string;
+            summary: string;
+            diffSnippet?: string;
+            rationale?: string;
+        };
+        DecideRuleProposalRequest: {
+            decision: components["schemas"]["RuleProposalDecision"];
+            note?: string;
+        };
+        ReorderPipelineStagesRequest: {
+            stageIds: string[];
+        };
+        /** @enum {string} */
+        BuilderEngine: "claude_code" | "codex" | "local_llm" | "human";
+        /** @enum {string} */
+        VerifierEngine: "claude_code" | "codex" | "local_llm";
+        /** @enum {string} */
+        TrustProofOverallStatus: "verified" | "attention_required" | "failed";
+        /** @enum {string} */
+        TrustProofCriterionStatus: "passed" | "failed" | "unverified";
+        TrustProofAcceptanceCriterion: {
+            name: string;
+            status: components["schemas"]["TrustProofCriterionStatus"];
+            detail: string;
+        };
+        TrustProofVisualContractSummary: {
+            kind: string;
+            previewUrl: string;
+            screenshotUrl: string;
+            hasOpenapiDiff: boolean;
+            /** Format: int32 */
+            breakingChanges: number;
+            openapiSummary: string;
+            perfSummary: string;
+        };
+        TrustProofQASignals: {
+            dcoStatus: string;
+            docCheckStatus: string;
+            freshnessStatus: string;
+            /** Format: int32 */
+            replayEventCount: number;
+            /** Format: int32 */
+            replayDurationMs: number;
+            replaySummary: string;
+        };
+        /** @enum {string} */
+        TrustProofRiskSeverity: "high" | "medium" | "low";
+        TrustProofRiskItem: {
+            severity: components["schemas"]["TrustProofRiskSeverity"];
+            title: string;
+            filePath: string;
+            /** Format: int32 */
+            line: number;
+            detail: string;
+        };
+        TrustProofUnverifiedScope: {
+            scope: string;
+            reason: string;
+        };
+        TrustProofCard: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            topicId?: string;
+            /** Format: uuid */
+            candidateId?: string;
+            /** Format: uuid */
+            pipelineRunId?: string;
+            branchName: string;
+            baseBranch: string;
+            commitSha: string;
+            /** Format: int32 */
+            prNumber: number;
+            builderEngine: components["schemas"]["BuilderEngine"];
+            verifierEngine: components["schemas"]["VerifierEngine"];
+            heterogeneousVerified: boolean;
+            fallbackSameOrigin: boolean;
+            verifierReadonly: boolean;
+            verifierEgressAllowlisted: boolean;
+            overallStatus: components["schemas"]["TrustProofOverallStatus"];
+            acceptanceCriteria: components["schemas"]["TrustProofAcceptanceCriterion"][];
+            visualContractSummary: components["schemas"]["TrustProofVisualContractSummary"];
+            qaSignals: components["schemas"]["TrustProofQASignals"];
+            topRisks: components["schemas"]["TrustProofRiskItem"][];
+            unverifiedScopes: components["schemas"]["TrustProofUnverifiedScope"][];
+            rawDiffSummary: string;
+            /** Format: int32 */
+            rawDiffLineCount: number;
+            diffTruncated: boolean;
+            /** Format: uuid */
+            generatedByMemberId?: string;
+            generatedByName: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TrustProofCardListResponse: {
+            items: components["schemas"]["TrustProofCard"][];
+        };
+        GenerateTrustProofCardRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            topicId?: string;
+            /** Format: uuid */
+            candidateId?: string;
+            /** Format: uuid */
+            pipelineRunId?: string;
+            /** Format: uuid */
+            bugId?: string;
+            branchName: string;
+            baseBranch?: string;
+            commitSha?: string;
+            /** Format: int32 */
+            prNumber?: number;
+            builderEngine: components["schemas"]["BuilderEngine"];
+            requestedVerifier?: components["schemas"]["VerifierEngine"];
+            availableEngines?: components["schemas"]["VerifierEngine"][];
+            acceptanceCriteria?: components["schemas"]["TrustProofAcceptanceCriterion"][];
+            risks?: components["schemas"]["TrustProofRiskItem"][];
+            unverifiedScopes?: components["schemas"]["TrustProofUnverifiedScope"][];
+            rawDiffSummary?: string;
+            /** Format: int32 */
+            rawDiffLineCount?: number;
+            diffTruncated?: boolean;
+            sourceUnavailable?: boolean;
+            visualContractSummary?: components["schemas"]["TrustProofVisualContractSummary"];
+        };
+        /** @enum {string} */
+        DocCheckEnforcement: "warn" | "block";
+        /** @enum {string} */
+        DocCheckStatus: "passed" | "warning" | "failed";
+        /** @enum {string} */
+        DocFreshnessStatus: "fresh" | "stale" | "broken" | "unknown";
+        DocCheckRule: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            name: string;
+            sourceGlob: string;
+            requiredDocGlobs: string[];
+            enforcement: components["schemas"]["DocCheckEnforcement"];
+            enabled: boolean;
+            /** Format: uuid */
+            createdByMemberId?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        DocCheckRuleListResponse: {
+            items: components["schemas"]["DocCheckRule"][];
+        };
+        CreateDocCheckRuleRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            name: string;
+            sourceGlob: string;
+            requiredDocGlobs: string[];
+            enforcement?: components["schemas"]["DocCheckEnforcement"];
+            enabled?: boolean;
+        };
+        DocCheckDocInput: {
+            path: string;
+            content: string;
+        };
+        DocCheckBrokenLink: {
+            docPath: string;
+            /** Format: int32 */
+            line: number;
+            target: string;
+            reason: string;
+        };
+        DocCheckLintIssue: {
+            docPath: string;
+            /** Format: int32 */
+            line: number;
+            ruleId: string;
+            severity: string;
+            message: string;
+        };
+        DocCheckMissingDocUpdate: {
+            ruleName: string;
+            sourceGlob: string;
+            matchedSources: string[];
+            requiredDocGlobs: string[];
+            enforcement: components["schemas"]["DocCheckEnforcement"];
+        };
+        DocCheckResult: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            runId?: string;
+            branchName: string;
+            commitSha: string;
+            enforcement: components["schemas"]["DocCheckEnforcement"];
+            status: components["schemas"]["DocCheckStatus"];
+            brokenLinks: components["schemas"]["DocCheckBrokenLink"][];
+            lintIssues: components["schemas"]["DocCheckLintIssue"][];
+            missingDocUpdates: components["schemas"]["DocCheckMissingDocUpdate"][];
+            freshnessStatus: components["schemas"]["DocFreshnessStatus"];
+            summary: string;
+            /** Format: uuid */
+            checkedByMemberId?: string;
+            /** Format: date-time */
+            checkedAt: string;
+            pipelineRun?: components["schemas"]["PipelineRun"];
+        };
+        DocCheckResultListResponse: {
+            items: components["schemas"]["DocCheckResult"][];
+        };
+        RunDocCheckRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            runId?: string;
+            branchName: string;
+            baseBranch?: string;
+            commitSha?: string;
+            enforcement?: components["schemas"]["DocCheckEnforcement"];
+            docs?: components["schemas"]["DocCheckDocInput"][];
+            changedFiles?: string[];
+            existingFiles?: string[];
+            unreachableExternalUrls?: string[];
+            freshnessStatus?: components["schemas"]["DocFreshnessStatus"];
+        };
+        /** @enum {string} */
+        ReleaseStatus: "waiting_approval" | "released" | "rejected" | "rolled_back";
+        /** @enum {string} */
+        ReleaseDecision: "approve" | "reject";
+        ReleaseRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            teamId: string;
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            pipelineRunId?: string;
+            targetEnvironment: string;
+            versionTag: string;
+            commitSha: string;
+            branchName: string;
+            imageOrArtifactRef: string;
+            status: components["schemas"]["ReleaseStatus"];
+            /** @description Whether this is the current released version for this team, repository and environment. */
+            isActive: boolean;
+            /** Format: uuid */
+            previousReleaseId?: string;
+            /** Format: uuid */
+            rolledBackToReleaseId?: string;
+            /** Format: uuid */
+            requestedByMemberId?: string;
+            requestedByName: string;
+            /** Format: uuid */
+            approvedByMemberId?: string;
+            approvedByName: string;
+            /** Format: date-time */
+            approvedAt?: string;
+            decisionNote: string;
+            /** Format: uuid */
+            rolledBackByMemberId?: string;
+            rolledBackByName: string;
+            /** Format: date-time */
+            rolledBackAt?: string;
+            rollbackReason: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        ReleaseRecordListResponse: {
+            items: components["schemas"]["ReleaseRecord"][];
+        };
+        CreateReleaseRequest: {
+            /** Format: uuid */
+            repoId?: string;
+            /** Format: uuid */
+            pipelineRunId?: string;
+            targetEnvironment: string;
+            versionTag: string;
+            commitSha: string;
+            branchName?: string;
+            imageOrArtifactRef: string;
+        };
+        DecideReleaseRequest: {
+            decision: components["schemas"]["ReleaseDecision"];
+            note?: string;
+        };
+        RollbackReleaseRequest: {
+            /** Format: uuid */
+            targetReleaseId?: string;
+            reason?: string;
+        };
+        RollbackReleaseResponse: {
+            rolledBack: components["schemas"]["ReleaseRecord"];
+            restored: components["schemas"]["ReleaseRecord"];
+        };
         Error: {
             /** @enum {string} */
-            code: "ACL_DENIED" | "APPROVAL_REQUIRED" | "CAPABILITY_DISABLED" | "DCO_CHECK_FAILED" | "POLICY_BLOCKED" | "BUDGET_EXCEEDED" | "SOURCE_UNAVAILABLE" | "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAUTHENTICATED" | "CONFLICT" | "LAST_OWNER_PROTECTED";
+            code: "ACL_DENIED" | "APPROVAL_REQUIRED" | "CAPABILITY_DISABLED" | "DCO_CHECK_FAILED" | "DOC_CHECK_FAILED" | "POLICY_BLOCKED" | "BUDGET_EXCEEDED" | "SOURCE_UNAVAILABLE" | "NOT_FOUND" | "INVALID_ARGUMENT" | "UNAUTHENTICATED" | "CONFLICT" | "LAST_OWNER_PROTECTED";
             message: string;
         };
     };
@@ -6417,6 +8493,15 @@ export interface operations {
                     "application/json": components["schemas"]["SSHProxyExecResponse"];
                 };
             };
+            /** @description High-risk operation queued for human approval */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPendingResponse"];
+                };
+            };
             /** @description Invalid command or resource kind mismatch */
             400: {
                 headers: {
@@ -6487,6 +8572,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SQLProxyQueryResponse"];
+                };
+            };
+            /** @description High-risk operation queued for human approval */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPendingResponse"];
                 };
             };
             /** @description Invalid SQL syntax or resource kind mismatch */
@@ -6561,6 +8655,15 @@ export interface operations {
                     "application/json": components["schemas"]["ContainerProxyActionResponse"];
                 };
             };
+            /** @description High-risk operation queued for human approval */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPendingResponse"];
+                };
+            };
             /** @description Invalid container action or resource kind mismatch */
             400: {
                 headers: {
@@ -6631,6 +8734,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPProxyResponse"];
+                };
+            };
+            /** @description High-risk operation queued for human approval */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPendingResponse"];
                 };
             };
             /** @description Invalid HTTP proxy request or resource kind mismatch */
@@ -7919,6 +10031,112 @@ export interface operations {
             };
         };
     };
+    openWorkspaceIDEBridgeTunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Upgraded to workspace-scoped bidirectional IDE SSH tunnel */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Upgrade header required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, expired, or revoked IDE bridge session token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Token not scoped to this workspace/team, ACL denied, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Workspace not running or tunnel target unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getIDEBridgeAuthorizedKeys: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active OpenSSH public keys (zero secrets) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid workspaceId */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     rotateRepoCIWebhookSecret: {
         parameters: {
             query?: never;
@@ -8268,6 +10486,168 @@ export interface operations {
             };
             /** @description Bug report not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    handoffBugToAIFix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                bugId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["HandoffBugToAIFixRequest"];
+            };
+        };
+        responses: {
+            /** @description Bug handed off to AI fix branch and optional My Desk workspace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffBugToAIFixResponse"];
+                };
+            };
+            /** @description Invalid AI fix handoff payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bug report, repository, or blueprint not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description AI fix is already running for this bug report */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Git, workspace, or database source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateBugAIFixStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                bugId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBugAIFixStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated bug report AI fix state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BugReport"];
+                };
+            };
+            /** @description Invalid status or preview URL */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bug report not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicting AI fix state transition */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8733,6 +11113,3653 @@ export interface operations {
                 };
             };
             /** @description Workspace or Coder backend unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listApprovalRequests: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ApprovalRequestStatus"];
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approval requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestListResponse"];
+                };
+            };
+            /** @description Invalid approval status filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getApprovalRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approval request detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Approval request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    decideApprovalRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated approval request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequest"];
+                };
+            };
+            /** @description Invalid decision payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, bot forbidden, self-approval forbidden, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Approval request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Approval request already decided or expired (fail-closed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    executeApprovalRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved operation executed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalExecutionResponse"];
+                };
+            };
+            /** @description Invalid stored execution payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, policy blocked, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Approval request or managed resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Approval request not approved, already executed, or expired (fail-closed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Target proxy backend, sealer, or database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTeamTriageInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unified triage inbox */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageInboxResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSkillshareConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team skillshare configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillshareConfig"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    upsertSkillshareConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertSkillshareConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved skillshare configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillshareConfig"];
+                };
+            };
+            /** @description Invalid sourceDir, targets, or repository reference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, capability disabled, or blocked by security audit (POLICY_BLOCKED) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    auditSkillshareBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditSkillshareRequest"];
+            };
+        };
+        responses: {
+            /** @description Persisted skillshare security audit run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillshareAuditRun"];
+                };
+            };
+            /** @description Invalid audit payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listSkillshareAudits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Skillshare audit history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillshareAuditListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    triggerSkillshareSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TriggerSkillshareSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated skillshare config and synced target summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillshareSyncResponse"];
+                };
+            };
+            /** @description Invalid sync request or no skillshare config saved */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, capability disabled, or blocked by security audit (POLICY_BLOCKED) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database, git adapter, or sealer unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getContextFreshnessOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Context freshness overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextFreshnessOverview"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    scanContextFreshness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanContextFreshnessRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated context freshness overview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextFreshnessOverview"];
+                };
+            };
+            /** @description Invalid scan request or docPath */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    syncFreshnessDoc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                docId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SyncFreshnessDocRequest"];
+            };
+        };
+        responses: {
+            /** @description Freshness sync branch and document bookmark state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncFreshnessDocResponse"];
+                };
+            };
+            /** @description Invalid sync parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Context freshness document not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Git adapter, sealer, or database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    distillRuleToLint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DistillRuleToLintRequest"];
+            };
+        };
+        responses: {
+            /** @description Created rule-to-lint distillation */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleLintDistillation"];
+                };
+            };
+            /** @description Invalid rule distillation request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Referenced docId not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateRuleLintDistillation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                distillationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRuleLintDistillationRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated rule-to-lint distillation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleLintDistillation"];
+                };
+            };
+            /** @description Invalid status update */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Distillation record not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listFileLanes: {
+        parameters: {
+            query?: {
+                branchName?: string;
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active file-lane claims and collisions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileLaneOverviewResponse"];
+                };
+            };
+            /** @description Invalid branchName filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    heartbeatFileLane: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HeartbeatFileLaneRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated soft file-lane claim, detected collisions, and avoidance prompts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileLaneMutationResponse"];
+                };
+            };
+            /** @description Invalid branchName, paths, or taskId */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, workspace ownership mismatch, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    lockFileLane: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockFileLaneRequest"];
+            };
+        };
+        responses: {
+            /** @description Exclusive hard file-lane claim acquired */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileLaneMutationResponse"];
+                };
+            };
+            /** @description Invalid branchName, paths, or taskId */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, workspace ownership mismatch, force denied, or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Overlapping exclusive hard lane lock held by another member or branch */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    releaseFileLane: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                claimId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File-lane claim released */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description File-lane claim not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resolveFileLaneCollision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                collisionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveFileLaneCollisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated collision record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileLaneCollision"];
+                };
+            };
+            /** @description Invalid resolution status */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Collision not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listArenaSyntheses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Topic hybrid syntheses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaSynthesisListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    synthesizeArenaCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SynthesizeArenaCandidatesRequest"];
+            };
+        };
+        responses: {
+            /** @description Synthesized hybrid candidate and synthesis provenance */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaSynthesisResponse"];
+                };
+            };
+            /** @description Invalid synthesis request, pinIds, or fewer than 2 distinct candidates */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic is closed or conflicting branch/workspace budget */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Git, workspace, or database backend unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listArenaShareLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Topic shareable review links */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaShareLinkListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createArenaShareLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateArenaShareLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Created share link with one-time plaintext share token and 4-digit access code */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateArenaShareLinkResponse"];
+                };
+            };
+            /** @description Invalid TTL or 4-digit access code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeArenaShareLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Share link revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic or share link not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listArenaGuestFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description External guest feedback summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArenaGuestFeedbackResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    verifyPublicReviewLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyPublicReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Scoped ephemeral guest review bearer token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyPublicReviewResponse"];
+                };
+            };
+            /** @description Invalid guestName or accessCode format */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Incorrect 4-digit access code */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Review link not found, revoked, expired, or disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Review link temporarily locked after repeated failed attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPublicReviewTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sanitized public review topic detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReviewTopicResponse"];
+                };
+            };
+            /** @description Missing, invalid, or expired guest bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Guest token scope mismatch */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Review link not found, revoked, expired, or disabled */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createPublicReviewPin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePublicReviewPinRequest"];
+            };
+        };
+        responses: {
+            /** @description Created guest pin comment */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReviewPin"];
+                };
+            };
+            /** @description Invalid candidateId, coordinates, or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, invalid, or expired guest bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Guest pinning disabled or token scope mismatch */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Review link or candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Candidate is eliminated */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    togglePublicReviewVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TogglePublicReviewVoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated guest vote tally */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReviewVoteResponse"];
+                };
+            };
+            /** @description Invalid candidateId or vote payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing, invalid, or expired guest bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Guest voting disabled or token scope mismatch */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Review link or candidate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Topic closed or candidate eliminated */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listTeamBots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Team bot profiles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamBotListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createTeamBot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTeamBotRequest"];
+            };
+        };
+        responses: {
+            /** @description Created team bot profile */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamBotProfile"];
+                };
+            };
+            /** @description Invalid bot configuration or egress host */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bot slug already exists in team */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteTeamBot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                botMemberId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bot deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Team bot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bot has active running or validating_pr jobs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateTeamBot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                botMemberId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTeamBotRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated team bot profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamBotProfile"];
+                };
+            };
+            /** @description Invalid update payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Team bot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description State conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listBotJobs: {
+        parameters: {
+            query?: {
+                botMemberId?: string;
+                status?: components["schemas"]["AsyncAgentJobStatus"];
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bot jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAgentJobListResponse"];
+                };
+            };
+            /** @description Invalid filter parameter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createBotJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBotJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Enqueued bot job */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAgentJob"];
+                };
+            };
+            /** @description Invalid job payload or cross-team reference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, capability disabled, or protected rule path blocked (POLICY_BLOCKED) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bot member not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bot is paused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bot monthly budget exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    startBotJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartBotJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Running bot job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAgentJob"];
+                };
+            };
+            /** @description Invalid start request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Job or bot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Job not queued, bot paused, concurrency full, dependency incomplete, or hard file lane conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Bot monthly budget exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or Git source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    stopBotJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StopBotJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Cancelled bot job */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncAgentJob"];
+                };
+            };
+            /** @description Invalid stop request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Job already terminal */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    completeBotJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteBotJobRequest"];
+            };
+        };
+        responses: {
+            /** @description PR receipt persisted or conflict handoff snapshot frozen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompleteBotJobResponse"];
+                };
+            };
+            /** @description Missing/invalid PR receipt or touched paths */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, capability disabled, or protected rule write blocked (POLICY_BLOCKED) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Job not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Job cancelled, terminal, or linked task reassigned */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listRuleProposals: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["RuleProposalStatus"];
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule proposals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleProposalListResponse"];
+                };
+            };
+            /** @description Invalid status filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createRuleProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRuleProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Created rule proposal */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleProposal"];
+                };
+            };
+            /** @description Invalid targetFile, summary, or reference ID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, capability disabled, or secret detected (POLICY_BLOCKED) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    decideRuleProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRuleProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Decided rule proposal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleProposal"];
+                };
+            };
+            /** @description Invalid decision payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rule proposal not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rule proposal already decided */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    reorderPipelineStages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderPipelineStagesRequest"];
+            };
+        };
+        responses: {
+            /** @description Reordered pipeline run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRun"];
+                };
+            };
+            /** @description Invalid stage permutation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Pipeline run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listTrustProofCards: {
+        parameters: {
+            query?: {
+                candidateId?: string;
+                pipelineRunId?: string;
+                branchName?: string;
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trust proof cards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustProofCardListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    generateTrustProofCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateTrustProofCardRequest"];
+            };
+        };
+        responses: {
+            /** @description Generated Trust Proof Card */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustProofCard"];
+                };
+            };
+            /** @description Invalid proof card input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Referenced resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTrustProofCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                cardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trust Proof Card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrustProofCard"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Trust proof card not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listDocCheckRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Doc check rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocCheckRuleListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createDocCheckRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDocCheckRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created doc check rule */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocCheckRule"];
+                };
+            };
+            /** @description Invalid doc check rule */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteDocCheckRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rule not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listDocCheckResults: {
+        parameters: {
+            query?: {
+                branchName?: string;
+                runId?: string;
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Doc check results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocCheckResultListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    runDocCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunDocCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Doc Check result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocCheckResult"];
+                };
+            };
+            /** @description Invalid doc check payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Pipeline run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listReleases: {
+        parameters: {
+            query?: {
+                targetEnvironment?: string;
+                status?: components["schemas"]["ReleaseStatus"];
+            };
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Release records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseRecordListResponse"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    createRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Release gate record created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseRecord"];
+                };
+            };
+            /** @description Invalid release request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or capability disabled */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Referenced pipeline run or repo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Linked pipeline run has failed stage */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    decideRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                releaseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Decided release record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseRecord"];
+                };
+            };
+            /** @description Invalid release decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied, bot forbidden, or self-approval blocked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Release record not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Release already decided or linked pipeline has failed stage */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    rollbackRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                teamId: string;
+                releaseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RollbackReleaseRequest"];
+            };
+        };
+        responses: {
+            /** @description Rollback completed with immutable restored release record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollbackReleaseResponse"];
+                };
+            };
+            /** @description Invalid rollback request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Access denied or bot forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Release record not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Release not active or no previous stable release available */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Database or authorization source unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

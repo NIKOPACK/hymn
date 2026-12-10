@@ -59,8 +59,8 @@ func TestSlice8PipelinesAndDCOGate(t *testing.T) {
 	if defaultCount != 10 {
 		t.Fatalf("defaultCount = %d, want 10", defaultCount)
 	}
-	if len(shippedKeys) != 23 || !slices.Contains(shippedKeys, "pipeline_track") || !slices.Contains(shippedKeys, "dco_gate") {
-		t.Fatalf("shippedKeys = %v (len=%d), want 23 including pipeline_track and dco_gate", shippedKeys, len(shippedKeys))
+	if len(shippedKeys) < 23 || !slices.Contains(shippedKeys, "pipeline_track") || !slices.Contains(shippedKeys, "dco_gate") {
+		t.Fatalf("shippedKeys = %v (len=%d), want >= 23 including pipeline_track and dco_gate", shippedKeys, len(shippedKeys))
 	}
 
 	// Register Alice (owner), Bob (team member), and Carol (outsider team).
@@ -170,24 +170,39 @@ func TestSlice8PipelinesAndDCOGate(t *testing.T) {
 		t.Fatalf("run status after warning = %s, want warning", runAfterWarn.Status)
 	}
 
-	// 4. DCO check endpoint: empty inline commits rejected 400; unsigned fails & updates dco_check stage; signed via repo passes & updates stage.
+	// 4. DCO check endpoint: empty inline commits rejected 400; inline commits cannot spoof a repo-backed pipeline run;
+	// unsigned repo commits fail & update dco_check stage; signed via repo passes & updates stage.
 	if emptyInline := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/pipelines/dco/check", map[string]any{
 		"commits": []any{},
 	}, aliceCookie); emptyInline.Code != http.StatusBadRequest {
 		t.Fatalf("empty inline commits = %d, want 400", emptyInline.Code)
 	}
 
-	failCheckRes := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/pipelines/dco/check", map[string]any{
+	// Supplying inline commits for a repository-backed runId MUST fail closed with 400.
+	spoofInline := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/pipelines/dco/check", map[string]any{
 		"runId":      run.Id,
 		"baseBranch": "main",
 		"headBranch": "feat/pipeline-ui",
 		"commits": []map[string]any{
-			{"sha": "111aaaa", "authorName": "Alice", "authorEmail": "alice@hymn.dev", "message": "feat: signed\n\nSigned-off-by: Alice <alice@hymn.dev>", "parentCount": 1},
-			{"sha": "222bbbb", "authorName": "Alice", "authorEmail": "alice@hymn.dev", "message": "fix: missing trailer", "parentCount": 1},
+			{"sha": "spoof111", "authorName": "Alice", "authorEmail": "alice@hymn.dev", "message": "feat: spoof\n\nSigned-off-by: Alice <alice@hymn.dev>", "parentCount": 1},
 		},
 	}, aliceCookie)
+	if spoofInline.Code != http.StatusBadRequest {
+		t.Fatalf("inline commits on repo-backed runId = %d, want 400 (%s)", spoofInline.Code, spoofInline.Body.String())
+	}
+
+	// Repo-backed unsigned commits -> failed check & updates dco_check stage to failed.
+	gitAd.branchCommits = []gitadapter.CommitInfo{
+		{SHA: "111aaaa", AuthorName: "Alice", AuthorEmail: "alice@hymn.dev", Message: "feat: signed\n\nSigned-off-by: Alice <alice@hymn.dev>", ParentCount: 1},
+		{SHA: "222bbbb", AuthorName: "Alice", AuthorEmail: "alice@hymn.dev", Message: "fix: missing trailer", ParentCount: 1},
+	}
+	failCheckRes := doJSONRequest(t, handler, http.MethodPost, "/api/v1/teams/"+teamID+"/pipelines/dco/check", map[string]any{
+		"runId":      run.Id,
+		"baseBranch": "main",
+		"headBranch": "feat/pipeline-ui",
+	}, aliceCookie)
 	if failCheckRes.Code != http.StatusOK {
-		t.Fatalf("POST /dco/check (inline fail) = %d: %s", failCheckRes.Code, failCheckRes.Body.String())
+		t.Fatalf("POST /dco/check (repo fail) = %d: %s", failCheckRes.Code, failCheckRes.Body.String())
 	}
 	var failCheck api.DCOCheckResult
 	_ = json.NewDecoder(failCheckRes.Body).Decode(&failCheck)

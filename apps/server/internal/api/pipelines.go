@@ -22,14 +22,86 @@ const (
 	maxPipelineMetaBytes = 64 * 1024
 )
 
-func defaultPipelineStages() []store.CreatePipelineStageParams {
-	return []store.CreatePipelineStageParams{
-		{StageKey: "checkout", Label: "Checkout", Position: 0, Status: string(PipelineStatusPending)},
-		{StageKey: "build_preview", Label: "Build Preview", Position: 1, Status: string(PipelineStatusPending)},
-		{StageKey: "tests", Label: "Tests", Position: 2, Status: string(PipelineStatusPending)},
-		{StageKey: "dco_check", Label: "DCO Check", Position: 3, Status: string(PipelineStatusPending)},
-		{StageKey: "ready", Label: "Ready", Position: 4, Status: string(PipelineStatusPending)},
+func systemStageCapability(key string) (string, bool) {
+	switch key {
+	case "dco_check":
+		return "dco_gate", true
+	case "doc_check":
+		return "doc_check", true
+	case "trust_proof":
+		return "trust_proof_card", true
+	case "release_approval":
+		return "release_gate_rollback", true
+	default:
+		return "", false
 	}
+}
+
+func (s *Server) authorizeManualStage(ctx context.Context, teamID, userID string) (int, Error) {
+	enabled, err := s.repo.IsCapabilityEnabled(ctx, teamID, "release_gate_rollback")
+	if err != nil {
+		return http.StatusServiceUnavailable, Error{Code: SOURCEUNAVAILABLE, Message: "unable to check release gate"}
+	}
+	if !enabled {
+		return http.StatusOK, Error{}
+	}
+	_, status, errBody := s.authorizeTeamAction(ctx, teamID, userID, "/team/delivery", acl.ActionManage)
+	return status, errBody
+}
+
+func (s *Server) defaultPipelineStagesForTeam(ctx context.Context, teamID string) ([]store.CreatePipelineStageParams, error) {
+	stages := []store.CreatePipelineStageParams{
+		{StageKey: "checkout", Label: "Checkout", Status: string(PipelineStatusPending)},
+		{StageKey: "build_preview", Label: "Build Preview", Status: string(PipelineStatusPending)},
+		{StageKey: "tests", Label: "Tests", Status: string(PipelineStatusPending)},
+		{StageKey: "dco_check", Label: "DCO Check", Status: string(PipelineStatusPending)},
+	}
+
+	docEnabled, err := s.repo.IsCapabilityEnabled(ctx, teamID, "doc_check")
+	if err != nil {
+		return nil, err
+	}
+	if docEnabled {
+		stages = append(stages, store.CreatePipelineStageParams{
+			StageKey: "doc_check",
+			Label:    "Doc Check",
+			Status:   string(PipelineStatusPending),
+		})
+	}
+
+	proofEnabled, err := s.repo.IsCapabilityEnabled(ctx, teamID, "trust_proof_card")
+	if err != nil {
+		return nil, err
+	}
+	if proofEnabled {
+		stages = append(stages, store.CreatePipelineStageParams{
+			StageKey: "trust_proof",
+			Label:    "Trust Proof",
+			Status:   string(PipelineStatusPending),
+		})
+	}
+
+	releaseEnabled, err := s.repo.IsCapabilityEnabled(ctx, teamID, "release_gate_rollback")
+	if err != nil {
+		return nil, err
+	}
+	if releaseEnabled {
+		stages = append(stages, store.CreatePipelineStageParams{
+			StageKey: "release_approval",
+			Label:    "Release Gate",
+			Status:   string(PipelineStatusPending),
+		})
+	}
+
+	stages = append(stages, store.CreatePipelineStageParams{
+		StageKey: "ready",
+		Label:    "Ready",
+		Status:   string(PipelineStatusPending),
+	})
+	for idx := range stages {
+		stages[idx].Position = int32(idx)
+	}
+	return stages, nil
 }
 
 // ListTeamPipelines lists visual pipeline runs for a team space.
@@ -136,8 +208,14 @@ func (s *Server) CreatePipelineRun(ctx context.Context, request CreatePipelineRu
 		rawConfigYAML = *request.Body.RawConfigYaml
 	}
 
-	stages := defaultPipelineStages()
+	var stages []store.CreatePipelineStageParams
 	if request.Body.Stages != nil && len(*request.Body.Stages) > 0 {
+		if st, e := s.authorizeManualStage(ctx, teamID, user.ID); st != http.StatusOK {
+			if st == http.StatusServiceUnavailable {
+				return CreatePipelineRun503JSONResponse(e), nil
+			}
+			return CreatePipelineRun403JSONResponse(e), nil
+		}
 		if len(*request.Body.Stages) > 20 {
 			return CreatePipelineRun400JSONResponse{Code: INVALIDARGUMENT, Message: "stages must not exceed 20 entries"}, nil
 		}
@@ -160,6 +238,15 @@ func (s *Server) CreatePipelineRun(ctx context.Context, request CreatePipelineRu
 					return CreatePipelineRun400JSONResponse{Code: INVALIDARGUMENT, Message: "invalid stage status"}, nil
 				}
 				stStatus = string(*st.Status)
+			}
+			if capKey, isGate := systemStageCapability(key); isGate && stStatus != string(PipelineStatusPending) {
+				gateEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, capKey)
+				if capErr != nil {
+					return CreatePipelineRun503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "unable to verify gate capability"}, nil
+				}
+				if gateEnabled {
+					return CreatePipelineRun400JSONResponse{Code: INVALIDARGUMENT, Message: "system-managed stages must start pending"}, nil
+				}
 			}
 			summary := ""
 			if st.Summary != nil {
@@ -194,6 +281,12 @@ func (s *Server) CreatePipelineRun(ctx context.Context, request CreatePipelineRu
 			})
 		}
 		stages = custom
+	} else {
+		var defErr error
+		stages, defErr = s.defaultPipelineStagesForTeam(ctx, teamID)
+		if defErr != nil {
+			return CreatePipelineRun503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to verify capabilities"}, nil
+		}
 	}
 
 	created, err := s.repo.CreatePipelineRun(ctx, store.CreatePipelineRunParams{
@@ -263,6 +356,33 @@ func (s *Server) UpdatePipelineStage(ctx context.Context, request UpdatePipeline
 
 	if request.Body == nil {
 		return UpdatePipelineStage400JSONResponse{Code: INVALIDARGUMENT, Message: "request body is required"}, nil
+	}
+	run, err := s.repo.GetPipelineRun(ctx, teamID, request.RunId.String())
+	if errors.Is(err, store.ErrNotFound) {
+		return UpdatePipelineStage404JSONResponse{Code: NOTFOUND, Message: "pipeline run not found"}, nil
+	}
+	if err != nil {
+		return UpdatePipelineStage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
+	}
+	for _, stage := range run.Stages {
+		if stage.ID != request.StageId.String() {
+			continue
+		}
+		if capKey, isGate := systemStageCapability(stage.StageKey); isGate {
+			gateEnabled, capErr := s.repo.IsCapabilityEnabled(ctx, teamID, capKey)
+			if capErr != nil {
+				return UpdatePipelineStage503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "unable to verify gate capability"}, nil
+			}
+			if gateEnabled {
+				return UpdatePipelineStage403JSONResponse{Code: ACLDENIED, Message: "this stage is updated by its dedicated gate"}, nil
+			}
+		}
+	}
+	if st, e := s.authorizeManualStage(ctx, teamID, user.ID); st != http.StatusOK {
+		if st == http.StatusServiceUnavailable {
+			return UpdatePipelineStage503JSONResponse(e), nil
+		}
+		return UpdatePipelineStage403JSONResponse(e), nil
 	}
 
 	params := store.UpdatePipelineStageParams{
@@ -381,6 +501,8 @@ func (s *Server) RunDCOCheck(ctx context.Context, request RunDCOCheckRequestObje
 	}
 
 	runID := ""
+	runRepoID := ""
+	commitSHA := ""
 	if request.Body.RunId != nil {
 		runID = request.Body.RunId.String()
 		runRec, runErr := s.repo.GetPipelineRun(ctx, teamID, runID)
@@ -390,12 +512,33 @@ func (s *Server) RunDCOCheck(ctx context.Context, request RunDCOCheckRequestObje
 			}
 			return RunDCOCheck503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 		}
-		if headBranch == "" && runRec.BranchName != "" {
+		if headBranch != "" && runRec.BranchName != "" && headBranch != runRec.BranchName {
+			return RunDCOCheck400JSONResponse{Code: INVALIDARGUMENT, Message: "headBranch does not match pipeline run branch"}, nil
+		}
+		if request.Body.BaseBranch != nil && strings.TrimSpace(*request.Body.BaseBranch) != "" && runRec.BaseBranch != "" && baseBranch != runRec.BaseBranch {
+			return RunDCOCheck400JSONResponse{Code: INVALIDARGUMENT, Message: "baseBranch does not match pipeline run baseBranch"}, nil
+		}
+		if request.Body.RepoId != nil && runRec.RepoID != "" && request.Body.RepoId.String() != runRec.RepoID {
+			return RunDCOCheck400JSONResponse{Code: INVALIDARGUMENT, Message: "repoId does not match pipeline run repository"}, nil
+		}
+		if runRec.RepoID != "" && request.Body.Commits != nil {
+			return RunDCOCheck400JSONResponse{Code: INVALIDARGUMENT, Message: "inline commits cannot override repository-backed pipeline run"}, nil
+		}
+		if runRec.BranchName != "" {
 			headBranch = runRec.BranchName
 		}
-		if request.Body.BaseBranch == nil && runRec.BaseBranch != "" {
+		if runRec.BaseBranch != "" {
 			baseBranch = runRec.BaseBranch
 		}
+		runRepoID = runRec.RepoID
+		commitSHA = runRec.CommitSHA
+	}
+
+	effectiveRepoID := ""
+	if request.Body.RepoId != nil {
+		effectiveRepoID = request.Body.RepoId.String()
+	} else if request.Body.Commits == nil && runRepoID != "" {
+		effectiveRepoID = runRepoID
 	}
 
 	repoID := ""
@@ -434,8 +577,8 @@ func (s *Server) RunDCOCheck(ctx context.Context, request RunDCOCheckRequestObje
 				ParentCount: parentCount,
 			})
 		}
-	case request.Body.RepoId != nil:
-		repoID = request.Body.RepoId.String()
+	case effectiveRepoID != "":
+		repoID = effectiveRepoID
 		if headBranch == "" {
 			return RunDCOCheck400JSONResponse{Code: INVALIDARGUMENT, Message: "headBranch is required when checking a repository"}, nil
 		}
@@ -453,7 +596,13 @@ func (s *Server) RunDCOCheck(ctx context.Context, request RunDCOCheckRequestObje
 		if decErr != nil {
 			return RunDCOCheck503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to decrypt repository access token"}, nil
 		}
-		gitCommits, gitErr := s.gitAdapter.ListBranchCommits(ctx, toAdapterRepo(repoRec), token, baseBranch, headBranch)
+		if commitSHA == "" {
+			commitSHA, repoErr = s.gitAdapter.GetHeadCommitSHA(ctx, toAdapterRepo(repoRec), token, headBranch)
+			if repoErr != nil || commitSHA == "" {
+				return RunDCOCheck503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "unable to resolve branch head"}, nil
+			}
+		}
+		gitCommits, gitErr := s.gitAdapter.ListBranchCommits(ctx, toAdapterRepo(repoRec), token, baseBranch, commitSHA)
 		if gitErr != nil {
 			slog.WarnContext(ctx, "dco branch commit lookup failed", "team_id", teamID, "repo_id", repoRec.ID, "branch", headBranch, "error", gitErr)
 			return RunDCOCheck503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "upstream git provider unavailable"}, nil
@@ -477,6 +626,7 @@ func (s *Server) RunDCOCheck(ctx context.Context, request RunDCOCheckRequestObje
 	unsignedJSONBytes, _ := json.Marshal(dcoRes.UnsignedCommits)
 
 	saved, err := s.repo.CreateDCOCheckResult(ctx, store.CreateDCOCheckResultParams{
+		CommitSHA:           commitSHA,
 		TeamID:              teamID,
 		RepoID:              repoID,
 		RunID:               runID,

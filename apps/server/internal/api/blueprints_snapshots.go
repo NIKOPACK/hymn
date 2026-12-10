@@ -2,14 +2,12 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -91,23 +89,31 @@ func toAPIWorkspaceSnapshot(rec store.WorkspaceSnapshotRecord) WorkspaceSnapshot
 	if stripped == nil {
 		stripped = []string{}
 	}
+	var untrackedContents *map[string]string
+	if len(rec.UntrackedFileContentsJSON) > 0 {
+		var parsed map[string]string
+		if err := json.Unmarshal(rec.UntrackedFileContentsJSON, &parsed); err == nil && len(parsed) > 0 {
+			untrackedContents = &parsed
+		}
+	}
 	return WorkspaceSnapshot{
-		Id:                  parseOpenAPIUUID(rec.ID),
-		TeamId:              parseOpenAPIUUID(rec.TeamID),
-		SourceWorkspaceId:   parseOptionalOpenAPIUUID(rec.SourceWorkspaceID),
-		CreatorMemberId:     parseOpenAPIUUID(rec.CreatorMemberID),
-		RecipientMemberId:   parseOptionalOpenAPIUUID(rec.RecipientMemberID),
-		BranchName:          rec.BranchName,
-		CommitSha:           rec.CommitSHA,
-		HandoffNote:         rec.HandoffNote,
-		DirtyDiffSummary:    rec.DirtyDiffSummary,
-		UntrackedFiles:      untracked,
-		CachePaths:          caches,
-		SanitizedT3State:    state,
-		StrippedSecretPaths: stripped,
-		SizeBytes:           rec.SizeBytes,
-		Status:              WorkspaceSnapshotStatus(rec.Status),
-		CreatedAt:           rec.CreatedAt,
+		Id:                    parseOpenAPIUUID(rec.ID),
+		TeamId:                parseOpenAPIUUID(rec.TeamID),
+		SourceWorkspaceId:     parseOptionalOpenAPIUUID(rec.SourceWorkspaceID),
+		CreatorMemberId:       parseOpenAPIUUID(rec.CreatorMemberID),
+		RecipientMemberId:     parseOptionalOpenAPIUUID(rec.RecipientMemberID),
+		BranchName:            rec.BranchName,
+		CommitSha:             rec.CommitSHA,
+		HandoffNote:           rec.HandoffNote,
+		DirtyDiffSummary:      rec.DirtyDiffSummary,
+		UntrackedFiles:        untracked,
+		UntrackedFileContents: untrackedContents,
+		CachePaths:            caches,
+		SanitizedT3State:      state,
+		StrippedSecretPaths:   stripped,
+		SizeBytes:             rec.SizeBytes,
+		Status:                WorkspaceSnapshotStatus(rec.Status),
+		CreatedAt:             rec.CreatedAt,
 	}
 }
 
@@ -507,6 +513,10 @@ func (s *Server) CreateWorkspaceSnapshot(ctx context.Context, request CreateWork
 	if request.Body.UntrackedFiles != nil {
 		untracked = *request.Body.UntrackedFiles
 	}
+	var untrackedContents map[string]string
+	if request.Body.UntrackedFileContents != nil {
+		untrackedContents = *request.Body.UntrackedFileContents
+	}
 	var caches []string
 	if request.Body.CachePaths != nil {
 		caches = *request.Body.CachePaths
@@ -517,31 +527,53 @@ func (s *Server) CreateWorkspaceSnapshot(ctx context.Context, request CreateWork
 	}
 
 	sanitized, sanErr := workspace.SanitizeSnapshotPayload(workspace.SanitizeSnapshotInput{
-		DirtyDiffSummary: derefString(request.Body.DirtyDiffSummary),
-		UntrackedFiles:   untracked,
-		CachePaths:       caches,
-		T3StateJSON:      t3Bytes,
-		SizeBytes:        sizeBytes,
+		DirtyDiffSummary:      derefString(request.Body.DirtyDiffSummary),
+		UntrackedFiles:        untracked,
+		UntrackedFileContents: untrackedContents,
+		CachePaths:            caches,
+		T3StateJSON:           t3Bytes,
+		SizeBytes:             sizeBytes,
 	})
 	if sanErr != nil {
 		return CreateWorkspaceSnapshot400JSONResponse{Code: INVALIDARGUMENT, Message: sanErr.Error()}, nil
 	}
 
+	var sanitizedT3State any
+	if len(sanitized.SanitizedT3StateJSON) > 0 {
+		_ = json.Unmarshal(sanitized.SanitizedT3StateJSON, &sanitizedT3State)
+	}
+	commitSHA := strings.TrimSpace(derefString(request.Body.CommitSha))
+	handoffNote := strings.TrimSpace(derefString(request.Body.HandoffNote))
+	if _, bundleErr := workspace.EncodeSnapshotRestoreBundle(workspace.SnapshotRestoreBundle{
+		SnapshotID:            "f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+		BranchName:            branchName,
+		CommitSHA:             commitSHA,
+		HandoffNote:           handoffNote,
+		DirtyDiffSummary:      sanitized.DirtyDiffSummary,
+		UntrackedFiles:        sanitized.UntrackedFiles,
+		UntrackedFileContents: sanitized.UntrackedFileContents,
+		CachePaths:            sanitized.CachePaths,
+		SanitizedT3State:      sanitizedT3State,
+	}); bundleErr != nil {
+		return CreateWorkspaceSnapshot400JSONResponse{Code: INVALIDARGUMENT, Message: bundleErr.Error()}, nil
+	}
+
 	created, err := s.repo.CreateWorkspaceSnapshot(ctx, store.CreateWorkspaceSnapshotParams{
-		TeamID:               teamID,
-		SourceWorkspaceID:    sourceWSID,
-		CreatorMemberID:      member.ID,
-		RecipientMemberID:    recipientID,
-		BranchName:           branchName,
-		CommitSHA:            strings.TrimSpace(derefString(request.Body.CommitSha)),
-		HandoffNote:          strings.TrimSpace(derefString(request.Body.HandoffNote)),
-		DirtyDiffSummary:     sanitized.DirtyDiffSummary,
-		UntrackedFiles:       sanitized.UntrackedFiles,
-		CachePaths:           sanitized.CachePaths,
-		SanitizedT3StateJSON: sanitized.SanitizedT3StateJSON,
-		StrippedSecretPaths:  sanitized.StrippedSecretPaths,
-		SizeBytes:            sanitized.SizeBytes,
-		Status:               string(WorkspaceSnapshotStatusReady),
+		TeamID:                    teamID,
+		SourceWorkspaceID:         sourceWSID,
+		CreatorMemberID:           member.ID,
+		RecipientMemberID:         recipientID,
+		BranchName:                branchName,
+		CommitSHA:                 commitSHA,
+		HandoffNote:               handoffNote,
+		DirtyDiffSummary:          sanitized.DirtyDiffSummary,
+		UntrackedFiles:            sanitized.UntrackedFiles,
+		UntrackedFileContentsJSON: sanitized.UntrackedFileContentsJSON,
+		CachePaths:                sanitized.CachePaths,
+		SanitizedT3StateJSON:      sanitized.SanitizedT3StateJSON,
+		StrippedSecretPaths:       sanitized.StrippedSecretPaths,
+		SizeBytes:                 sanitized.SizeBytes,
+		Status:                    string(WorkspaceSnapshotStatusReady),
 	})
 	if err != nil {
 		return CreateWorkspaceSnapshot503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
@@ -582,6 +614,7 @@ func (s *Server) CloneWorkspaceSnapshot(ctx context.Context, request CloneWorksp
 
 	blueprintID := ""
 	blueprintPreset := ""
+	var bpRec *store.WorkspaceBlueprintRecord
 	cpu := int32(2000)
 	mem := int32(2048)
 	idle := int32(30)
@@ -600,6 +633,8 @@ func (s *Server) CloneWorkspaceSnapshot(ctx context.Context, request CloneWorksp
 					return CloneWorkspaceSnapshot503JSONResponse{Code: bpCode, Message: bpMsg}, nil
 				}
 			}
+			bpCopy := bp
+			bpRec = &bpCopy
 			blueprintPreset = bp.RolePreset
 			cpu = bp.CPUMillicores
 			mem = bp.MemoryMB
@@ -646,22 +681,54 @@ func (s *Server) CloneWorkspaceSnapshot(ctx context.Context, request CloneWorksp
 		}
 	}
 
-	ws, sleptIDs, errCode, errMsg, launchStatus := s.provisionAndStartWorkspace(
-		ctx,
-		provisionWorkspaceOptions{
-			TeamID:               teamID,
-			MemberID:             member.ID,
-			RepoID:               repoID,
-			BlueprintID:          blueprintID,
-			BlueprintPreset:      blueprintPreset,
-			ClonedFromSnapshotID: snap.ID,
-			Name:                 wsName,
-			BranchName:           branchName,
-			CPUMillicores:        cpu,
-			MemoryMB:             mem,
-			IdleTimeoutMinutes:   idle,
-		},
-	)
+	var snapContents map[string]string
+	if len(snap.UntrackedFileContentsJSON) > 0 {
+		_ = json.Unmarshal(snap.UntrackedFileContentsJSON, &snapContents)
+	}
+	var snapT3State any
+	if len(snap.SanitizedT3StateJSON) > 0 {
+		_ = json.Unmarshal(snap.SanitizedT3StateJSON, &snapT3State)
+	}
+	bundleB64, bundleErr := workspace.EncodeSnapshotRestoreBundle(workspace.SnapshotRestoreBundle{
+		SnapshotID:            snap.ID,
+		BranchName:            branchName,
+		CommitSHA:             snap.CommitSHA,
+		HandoffNote:           snap.HandoffNote,
+		DirtyDiffSummary:      snap.DirtyDiffSummary,
+		UntrackedFiles:        snap.UntrackedFiles,
+		UntrackedFileContents: snapContents,
+		CachePaths:            snap.CachePaths,
+		SanitizedT3State:      snapT3State,
+	})
+	if bundleErr != nil {
+		return CloneWorkspaceSnapshot400JSONResponse{Code: INVALIDARGUMENT, Message: bundleErr.Error()}, nil
+	}
+
+	opts := provisionWorkspaceOptions{
+		TeamID:               teamID,
+		MemberID:             member.ID,
+		RepoID:               repoID,
+		BlueprintID:          blueprintID,
+		BlueprintPreset:      blueprintPreset,
+		ClonedFromSnapshotID: snap.ID,
+		SnapshotCommitSHA:    snap.CommitSHA,
+		SnapshotBundleB64:    bundleB64,
+		Name:                 wsName,
+		BranchName:           branchName,
+		CPUMillicores:        cpu,
+		MemoryMB:             mem,
+		IdleTimeoutMinutes:   idle,
+	}
+	if bpRec != nil {
+		opts.BlueprintLanguageStacks = bpRec.LanguageStacks
+		opts.BlueprintExposedPorts = bpRec.ExposedPorts
+		if len(bpRec.AIToolsJSON) > 0 {
+			opts.BlueprintAIToolsJSON = string(bpRec.AIToolsJSON)
+		}
+		opts.BlueprintSharedCachePaths = bpRec.SharedCachePaths
+	}
+
+	ws, sleptIDs, errCode, errMsg, launchStatus := s.provisionAndStartWorkspace(ctx, opts)
 	if launchStatus != http.StatusCreated {
 		switch launchStatus {
 		case http.StatusConflict:
@@ -698,9 +765,9 @@ func (s *Server) resolveCallerAuthorizedResourcePaths(ctx context.Context, teamI
 	}
 	authorized := make([]string, 0, len(resources))
 	for _, res := range resources {
-		nodePath := res.PermissionNodePath
+		nodePath := strings.TrimSpace(res.PermissionNodePath)
 		if nodePath == "" {
-			nodePath = "/team/resources"
+			continue
 		}
 		dec, checkErr := s.aclEngine.Check(ctx, teamID, memberID, acl.Node{Path: nodePath}, acl.ActionUse)
 		if dec.Reason == acl.ReasonSourceUnavailable {
@@ -875,6 +942,15 @@ func (s *Server) CreateWorkspaceIDESession(ctx context.Context, request CreateWo
 		return CreateWorkspaceIDESession400JSONResponse{Code: INVALIDARGUMENT, Message: "ttlMinutes must be between 15 and 480"}, nil
 	}
 
+	cleanPublicKey := ""
+	if request.Body.PublicKey != nil {
+		pk, pkErr := validateOpenSSHPublicKey(*request.Body.PublicKey)
+		if pkErr != nil {
+			return CreateWorkspaceIDESession400JSONResponse{Code: INVALIDARGUMENT, Message: pkErr.Error()}, nil
+		}
+		cleanPublicKey = pk
+	}
+
 	ws, err := s.repo.GetPersonalWorkspace(ctx, teamID, request.WorkspaceId.String())
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -886,46 +962,58 @@ func (s *Server) CreateWorkspaceIDESession(ctx context.Context, request CreateWo
 		return CreateWorkspaceIDESession403JSONResponse{Code: ACLDENIED, Message: "only workspace owner or team owner may open IDE bridge"}, nil
 	}
 
-	tokenBuf := make([]byte, 32)
-	if _, randErr := rand.Read(tokenBuf); randErr != nil {
-		return CreateWorkspaceIDESession503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to generate bridge token"}, nil
+	// Issue a Hymn-owned, strictly workspace-scoped 256-bit bridge token.
+	// Never mint or expose Coder user/service-account API tokens.
+	sessionToken, tokErr := generateIDEBridgeToken()
+	if tokErr != nil {
+		return CreateWorkspaceIDESession503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "failed to generate workspace IDE bridge token"}, nil
 	}
-	sum := sha256.Sum256(tokenBuf)
+
+	sum := sha256.Sum256([]byte(sessionToken))
 	tokenHash := hex.EncodeToString(sum[:])
 	expiresAt := time.Now().UTC().Add(time.Duration(ttlMinutes) * time.Minute)
 
 	rec, err := s.repo.CreateWorkspaceIDESession(ctx, store.CreateWorkspaceIDESessionParams{
-		TeamID:      teamID,
-		WorkspaceID: ws.ID,
-		MemberID:    member.ID,
-		ClientKind:  string(request.Body.ClientKind),
-		TokenHash:   tokenHash,
-		ExpiresAt:   expiresAt,
+		TeamID:          teamID,
+		WorkspaceID:     ws.ID,
+		MemberID:        member.ID,
+		ClientKind:      string(request.Body.ClientKind),
+		TokenHash:       tokenHash,
+		ExternalTokenID: "",
+		SSHPublicKey:    cleanPublicKey,
+		ExpiresAt:       expiresAt,
 	})
 	if err != nil {
 		return CreateWorkspaceIDESession503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
 
-	target := strings.TrimSpace(ws.ExternalWorkspaceID)
-	if target == "" {
-		target = ws.ID
+	shortID := ws.ID
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
 	}
-	escapedTarget := url.QueryEscape(target)
-	escapedHost := url.QueryEscape(s.domain)
+	hostAlias := "hymn-" + shortID
+	tunnelURL := fmt.Sprintf("%s/api/v1/teams/%s/workspaces/%s/ide-bridge/tunnel", controlPlaneOriginURL(s.domain), teamID, ws.ID)
+	sshCommand := fmt.Sprintf(
+		"HYMN_IDE_TOKEN=%s ssh -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ProxyCommand=\"hymn ide-tunnel --url %s\" coder@%s",
+		sessionToken,
+		tunnelURL,
+		hostAlias,
+	)
 
 	return CreateWorkspaceIDESession201JSONResponse{
 		Session:            toAPIWorkspaceIDESession(rec),
-		SshCommand:         fmt.Sprintf("coder ssh %s -- -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new", target),
-		VscodeUri:          fmt.Sprintf("vscode://coder.coder-remote/open?owner=me&workspace=%s&url=%s", escapedTarget, escapedHost),
-		CursorUri:          fmt.Sprintf("cursor://coder.coder-remote/open?owner=me&workspace=%s&url=%s", escapedTarget, escapedHost),
-		JetbrainsUri:       fmt.Sprintf("jetbrains-gateway://connect#type=coder&workspace=%s", escapedTarget),
+		SessionToken:       &sessionToken,
+		SshCommand:         sshCommand,
+		VscodeUri:          fmt.Sprintf("vscode://vscode-remote/ssh-remote+%s/home/coder/workspace", hostAlias),
+		CursorUri:          fmt.Sprintf("cursor://vscode-remote/ssh-remote+%s/home/coder/workspace", hostAlias),
+		JetbrainsUri:       fmt.Sprintf("jetbrains-gateway://connect#type=ssh&host=%s&user=coder&projectPath=/home/coder/workspace", hostAlias),
 		ExpiresAt:          rec.ExpiresAt,
 		ZeroSecretVerified: true,
 		MountedSecretPaths: []string{},
 	}, nil
 }
 
-// RevokeWorkspaceIDESession revokes an active local IDE bridge session.
+// RevokeWorkspaceIDESession revokes an active local IDE bridge session and severs any live tunnels.
 func (s *Server) RevokeWorkspaceIDESession(ctx context.Context, request RevokeWorkspaceIDESessionRequestObject) (RevokeWorkspaceIDESessionResponseObject, error) {
 	user, status, errBody := s.authenticate(ctx)
 	if status != http.StatusOK {
@@ -962,5 +1050,7 @@ func (s *Server) RevokeWorkspaceIDESession(ctx context.Context, request RevokeWo
 		}
 		return RevokeWorkspaceIDESession503JSONResponse{Code: SOURCEUNAVAILABLE, Message: "database unavailable"}, nil
 	}
+	// Immediately sever any active live tunnel connections bound to this session.
+	s.ideBridgeHub.Revoke(revoked.ID)
 	return RevokeWorkspaceIDESession200JSONResponse(toAPIWorkspaceIDESession(revoked)), nil
 }
