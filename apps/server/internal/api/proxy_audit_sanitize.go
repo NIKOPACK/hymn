@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hymn-dev/hymn/apps/server/internal/replay"
 	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/sqlast"
 )
 
@@ -192,5 +193,5 @@ func sanitizeAuditError(errMsg string) string {
 	}
 	scrubbed := auditBearerRegex.ReplaceAllString(trimmed, "$1 [REDACTED]")
 	scrubbed = auditSecretKVRegex.ReplaceAllString(scrubbed, "$1$2[REDACTED]")
-	return scrubbed
+	return replay.ScrubLogText(scrubbed)
 }
