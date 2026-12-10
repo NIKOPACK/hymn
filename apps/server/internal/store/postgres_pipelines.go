@@ -195,6 +195,13 @@ func (r *PostgresRepository) UpdatePipelineStage(ctx context.Context, params Upd
 
 	qtx := r.queries.WithTx(tx)
 
+	if _, err := qtx.GetPipelineRunForUpdate(ctx, sqlcdb.GetPipelineRunForUpdateParams{
+		TeamID: parsedTeamID,
+		ID:     parsedRunID,
+	}); err != nil {
+		return PipelineRunRecord{}, mapDBError(err)
+	}
+
 	existing, err := qtx.GetPipelineStageForTeam(ctx, sqlcdb.GetPipelineStageForTeamParams{
 		TeamID: parsedTeamID,
 		RunID:  parsedRunID,
@@ -284,7 +291,7 @@ func (r *PostgresRepository) UpdatePipelineStageByKey(ctx context.Context, param
 
 	qtx := r.queries.WithTx(tx)
 
-	if _, err := qtx.GetPipelineRun(ctx, sqlcdb.GetPipelineRunParams{
+	if _, err := qtx.GetPipelineRunForUpdate(ctx, sqlcdb.GetPipelineRunForUpdateParams{
 		TeamID: parsedTeamID,
 		ID:     parsedRunID,
 	}); err != nil {
@@ -350,6 +357,7 @@ func (r *PostgresRepository) CreateDCOCheckResult(ctx context.Context, params Cr
 	}
 
 	row, err := r.queries.CreateDCOCheckResult(ctx, sqlcdb.CreateDCOCheckResultParams{
+		CommitSha:           params.CommitSHA,
 		TeamID:              parsedTeamID,
 		RepoID:              repoUUID,
 		RunID:               runUUID,
@@ -420,6 +428,7 @@ func toPipelineRunRecord(row sqlcdb.HymnPipelineRun, stages []PipelineStageRecor
 
 func toDCOCheckResultRecord(row sqlcdb.HymnDcoCheckResult) DCOCheckResultRecord {
 	return DCOCheckResultRecord{
+		CommitSHA:           row.CommitSha,
 		ID:                  formatUUID(row.ID),
 		TeamID:              formatUUID(row.TeamID),
 		RepoID:              formatUUID(row.RepoID),

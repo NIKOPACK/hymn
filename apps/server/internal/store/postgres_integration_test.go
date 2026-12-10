@@ -12,8 +12,12 @@ import (
 	"github.com/hymn-dev/hymn/apps/server/internal/acl"
 	"github.com/hymn-dev/hymn/apps/server/internal/auth"
 	"github.com/hymn-dev/hymn/apps/server/internal/capability"
+	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/sqlast"
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/sqlproxy"
 	"github.com/hymn-dev/hymn/apps/server/internal/store"
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -814,7 +818,7 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 		t.Fatalf("ListProxyAuditLogs() = %+v, err = %v", auditLogs, err)
 	}
 
-	if _, err := repo.InsertModelUsage(ctx, store.CreateModelUsageParams{
+	usageRow, err := repo.InsertModelUsage(ctx, store.CreateModelUsageParams{
 		TeamID:       team.ID,
 		MemberID:     team.CurrentMemberID,
 		ModelName:    "claude-sonnet-4",
@@ -822,12 +826,12 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 		InputTokens:  1200,
 		OutputTokens: 300,
 		CostCents:    45,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("InsertModelUsage() error = %v", err)
 	}
-	now := time.Now().UTC()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	budgetSum, err := repo.GetModelBudgetSummary(ctx, team.ID, monthStart, now.Add(-1*time.Minute))
+	monthStart := time.Date(usageRow.CreatedAt.Year(), usageRow.CreatedAt.Month(), 1, 0, 0, 0, 0, time.UTC)
+	budgetSum, err := repo.GetModelBudgetSummary(ctx, team.ID, monthStart, usageRow.CreatedAt.Add(-time.Minute))
 	if err != nil || budgetSum.UsedCents != 45 || budgetSum.CurrentRPM != 1 {
 		t.Fatalf("GetModelBudgetSummary() = %+v, err = %v", budgetSum, err)
 	}
@@ -1169,4 +1173,1274 @@ func TestPostgresRepositoryAndACLIntegration(t *testing.T) {
 	if err != nil || len(listedRuns) != 1 || listedRuns[0].ID != runRec.ID {
 		t.Fatalf("ListPipelineRuns() = %+v, err = %v", listedRuns, err)
 	}
+
+	// v0.2 Review Hardening: DeletePermissionNode returns ErrNodeInUse while subtree binds a resource,
+	// atomic budget enforcement never exceeds monthlyBudgetCents under concurrency, and concurrent pipeline
+	// stage updates serialize cleanly under GetPipelineRunForUpdate.
+	guardNode, err := repo.CreatePermissionNode(ctx, store.CreatePermissionNodeParams{
+		TeamID:   team.ID,
+		Path:     "/team/resources/restrict-guard",
+		Name:     "Restrict Guard",
+		NodeKind: "folder",
+	})
+	if err != nil {
+		t.Fatalf("CreatePermissionNode(guard) err = %v", err)
+	}
+	boundRes, err := repo.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+		TeamID:            team.ID,
+		ParentNodePath:    guardNode.Path,
+		Name:              "pg-restrict-db",
+		Kind:              "sql",
+		TargetHost:        "db.internal",
+		TargetPort:        5432,
+		TargetUser:        "app",
+		TargetDatabase:    "app",
+		PolicyJSON:        `{"readOnly":true}`,
+		EncryptedSecret:   "sealed",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateManagedResource() err = %v", err)
+	}
+	if err := repo.DeletePermissionNode(ctx, team.ID, guardNode.ID); !errors.Is(err, store.ErrNodeInUse) {
+		t.Fatalf("DeletePermissionNode(in-use) err = %v, want ErrNodeInUse", err)
+	}
+	if err := repo.DeleteManagedResource(ctx, team.ID, boundRes.ID); err != nil {
+		t.Fatalf("DeleteManagedResource() err = %v", err)
+	}
+
+	// Concurrent RecordTeamModelUsageAtomic respects monthly budget cap on hymn.team_model_configs.
+	if _, err := pool.Exec(ctx, `DELETE FROM hymn.model_usage_ledger WHERE team_id = $1`, team.ID); err != nil {
+		t.Fatalf("clear usage ledger: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO hymn.team_model_configs (team_id, monthly_budget_cents, rpm_limit)
+		VALUES ($1, 500, 100)
+		ON CONFLICT (team_id) DO UPDATE
+		SET monthly_budget_cents = EXCLUDED.monthly_budget_cents,
+		    rpm_limit = EXCLUDED.rpm_limit
+	`, team.ID); err != nil {
+		t.Fatalf("update budget cap: %v", err)
+	}
+	var allowedBudgetCount int
+	var exceededBudgetCount int
+	var budgetMu sync.Mutex
+	var budgetWG sync.WaitGroup
+	for range 8 {
+		budgetWG.Add(1)
+		go func() {
+			defer budgetWG.Done()
+			res, recErr := repo.RecordTeamModelUsageAtomic(ctx, store.RecordModelUsageAtomicParams{
+				TeamID:         team.ID,
+				MemberID:       team.CurrentMemberID,
+				ModelName:      "claude-sonnet-4",
+				ProviderKind:   "litellm_gateway",
+				InputTokens:    100,
+				OutputTokens:   50,
+				CostCents:      200,
+				MonthStart:     time.Date(time.Now().UTC().Year(), time.Now().UTC().Month(), 1, 0, 0, 0, 0, time.UTC),
+				RPMWindowStart: time.Now().UTC().Add(-1 * time.Minute),
+			})
+			if recErr != nil {
+				t.Errorf("RecordTeamModelUsageAtomic() err = %v", recErr)
+				return
+			}
+			budgetMu.Lock()
+			if res.Exceeded {
+				exceededBudgetCount++
+			} else {
+				allowedBudgetCount++
+			}
+			budgetMu.Unlock()
+		}()
+	}
+	budgetWG.Wait()
+	if allowedBudgetCount != 2 || exceededBudgetCount != 6 {
+		t.Fatalf("concurrent atomic budget allowed=%d exceeded=%d, want 2/6 (cap=500, step=200)", allowedBudgetCount, exceededBudgetCount)
+	}
+
+	// Concurrent UpdatePipelineStage updates serialize cleanly under GetPipelineRunForUpdate (failed wins over passed).
+	for round := range 5 {
+		raceRun, createErr := repo.CreatePipelineRun(ctx, store.CreatePipelineRunParams{
+			TeamID:              team.ID,
+			RepoID:              repoRec.ID,
+			BranchName:          fmt.Sprintf("feat/pg-race-%d", round),
+			BaseBranch:          "main",
+			CommitSHA:           fmt.Sprintf("race%04d", round),
+			TriggeredByMemberID: team.CurrentMemberID,
+			Stages: []store.CreatePipelineStageParams{
+				{StageKey: "checkout", Label: "Checkout", Position: 0, Status: "passed"},
+				{StageKey: "tests", Label: "Tests", Position: 1, Status: "running"},
+				{StageKey: "dco_check", Label: "DCO Check", Position: 2, Status: "running"},
+			},
+		})
+		if createErr != nil {
+			t.Fatalf("CreatePipelineRun(race %d) err = %v", round, createErr)
+		}
+		startCh := make(chan struct{})
+		var stageWG sync.WaitGroup
+		stageWG.Add(2)
+		go func() {
+			defer stageWG.Done()
+			<-startCh
+			if _, upErr := repo.UpdatePipelineStage(ctx, store.UpdatePipelineStageParams{
+				TeamID:    team.ID,
+				RunID:     raceRun.ID,
+				StageID:   raceRun.Stages[1].ID,
+				Status:    "passed",
+				HasStatus: true,
+			}); upErr != nil {
+				t.Errorf("concurrent UpdatePipelineStage(passed) err = %v", upErr)
+			}
+		}()
+		go func() {
+			defer stageWG.Done()
+			<-startCh
+			if _, upErr := repo.UpdatePipelineStage(ctx, store.UpdatePipelineStageParams{
+				TeamID:    team.ID,
+				RunID:     raceRun.ID,
+				StageID:   raceRun.Stages[2].ID,
+				Status:    "failed",
+				HasStatus: true,
+			}); upErr != nil {
+				t.Errorf("concurrent UpdatePipelineStage(failed) err = %v", upErr)
+			}
+		}()
+		close(startCh)
+		stageWG.Wait()
+
+		finalRun, getErr := repo.GetPipelineRun(ctx, team.ID, raceRun.ID)
+		if getErr != nil {
+			t.Fatalf("GetPipelineRun(race %d) err = %v", round, getErr)
+		}
+		if finalRun.Status != "failed" || finalRun.Stages[1].Status != "passed" || finalRun.Stages[2].Status != "failed" {
+			t.Fatalf("race %d lost stage status rollup: run=%s stages=%+v", round, finalRun.Status, finalRun.Stages)
+		}
+	}
+
+	// Real PostgreSQL 17 sqlproxy.PgxExecutor read-only transaction enforcement + provenance masking end-to-end.
+	if _, err := pool.Exec(ctx, `
+		DROP TABLE IF EXISTS public.hymn_sqlproxy_test_users;
+		CREATE TABLE public.hymn_sqlproxy_test_users (
+			id SERIAL PRIMARY KEY,
+			email TEXT NOT NULL,
+			password_hash TEXT NOT NULL,
+			phone TEXT NOT NULL
+		);
+		INSERT INTO public.hymn_sqlproxy_test_users (email, password_hash, phone)
+		VALUES ('alice@hymn.dev', 'super-secret-hash-1', '+1-555-0199');
+	`); err != nil {
+		t.Fatalf("create sqlproxy test table: %v", err)
+	}
+	defer func() {
+		_, _ = pool.Exec(context.Background(), `DROP TABLE IF EXISTS public.hymn_sqlproxy_test_users`)
+	}()
+
+	sealer, err := crypto.NewAESGCMSealer("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=")
+	if err != nil {
+		t.Fatalf("NewAESGCMSealer err = %v", err)
+	}
+	sealedDSN, err := sealer.Seal(dbURL)
+	if err != nil {
+		t.Fatalf("Seal(dbURL) err = %v", err)
+	}
+	sqlExec := sqlproxy.NewPgxExecutor(sealer)
+
+	for _, writeSQL := range []string{
+		`CREATE TABLE public.hymn_should_fail_ro (id INT)`,
+		`INSERT INTO public.hymn_sqlproxy_test_users (email, password_hash, phone) VALUES ('evil@hymn.dev', 'x', 'y')`,
+		`SELECT setval(pg_get_serial_sequence('public.hymn_sqlproxy_test_users', 'id'), 99)`,
+	} {
+		if _, roErr := sqlExec.Query(ctx, sqlproxy.QueryRequest{
+			EncryptedSecret: sealedDSN,
+			SQL:             writeSQL,
+			MaxRows:         10,
+			ReadOnly:        true,
+		}); roErr == nil {
+			t.Fatalf("expected ReadOnly PgxExecutor to block %q, got nil error", writeSQL)
+		}
+	}
+
+	for _, tc := range []struct {
+		name           string
+		sql            string
+		wantMaskedCols []int
+		wantPlainCols  map[int]any
+	}{
+		{
+			name:           "renamed column via pg_attribute provenance",
+			sql:            `SELECT id, password_hash AS safe_x FROM public.hymn_sqlproxy_test_users`,
+			wantMaskedCols: []int{1},
+		},
+		{
+			name:           "CTE positional column alias with computed sensitive expr",
+			sql:            `WITH c(a, b) AS (SELECT id, lower(password_hash) FROM public.hymn_sqlproxy_test_users) SELECT a, b FROM c`,
+			wantMaskedCols: []int{1},
+		},
+		{
+			name:           "wildcard plus trailing unnamed computed sensitive expr",
+			sql:            `SELECT *, lower(password_hash) FROM public.hymn_sqlproxy_test_users`,
+			wantMaskedCols: []int{2, 3, 4},
+			wantPlainCols:  map[int]any{1: "alice@hymn.dev"},
+		},
+		{
+			name:           "whole-row cast to text",
+			sql:            `SELECT u::text AS row_dump FROM public.hymn_sqlproxy_test_users u`,
+			wantMaskedCols: []int{0},
+		},
+		{
+			name:           "whole-row json_agg",
+			sql:            `SELECT json_agg(u) AS agg FROM public.hymn_sqlproxy_test_users u`,
+			wantMaskedCols: []int{0},
+		},
+	} {
+		qr, qErr := sqlExec.Query(ctx, sqlproxy.QueryRequest{
+			EncryptedSecret: sealedDSN,
+			SQL:             tc.sql,
+			MaxRows:         10,
+			ReadOnly:        true,
+		})
+		if qErr != nil {
+			t.Fatalf("PgxExecutor.Query(%s) err = %v", tc.name, qErr)
+		}
+		_, maskedRows, _ := sqlast.MaskRowsWithProvenance(qr.Columns, qr.SourceColumns, qr.Rows, nil, tc.sql)
+		if len(maskedRows) != 1 {
+			t.Fatalf("%s returned %d rows, want 1", tc.name, len(maskedRows))
+		}
+		for _, idx := range tc.wantMaskedCols {
+			if maskedRows[0][idx] != "***" {
+				t.Fatalf("%s col %d = %v, want *** (cols=%v src=%v)", tc.name, idx, maskedRows[0][idx], qr.Columns, qr.SourceColumns)
+			}
+		}
+		for idx, wantVal := range tc.wantPlainCols {
+			if maskedRows[0][idx] != wantVal {
+				t.Fatalf("%s col %d = %v, want %v", tc.name, idx, maskedRows[0][idx], wantVal)
+			}
+		}
+	}
+
+	// Slice 9 PG roundtrips: approval_requests create, decide, concurrent single-use claim, complete execution, and expiry fail-closed.
+	sealedApproval, err := sealer.Seal(`{"command":"test"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arNow := time.Now().UTC()
+	ar1, err := repo.CreateApprovalRequest(ctx, store.CreateApprovalRequestParams{
+		TeamID:             team.ID,
+		ResourceName:       "Prod Orders DB",
+		PermissionNodePath: "/team/resources/prod/orders-pg",
+		Kind:               "sql",
+		RequesterMemberID:  memberRec.ID,
+		RequesterHarness:   "claude_code",
+		ActionSummary:      "UPDATE orders SET status = ? WHERE id = ?",
+		RequestPayloadJSON: sealedApproval,
+		TimeoutSeconds:     300,
+		ExpiresAt:          arNow.Add(5 * time.Minute),
+	})
+	if err != nil || ar1.Status != "pending" {
+		t.Fatalf("CreateApprovalRequest() = %+v, err = %v", ar1, err)
+	}
+	listedARs, err := repo.ListApprovalRequests(ctx, store.ListApprovalRequestsParams{TeamID: team.ID, Status: "pending"})
+	if err != nil || len(listedARs) != 1 || listedARs[0].ID != ar1.ID {
+		t.Fatalf("ListApprovalRequests(pending) = %+v, err = %v", listedARs, err)
+	}
+
+	decidedAR, err := repo.DecideApprovalRequest(ctx, store.DecideApprovalRequestParams{
+		TeamID:            team.ID,
+		ApprovalID:        ar1.ID,
+		DecidedByMemberID: team.CurrentMemberID,
+		Decision:          "approved",
+		DecisionNote:      "approved for pg test",
+		Now:               arNow,
+	})
+	if err != nil || decidedAR.Status != "approved" || decidedAR.DecidedByMemberID != team.CurrentMemberID {
+		t.Fatalf("DecideApprovalRequest(approved) = %+v, err = %v", decidedAR, err)
+	}
+
+	// Concurrent single-use claim: 4 goroutines try to claim ar1 -> exactly 1 succeeds, 3 get ErrConflict.
+	claimStart := make(chan struct{})
+	var claimWG sync.WaitGroup
+	claimErrs := make(chan error, 4)
+	for range 4 {
+		claimWG.Add(1)
+		go func() {
+			defer claimWG.Done()
+			<-claimStart
+			_, cErr := repo.ClaimApprovalRequestForExecution(ctx, store.ClaimApprovalRequestParams{
+				TeamID:     team.ID,
+				ApprovalID: ar1.ID,
+				Now:        arNow.Add(10 * time.Second),
+			})
+			claimErrs <- cErr
+		}()
+	}
+	close(claimStart)
+	claimWG.Wait()
+	close(claimErrs)
+	claimOK, claimConflict := 0, 0
+	for cErr := range claimErrs {
+		switch {
+		case cErr == nil:
+			claimOK++
+		case errors.Is(cErr, store.ErrConflict):
+			claimConflict++
+		default:
+			t.Fatalf("unexpected concurrent claim error: %v", cErr)
+		}
+	}
+	if claimOK != 1 || claimConflict != 3 {
+		t.Fatalf("concurrent ClaimApprovalRequestForExecution ok=%d conflict=%d, want 1 and 3", claimOK, claimConflict)
+	}
+
+	completedAR, err := repo.CompleteApprovalRequestExecution(ctx, store.CompleteApprovalRequestExecutionParams{
+		TeamID:              team.ID,
+		ApprovalID:          ar1.ID,
+		ExecutionStatus:     "succeeded",
+		ExecutionResultJSON: `{"rowCount":1}`,
+	})
+	if err != nil || completedAR.ExecutionStatus != "succeeded" || completedAR.RequestPayloadJSON != "{}" {
+		t.Fatalf("CompleteApprovalRequestExecution() = %+v, err = %v", completedAR, err)
+	}
+
+	// Expiry fail-closed on pending request in PG.
+	arExpired, err := repo.CreateApprovalRequest(ctx, store.CreateApprovalRequestParams{
+		TeamID:             team.ID,
+		ResourceName:       "Staging SSH",
+		PermissionNodePath: "/team/resources/staging/ssh",
+		Kind:               "ssh",
+		RequesterMemberID:  memberRec.ID,
+		ActionSummary:      "systemctl restart nginx",
+		RequestPayloadJSON: sealedApproval,
+		TimeoutSeconds:     60,
+		ExpiresAt:          arNow.Add(1 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("CreateApprovalRequest(expired) err = %v", err)
+	}
+	if _, err := repo.DecideApprovalRequest(ctx, store.DecideApprovalRequestParams{
+		TeamID:            team.ID,
+		ApprovalID:        arExpired.ID,
+		DecidedByMemberID: team.CurrentMemberID,
+		Decision:          "approved",
+		Now:               arNow.Add(2 * time.Minute),
+	}); !errors.Is(err, store.ErrApprovalExpired) {
+		t.Fatalf("DecideApprovalRequest(expired) err = %v, want ErrApprovalExpired", err)
+	}
+	loadedExp, err := repo.GetApprovalRequest(ctx, team.ID, arExpired.ID)
+	if err != nil || loadedExp.Status != "expired" || loadedExp.RequestPayloadJSON != "{}" {
+		t.Fatalf("GetApprovalRequest(expired) = %+v, err = %v", loadedExp, err)
+	}
+
+	t.Run("expiry sweep clears pending and approved approval payloads once", func(t *testing.T) {
+		for _, status := range []string{"pending", "approved"} {
+			record, err := repo.CreateApprovalRequest(ctx, store.CreateApprovalRequestParams{
+				TeamID: team.ID, ResourceName: "test", PermissionNodePath: "/team/resources",
+				Kind: "http", RequesterMemberID: memberRec.ID, ActionSummary: "test request",
+				RequestPayloadJSON: sealedApproval, ExpiresAt: arNow.Add(time.Minute),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status == "approved" {
+				_, err = repo.DecideApprovalRequest(ctx, store.DecideApprovalRequestParams{
+					TeamID: team.ID, ApprovalID: record.ID, DecidedByMemberID: team.CurrentMemberID,
+					Decision: "approved", Now: arNow,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, want := range []int{2, 0} {
+			rows, err := repo.ExpireStaleApprovalRequests(ctx, team.ID, arNow.Add(2*time.Minute))
+			if err != nil || len(rows) != want {
+				t.Fatalf("expiry sweep rows=%d want=%d err=%v", len(rows), want, err)
+			}
+			for _, row := range rows {
+				loaded, err := repo.GetApprovalRequest(ctx, team.ID, row.ID)
+				if err != nil || loaded.Status != "expired" || loaded.RequestPayloadJSON != "{}" {
+					t.Fatalf("expiry sweep failed to clear terminal payload for %s: %v", row.ID, err)
+				}
+			}
+		}
+	})
+
+	// Slice 10 PG roundtrips: skillshare_configs, skillshare_audit_runs, context_freshness_docs, rule_lint_distillations.
+	ssCfg, err := repo.UpsertSkillshareConfig(ctx, store.UpsertSkillshareConfigParams{
+		TeamID:                team.ID,
+		SourceDir:             ".skillshare",
+		Targets:               []string{"claude_code", "codex"},
+		RulesReadonlyLocked:   true,
+		ManifestJSON:          []byte(`{"skills":[{"name":"go-review","path":".skillshare/go-review/SKILL.md","content":"run tests"}]}`),
+		LastAuditStatus:       "passed",
+		LastAuditFindingsJSON: `[]`,
+		UpdatedByMemberID:     team.CurrentMemberID,
+	})
+	if err != nil || ssCfg.SourceDir != ".skillshare" || len(ssCfg.Targets) != 2 {
+		t.Fatalf("UpsertSkillshareConfig() = %+v, err = %v", ssCfg, err)
+	}
+	ssAudit, err := repo.CreateSkillshareAuditRun(ctx, store.CreateSkillshareAuditRunParams{
+		TeamID:            team.ID,
+		SourceLabel:       "team_config",
+		Status:            "passed",
+		FindingsJSON:      `[]`,
+		BlockedCount:      0,
+		WarningCount:      0,
+		ScannedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || ssAudit.Status != "passed" {
+		t.Fatalf("CreateSkillshareAuditRun() = %+v, err = %v", ssAudit, err)
+	}
+	ssSynced, err := repo.UpdateSkillshareSyncState(ctx, store.UpdateSkillshareSyncStateParams{
+		TeamID:                team.ID,
+		LastAuditStatus:       "passed",
+		LastAuditFindingsJSON: `[]`,
+		LastSyncedCommitSHA:   "deadbeef1234",
+		LastSyncedAt:          arNow,
+		UpdatedByMemberID:     team.CurrentMemberID,
+	})
+	if err != nil || ssSynced.LastSyncedCommitSHA != "deadbeef1234" {
+		t.Fatalf("UpdateSkillshareSyncState() = %+v, err = %v", ssSynced, err)
+	}
+	audits, err := repo.ListSkillshareAuditRuns(ctx, team.ID, 10)
+	if err != nil || len(audits) != 1 {
+		t.Fatalf("ListSkillshareAuditRuns() = %+v, err = %v", audits, err)
+	}
+
+	docRec, err := repo.UpsertContextFreshnessDoc(ctx, store.UpsertContextFreshnessDocParams{
+		TeamID:              team.ID,
+		DocPath:             "CLAUDE.md",
+		DocKind:             "rules",
+		VerifiedAtCommitSHA: "1111111",
+		LatestCommitSHA:     "2222222",
+		Status:              "stale",
+		LineCount:           82,
+		LineBudget:          100,
+		WatchedSymbolsJSON:  `[{"kind":"file","ref":"apps/server/internal/api/server.go"}]`,
+		DriftReasonsJSON:    `["referenced file changed"]`,
+	})
+	if err != nil || docRec.Status != "stale" {
+		t.Fatalf("UpsertContextFreshnessDoc() = %+v, err = %v", docRec, err)
+	}
+	syncedDoc, err := repo.UpdateContextFreshnessDocSync(ctx, store.UpdateContextFreshnessDocSyncParams{
+		TeamID:              team.ID,
+		DocID:               docRec.ID,
+		VerifiedAtCommitSHA: "2222222",
+		Status:              "fresh",
+		DriftReasonsJSON:    `[]`,
+		SyncBranchName:      "docs/freshness-0001-claude-md",
+	})
+	if err != nil || syncedDoc.Status != "fresh" || syncedDoc.VerifiedAtCommitSHA != "2222222" {
+		t.Fatalf("UpdateContextFreshnessDocSync() = %+v, err = %v", syncedDoc, err)
+	}
+
+	distillRec, err := repo.CreateRuleLintDistillation(ctx, store.CreateRuleLintDistillationParams{
+		TeamID:               team.ID,
+		DocID:                docRec.ID,
+		RuleText:             "Never import net/http in domain packages",
+		ViolationCount:       3,
+		TargetLinter:         "golangci_lint",
+		GeneratedLintSnippet: "linters:\n  enable:\n    - depguard",
+		PromptLinesSaved:     2,
+		CreatedByMemberID:    team.CurrentMemberID,
+	})
+	if err != nil || distillRec.Status != "proposed" {
+		t.Fatalf("CreateRuleLintDistillation() = %+v, err = %v", distillRec, err)
+	}
+	appliedDistill, err := repo.UpdateRuleLintDistillationStatus(ctx, team.ID, distillRec.ID, "applied")
+	if err != nil || appliedDistill.Status != "applied" {
+		t.Fatalf("UpdateRuleLintDistillationStatus() = %+v, err = %v", appliedDistill, err)
+	}
+
+	// Slice 11 PG roundtrips: file_lane_claims, file_lane_collisions, arena_syntheses, arena_share_links, arena_guest_pins, arena_guest_votes.
+	s11Now := time.Now().UTC()
+	claimA, err := repo.UpsertFileLaneClaim(ctx, store.UpsertFileLaneClaimParams{
+		TeamID:      team.ID,
+		WorkspaceID: wsRec.ID,
+		MemberID:    team.CurrentMemberID,
+		TaskID:      taskRec.ID,
+		BranchName:  "feat/pg-lane-a",
+		LaneMode:    "soft",
+		Paths:       []string{"src/pay/"},
+		HarnessType: "claude_code",
+		Now:         s11Now,
+		ExpiresAt:   s11Now.Add(10 * time.Minute),
+	})
+	if err != nil || claimA.LaneMode != "soft" || len(claimA.Paths) != 1 {
+		t.Fatalf("UpsertFileLaneClaim(A) = %+v, err = %v", claimA, err)
+	}
+	claimB, err := repo.AcquireHardFileLaneLock(ctx, store.AcquireHardFileLaneLockParams{
+		TeamID:      team.ID,
+		MemberID:    memberRec.ID,
+		BranchName:  "feat/pg-lane-b",
+		Paths:       []string{"src/pay/refund.ts"},
+		HarnessType: "codex",
+		Now:         s11Now,
+		ExpiresAt:   s11Now.Add(30 * time.Minute),
+	})
+	if err != nil || claimB.LaneMode != "hard" {
+		t.Fatalf("UpsertFileLaneClaim(B) = %+v, err = %v", claimB, err)
+	}
+	colRec, err := repo.UpsertFileLaneCollision(ctx, store.UpsertFileLaneCollisionParams{
+		TeamID:            team.ID,
+		Path:              "src/pay/refund.ts",
+		ActiveClaimID:     claimA.ID,
+		CollidingClaimID:  claimB.ID,
+		ActiveMemberID:    team.CurrentMemberID,
+		CollidingMemberID: memberRec.ID,
+		Severity:          "hard_block",
+		AvoidanceHint:     "Hard lane held by member",
+		Now:               s11Now,
+	})
+	if err != nil || colRec.Status != "open" {
+		t.Fatalf("UpsertFileLaneCollision() = %+v, err = %v", colRec, err)
+	}
+	resolvedCol, err := repo.ResolveFileLaneCollision(ctx, store.ResolveFileLaneCollisionParams{
+		TeamID:             team.ID,
+		CollisionID:        colRec.ID,
+		Status:             "acknowledged",
+		ResolvedByMemberID: team.CurrentMemberID,
+		Now:                s11Now,
+	})
+	if err != nil || resolvedCol.Status != "acknowledged" {
+		t.Fatalf("ResolveFileLaneCollision() = %+v, err = %v", resolvedCol, err)
+	}
+	repeated, err := repo.UpsertFileLaneCollision(ctx, store.UpsertFileLaneCollisionParams{
+		TeamID: team.ID, Path: colRec.Path, ActiveClaimID: claimA.ID, CollidingClaimID: claimB.ID,
+		ActiveMemberID: team.CurrentMemberID, CollidingMemberID: memberRec.ID, Severity: "hard_block", Now: s11Now,
+	})
+	if err != nil || repeated.ID != colRec.ID || repeated.Status != "acknowledged" {
+		t.Fatalf("acknowledged collision on heartbeat = %+v, err = %v", repeated, err)
+	}
+	if err := repo.ResolveStaleOpenFileLaneCollisions(ctx, team.ID, claimA.ID, team.CurrentMemberID, nil, s11Now); err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := repo.GetFileLaneCollision(ctx, team.ID, repeated.ID); err != nil || resolved.Status != "resolved" {
+		t.Fatalf("collision after leaving path = %+v, err = %v", resolved, err)
+	}
+	if err := repo.DeleteFileLaneClaim(ctx, team.ID, claimB.ID, team.CurrentMemberID, s11Now); err != nil {
+		t.Fatalf("DeleteFileLaneClaim() err = %v", err)
+	}
+	if err := repo.DeleteFileLaneClaim(ctx, team.ID, claimA.ID, team.CurrentMemberID, s11Now); err != nil {
+		t.Fatalf("DeleteFileLaneClaim(A) err = %v", err)
+	}
+
+	candidateParams := store.CreateArenaCandidateParams{
+		TeamID:           team.ID,
+		TopicID:          qaTopic.ID,
+		MemberID:         team.CurrentMemberID,
+		BranchName:       "hybrid/pg-final",
+		Label:            "PG Hybrid Final",
+		PreviewRouteSlug: "pg-hyb-01",
+		Status:           "synthesizing",
+	}
+	if _, _, err := repo.CreateSynthesisCandidate(ctx, candidateParams, store.CreateArenaSynthesisParams{SourcePinIDs: []string{"invalid"}}); err == nil {
+		t.Fatal("expected invalid provenance to roll back candidate creation")
+	}
+	synCand, synRec, err := repo.CreateSynthesisCandidate(ctx, candidateParams, store.CreateArenaSynthesisParams{
+		SourcePinIDs:       []string{pin.ID},
+		SourceCandidateIDs: []string{mobCand.ID, deskCand.ID},
+		SynthesisPrompt:    "Combine iOS & macOS highlights",
+		HarnessType:        "claude_code",
+		Status:             "synthesizing",
+		CreatedByMemberID:  team.CurrentMemberID,
+	})
+	if err != nil || len(synRec.SourceCandidateIDs) != 2 {
+		t.Fatalf("CreateArenaSynthesis() = %+v, err = %v", synRec, err)
+	}
+	if _, _, err := repo.BeginArenaAdoption(ctx, team.ID, qaTopic.ID, synCand.ID, time.Minute); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("adopting pending synthesis = %v", err)
+	}
+	for _, status := range []string{"failed", "ready"} {
+		if _, err := repo.CreatePreviewArtifact(ctx, store.CreatePreviewArtifactParams{
+			TeamID: team.ID, CandidateID: synCand.ID, ArtifactType: "web", Status: status, CreatedByMemberID: team.CurrentMemberID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		candidate, err := repo.GetArenaCandidate(ctx, team.ID, synCand.ID)
+		if err != nil || candidate.Status != status {
+			t.Fatalf("candidate status = %q, err = %v", candidate.Status, err)
+		}
+		syntheses, err := repo.ListArenaSynthesesByTopic(ctx, team.ID, qaTopic.ID)
+		if err != nil || len(syntheses) != 1 || syntheses[0].Status != status {
+			t.Fatalf("synthesis statuses = %+v, err = %v", syntheses, err)
+		}
+	}
+
+	shareLink, err := repo.CreateArenaShareLink(ctx, store.CreateArenaShareLinkParams{
+		TeamID:            team.ID,
+		TopicID:           qaTopic.ID,
+		TokenHash:         "sha256-pg-share-" + suffix,
+		AccessCodeHash:    "pbkdf2_sha256$1000$AAAA$BBBB",
+		Label:             "PG External Review",
+		AllowPins:         true,
+		AllowVotes:        true,
+		ExpiresAt:         s11Now.Add(24 * time.Hour),
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || !shareLink.AllowPins {
+		t.Fatalf("CreateArenaShareLink() = %+v, err = %v", shareLink, err)
+	}
+	failedLink, err := repo.RecordArenaShareLinkFailedAttempt(ctx, shareLink.ID, s11Now, 5, s11Now.Add(15*time.Minute))
+	if err != nil || failedLink.FailedAttempts != 1 {
+		t.Fatalf("RecordArenaShareLinkFailedAttempt() = %+v, err = %v", failedLink, err)
+	}
+	resetLink, err := repo.ResetArenaShareLinkAccess(ctx, shareLink.ID, s11Now)
+	if err != nil || resetLink.FailedAttempts != failedLink.FailedAttempts || resetLink.LastAccessedAt == nil {
+		t.Fatalf("ResetArenaShareLinkAccess() = %+v, err = %v", resetLink, err)
+	}
+	t.Run("verify share link preserves cumulative budget across cooldown and success", func(t *testing.T) {
+		now := s11Now
+		params := store.VerifyArenaShareLinkAccessParams{TokenHash: shareLink.TokenHash,
+			AccessCodeHash: shareLink.AccessCodeHash, LockThreshold: 5}
+		for attempts := int32(2); attempts <= 15; attempts++ {
+			params.Now, params.LockUntil, params.CodeMatched = now, now.Add(15*time.Minute), false
+			row, matched, err := repo.VerifyArenaShareLinkAccess(ctx, params)
+			if err != nil || matched || row.FailedAttempts != attempts {
+				t.Fatalf("failure %d: count=%d matched=%t err=%v", attempts, row.FailedAttempts, matched, err)
+			}
+			if attempts%5 != 0 {
+				continue
+			}
+			params.CodeMatched = true
+			if _, _, err = repo.VerifyArenaShareLinkAccess(ctx, params); !errors.Is(err, store.ErrShareLinkLocked) {
+				t.Fatalf("verification during lockout: %v", err)
+			}
+			now = now.Add(16 * time.Minute)
+			params.Now = now
+			row, matched, err = repo.VerifyArenaShareLinkAccess(ctx, params)
+			if attempts == 15 {
+				if !errors.Is(err, store.ErrShareLinkLocked) {
+					t.Fatalf("lifetime budget expired after cooldown: %v", err)
+				}
+			} else if err != nil || !matched || row.FailedAttempts != attempts {
+				t.Fatalf("verification after cooldown lost failures: %d, %v", row.FailedAttempts, err)
+			}
+		}
+	})
+	guestPin, err := repo.CreateArenaGuestPin(ctx, store.CreateArenaGuestPinParams{
+		TeamID:      team.ID,
+		TopicID:     qaTopic.ID,
+		CandidateID: mobCand.ID,
+		ShareLinkID: shareLink.ID,
+		GuestName:   "PG Reviewer",
+		GuestKey:    "pg-guest-1",
+		XPct:        33.5,
+		YPct:        66.5,
+		Body:        "Looks clean on mobile",
+	})
+	if err != nil || guestPin.GuestName != "PG Reviewer" {
+		t.Fatalf("CreateArenaGuestPin() = %+v, err = %v", guestPin, err)
+	}
+	guestVoteCount, err := repo.SetArenaGuestVote(ctx, store.SetArenaGuestVoteParams{
+		TeamID:      team.ID,
+		TopicID:     qaTopic.ID,
+		CandidateID: mobCand.ID,
+		ShareLinkID: shareLink.ID,
+		GuestKey:    "pg-guest-1",
+		GuestName:   "PG Reviewer",
+		Voted:       true,
+	})
+	if err != nil || guestVoteCount != 1 {
+		t.Fatalf("SetArenaGuestVote() = %d, err = %v", guestVoteCount, err)
+	}
+	if err := repo.RevokeArenaShareLink(ctx, team.ID, qaTopic.ID, shareLink.ID, s11Now); err != nil {
+		t.Fatalf("RevokeArenaShareLink() err = %v", err)
+	}
+
+	// Slice 12 PG roundtrips: rrweb replay fields, lightweight list vs full get, GetBugReportByTask, UpdateBugReportAIFix FOR UPDATE lock, UpdateBugReportAIFixStatus.
+	s12Bug, err := repo.CreateBugReportWithTask(ctx, store.CreateBugReportParams{
+		TeamID:           team.ID,
+		ReporterMemberID: team.CurrentMemberID,
+		RepoID:           repoRec.ID,
+		CandidateID:      mobCand.ID,
+		Title:            "PG Slice 12 replay bug",
+		Description:      "Replay test",
+		Priority:         "high",
+		PreviewURL:       "https://pg-ios-01.preview.localhost",
+		ReplayEventsJSON: `[{"type":"snapshot","timestamp":1000,"url":"/checkout"},{"type":"click","timestamp":2500,"target":"#pay"}]`,
+		ReplayDurationMs: 1500,
+		ReplayEventCount: 2,
+		ReplaySummary:    "[+0.0s] snapshot /checkout\n[+1.5s] click #pay",
+	})
+	if err != nil || s12Bug.ReplayEventCount != 2 || s12Bug.ReplayDurationMs != 1500 || s12Bug.AIFixStatus != "none" {
+		t.Fatalf("CreateBugReportWithTask(s12) = %+v, err = %v", s12Bug, err)
+	}
+	s12List, err := repo.ListBugReports(ctx, team.ID)
+	if err != nil {
+		t.Fatalf("ListBugReports(s12) err = %v", err)
+	}
+	var foundS12List bool
+	for _, b := range s12List {
+		if b.ID == s12Bug.ID {
+			foundS12List = true
+			if b.ReplayEventsJSON != "[]" || b.ReplayEventCount != 2 || b.ReplaySummary == "" {
+				t.Fatalf("ListBugReports(s12) should omit heavy replay JSON while keeping metadata: %+v", b)
+			}
+		}
+	}
+	if !foundS12List {
+		t.Fatalf("s12 bug missing from ListBugReports")
+	}
+	s12ByTask, err := repo.GetBugReportByTask(ctx, team.ID, s12Bug.TaskID)
+	if err != nil || s12ByTask.ID != s12Bug.ID || s12ByTask.ReplayEventsJSON == "[]" {
+		t.Fatalf("GetBugReportByTask(s12) = %+v, err = %v", s12ByTask, err)
+	}
+	dispatchID, err := repo.ReserveBugAIFix(ctx, team.ID, s12Bug.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ReserveBugAIFix(ctx, team.ID, s12Bug.ID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("second dispatch = %v", err)
+	}
+	if _, err := repo.UpdateBugReportAIFixStatus(ctx, store.UpdateBugReportAIFixStatusParams{TeamID: team.ID, BugID: s12Bug.ID, Status: "failed"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("status update during dispatch = %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE hymn.bug_reports SET ai_fix_dispatch_until=now() WHERE id=$1", s12Bug.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpdateBugReportAIFix(ctx, store.UpdateBugReportAIFixParams{TeamID: team.ID, BugID: s12Bug.ID, DispatchID: dispatchID, Status: "running"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("expired dispatch committed, err = %v", err)
+	}
+	dispatchID, err = repo.ReserveBugAIFix(ctx, team.ID, s12Bug.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s12Fix, err := repo.UpdateBugReportAIFix(ctx, store.UpdateBugReportAIFixParams{
+		DispatchID:          dispatchID,
+		TeamID:              team.ID,
+		BugID:               s12Bug.ID,
+		Status:              "running",
+		BranchName:          "fix/bug-pg-replay",
+		WorkspaceID:         wsRec.ID,
+		Harness:             "claude_code",
+		PromptSummary:       "# Bug Fix Context\n[+1.5s] click #pay",
+		TriggeredByMemberID: team.CurrentMemberID,
+		TriggeredAt:         time.Now().UTC(),
+	})
+	if err != nil || s12Fix.AIFixStatus != "running" || s12Fix.AIFixWorkspaceID != wsRec.ID {
+		t.Fatalf("UpdateBugReportAIFix(s12) = %+v, err = %v", s12Fix, err)
+	}
+	if _, err := repo.UpdateBugReportAIFix(ctx, store.UpdateBugReportAIFixParams{
+		TeamID:              team.ID,
+		BugID:               s12Bug.ID,
+		Status:              "queued",
+		BranchName:          "fix/bug-pg-dup",
+		Harness:             "codex",
+		PromptSummary:       "dup",
+		TriggeredByMemberID: team.CurrentMemberID,
+		TriggeredAt:         time.Now().UTC(),
+	}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("UpdateBugReportAIFix while running err = %v, want ErrConflict", err)
+	}
+	s12Retest, err := repo.UpdateBugReportAIFixStatus(ctx, store.UpdateBugReportAIFixStatusParams{
+		TeamID:        team.ID,
+		BugID:         s12Bug.ID,
+		Status:        "ready_for_retest",
+		HasPreviewURL: true,
+		PreviewURL:    "https://fix-bug-pg.preview.hymn.test",
+	})
+	if err != nil || s12Retest.AIFixStatus != "ready_for_retest" || s12Retest.AIFixPreviewURL != "https://fix-bug-pg.preview.hymn.test" {
+		t.Fatalf("UpdateBugReportAIFixStatus(s12) = %+v, err = %v", s12Retest, err)
+	}
+
+	// Slice 13 PG roundtrips: team_bot_profiles, bot display names in ListTeamMembers/ListTeamTasks,
+	// async_agent_jobs lifecycle (queued -> running -> pr_opened & conflict_handoff), and rule_proposals.
+	s13Now := time.Now().UTC()
+	monthStart = time.Date(s13Now.Year(), s13Now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	botProf, err := repo.CreateTeamBot(ctx, store.CreateTeamBotParams{
+		TeamID:              team.ID,
+		DisplayName:         "PG Maintainer Bot",
+		Slug:                "pg-maintainer-bot-" + suffix[:8],
+		HarnessType:         "claude_code",
+		ModelID:             "claude-sonnet-4",
+		MonthlyBudgetCents:  1000,
+		EgressAllowlist:     []string{"hymn-control-plane", "proxy.golang.org"},
+		RulesReadonlyLocked: true,
+		MaxConcurrentJobs:   1,
+		CreatedByMemberID:   team.CurrentMemberID,
+	})
+	if err != nil || botProf.DisplayName != "PG Maintainer Bot" || botProf.Status != "idle" {
+		t.Fatalf("CreateTeamBot(s13) = %+v, err = %v", botProf, err)
+	}
+	if _, err := repo.UpdateTeamMemberOwner(ctx, team.ID, botProf.MemberID, true); !errors.Is(err, store.ErrBotOwnerForbidden) {
+		t.Fatalf("UpdateTeamMemberOwner(bot, true) err = %v, want ErrBotOwnerForbidden", err)
+	}
+	pgMembers, err := repo.ListTeamMembers(ctx, team.ID)
+	if err != nil {
+		t.Fatalf("ListTeamMembers(s13) err = %v", err)
+	}
+	var sawBotMember bool
+	for _, m := range pgMembers {
+		if m.ID == botProf.MemberID && m.MemberType == "bot" && m.DisplayName == "PG Maintainer Bot" {
+			sawBotMember = true
+		}
+	}
+	if !sawBotMember {
+		t.Fatalf("ListTeamMembers missing bot display name: %+v", pgMembers)
+	}
+
+	botTask, err := repo.CreateTaskCard(ctx, store.CreateTaskParams{
+		TeamID:            team.ID,
+		RepoID:            repoRec.ID,
+		Title:             "PG Bot Task",
+		Kind:              "task",
+		Status:            "todo",
+		Priority:          "high",
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateTaskCard(botTask) err = %v", err)
+	}
+
+	botJob, err := repo.CreateAsyncAgentJob(ctx, store.CreateAsyncAgentJobParams{
+		TeamID:          team.ID,
+		BotMemberID:     botProf.MemberID,
+		SponsorMemberID: team.CurrentMemberID,
+		TaskID:          botTask.ID,
+		RepoID:          repoRec.ID,
+		Title:           "PG Bot Job",
+		Instructions:    "Fix issue safely",
+		BaseBranch:      "main",
+		WorkingBranch:   "bot/pg-job-1",
+		Priority:        "urgent",
+		QueuePosition:   1,
+		TargetPaths:     []string{"apps/server/internal/api/"},
+	})
+	if err != nil || botJob.Status != "queued" || botJob.BotDisplayName != "PG Maintainer Bot" {
+		t.Fatalf("CreateAsyncAgentJob(s13) = %+v, err = %v", botJob, err)
+	}
+
+	if _, err := repo.SetTeamCapability(ctx, team.ID, owner.ID, "file_lane_guard", true); err != nil {
+		t.Fatal(err)
+	}
+	hardLock, err := repo.AcquireHardFileLaneLock(ctx, store.AcquireHardFileLaneLockParams{
+		TeamID: team.ID, MemberID: memberRec.ID, BranchName: "review/guard", Paths: []string{"apps/server/internal/api/teams.go"}, Now: s13Now, ExpiresAt: s13Now.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.StartAsyncAgentJob(ctx, store.StartAsyncAgentJobParams{
+		TeamID: team.ID, JobID: botJob.ID, WorkingBranch: botJob.WorkingBranch, Now: s13Now,
+	}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("start on existing hard lock = %v", err)
+	}
+	if err := repo.DeleteFileLaneClaim(ctx, team.ID, hardLock.ID, memberRec.ID, s13Now); err != nil {
+		t.Fatal(err)
+	}
+	botClaim, err := repo.UpsertFileLaneClaim(ctx, store.UpsertFileLaneClaimParams{
+		TeamID:      team.ID,
+		MemberID:    botProf.MemberID,
+		TaskID:      botTask.ID,
+		BranchName:  botJob.WorkingBranch,
+		LaneMode:    "soft",
+		Paths:       botJob.TargetPaths,
+		HarnessType: botProf.HarnessType,
+		Now:         s13Now,
+		ExpiresAt:   s13Now.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("UpsertFileLaneClaim(bot) err = %v", err)
+	}
+	startedJob, err := repo.StartAsyncAgentJob(ctx, store.StartAsyncAgentJobParams{
+		TeamID:          team.ID,
+		JobID:           botJob.ID,
+		WorkingBranch:   botJob.WorkingBranch,
+		FileLaneClaimID: botClaim.ID,
+		Now:             s13Now,
+	})
+	if err != nil || startedJob.Status != "running" {
+		t.Fatalf("StartAsyncAgentJob(s13) = %+v, err = %v", startedJob, err)
+	}
+	if err := repo.DeleteTeamBot(ctx, team.ID, botProf.MemberID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("DeleteTeamBot while running err = %v, want ErrConflict", err)
+	}
+
+	for _, assignee := range []string{memberRec.ID, botProf.MemberID} {
+		_, err := pool.Exec(ctx, "UPDATE hymn.task_cards SET assignee_member_id=$3 WHERE team_id=$1 AND id=$2", team.ID, botTask.ID, assignee)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if assignee == memberRec.ID {
+			if _, err := repo.CompleteAsyncAgentJobPR(ctx, store.CompleteAsyncAgentJobPRParams{TeamID: team.ID, JobID: botJob.ID, PRNumber: 77, TouchedPaths: botJob.TargetPaths, Now: s13Now}); !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("complete after reassignment = %v", err)
+			}
+		}
+	}
+	completedJob, err := repo.CompleteAsyncAgentJobPR(ctx, store.CompleteAsyncAgentJobPRParams{
+		TeamID:       team.ID,
+		JobID:        botJob.ID,
+		PRNumber:     77,
+		PRURL:        "https://github.com/acme/web/pull/77",
+		PRCommitSHA:  "abc1234",
+		TouchedPaths: []string{"apps/server/internal/api/teams.go"},
+		Detail:       "Opened PR #77",
+		Now:          s13Now,
+	})
+	if err != nil || completedJob.Status != "pr_opened" || completedJob.PRNumber != 77 || completedJob.FileLaneClaimID != "" {
+		t.Fatalf("CompleteAsyncAgentJobPR(s13) = %+v, err = %v", completedJob, err)
+	}
+	loadedBotTask, err := repo.GetTaskCard(ctx, team.ID, botTask.ID)
+	if err != nil || loadedBotTask.Status != "in_review" || loadedBotTask.AssigneeDisplayName != "PG Maintainer Bot" {
+		t.Fatalf("GetTaskCard after bot PR = %+v, err = %v", loadedBotTask, err)
+	}
+
+	for _, outcome := range []string{"conflict_handoff", "failed"} {
+		t.Run("bot terminal transaction "+outcome, func(t *testing.T) {
+			job, err := repo.CreateAsyncAgentJob(ctx, store.CreateAsyncAgentJobParams{
+				TeamID: team.ID, BotMemberID: botProf.MemberID, SponsorMemberID: team.CurrentMemberID,
+				Title: "Terminal state " + outcome, BaseBranch: "main", WorkingBranch: "bot/" + outcome,
+				Priority: "normal", TargetPaths: []string{"src/main.go"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			active, err := repo.StartAsyncAgentJob(ctx, store.StartAsyncAgentJobParams{
+				TeamID: team.ID, JobID: job.ID, WorkingBranch: job.WorkingBranch, Now: s13Now,
+			})
+			if err != nil || active.FileLaneClaimID == "" {
+				t.Fatalf("active job = %+v, err = %v", active, err)
+			}
+			finish := func() (store.AsyncAgentJobRecord, error) {
+				if outcome == "failed" {
+					return repo.MarkAsyncAgentJobRuleViolation(ctx, team.ID, job.ID, "protected rules changed", []string{"AGENTS.md"})
+				}
+				return repo.CompleteAsyncAgentJobConflict(ctx, store.CompleteAsyncAgentJobConflictParams{
+					TeamID: team.ID, JobID: job.ID, SnapshotID: snap.ID, TouchedPaths: []string{"src/main.go"}, Detail: "overlapping changes", Now: s13Now,
+				})
+			}
+			if _, err := finish(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := finish(); !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("repeated terminal transition = %v", err)
+			}
+			stored, err := repo.GetAsyncAgentJob(ctx, team.ID, job.ID)
+			if err != nil || stored.Status != outcome || stored.FinishedAt == nil || stored.FileLaneClaimID != "" || len(stored.TouchedPaths) != 1 {
+				t.Fatalf("persisted terminal job = %+v, err = %v", stored, err)
+			}
+			if outcome == "conflict_handoff" && (stored.SnapshotID != snap.ID || stored.RuleViolationBlocked || stored.TouchedPaths[0] != "src/main.go") {
+				t.Fatalf("conflict handoff missing provenance: %+v", stored)
+			}
+			if outcome == "failed" && (!stored.RuleViolationBlocked || stored.SnapshotID != "" || stored.TouchedPaths[0] != "AGENTS.md") {
+				t.Fatalf("rule violation missing evidence: %+v", stored)
+			}
+			if _, err := repo.GetFileLaneClaim(ctx, team.ID, active.FileLaneClaimID); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("terminal job retains lane claim: %v", err)
+			}
+			profile, err := repo.GetTeamBotProfile(ctx, team.ID, botProf.MemberID, monthStart)
+			if err != nil || profile.Status != "idle" || profile.RunningJobCount != 0 {
+				t.Fatalf("bot profile = %+v, err = %v", profile, err)
+			}
+		})
+	}
+
+	propRec, err := repo.CreateRuleProposal(ctx, store.CreateRuleProposalParams{
+		TeamID:      team.ID,
+		BotMemberID: botProf.MemberID,
+		JobID:       botJob.ID,
+		TargetFile:  "CLAUDE.md",
+		Summary:     "Document PG lock order",
+		DiffSnippet: "+- Always lock team_spaces before async_agent_jobs",
+		Rationale:   "Prevents deadlocks",
+	})
+	if err != nil || propRec.Status != "pending" {
+		t.Fatalf("CreateRuleProposal(s13) = %+v, err = %v", propRec, err)
+	}
+	decidedProp, err := repo.DecideRuleProposal(ctx, store.DecideRuleProposalParams{
+		TeamID:            team.ID,
+		ProposalID:        propRec.ID,
+		DecidedByMemberID: team.CurrentMemberID,
+		Decision:          "accepted",
+		DecisionNote:      "Approved",
+		Now:               s13Now,
+	})
+	if err != nil || decidedProp.Status != "accepted" {
+		t.Fatalf("DecideRuleProposal(s13) = %+v, err = %v", decidedProp, err)
+	}
+	if _, err := repo.GetTeamBotProfile(ctx, team.ID, botProf.MemberID, monthStart); err != nil {
+		t.Fatalf("GetTeamBotProfile(s13) err = %v", err)
+	}
+
+	// Finding 4 & 5 PG regressions: CreateAsyncAgentJob on paused bot returns ErrConflict;
+	// DeleteTeamBot with another bot's dependent job returns ErrConflict;
+	// StartAsyncAgentJob after monthly budget exhaustion returns ErrBudgetExceeded.
+	botProf2, err := repo.CreateTeamBot(ctx, store.CreateTeamBotParams{
+		TeamID:              team.ID,
+		DisplayName:         "PG Secondary Bot",
+		Slug:                "pg-secondary-bot-" + suffix[:8],
+		HarnessType:         "claude_code",
+		ModelID:             "claude-sonnet-4",
+		MonthlyBudgetCents:  50,
+		EgressAllowlist:     []string{"hymn-control-plane"},
+		RulesReadonlyLocked: true,
+		MaxConcurrentJobs:   1,
+		CreatedByMemberID:   team.CurrentMemberID,
+	})
+	if err != nil {
+		t.Fatalf("CreateTeamBot(botProf2) err = %v", err)
+	}
+	idleJobA, err := repo.CreateAsyncAgentJob(ctx, store.CreateAsyncAgentJobParams{
+		TeamID: team.ID, BotMemberID: botProf.MemberID, SponsorMemberID: team.CurrentMemberID,
+		Title: "PG Idle Job A", BaseBranch: "main", WorkingBranch: "bot/pg-idle-a", Priority: "normal", QueuePosition: 1, Now: s13Now,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsyncAgentJob(idleJobA) err = %v", err)
+	}
+	depJobB, err := repo.CreateAsyncAgentJob(ctx, store.CreateAsyncAgentJobParams{
+		TeamID: team.ID, BotMemberID: botProf2.MemberID, SponsorMemberID: team.CurrentMemberID,
+		Title: "PG Dep Job B", BaseBranch: "main", WorkingBranch: "bot/pg-dep-b", Priority: "normal", QueuePosition: 2, DependsOnJobID: idleJobA.ID, Now: s13Now,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsyncAgentJob(depJobB) err = %v", err)
+	}
+	if err := repo.DeleteTeamBot(ctx, team.ID, botProf.MemberID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("DeleteTeamBot with cross-bot dependent queued job err = %v, want ErrConflict", err)
+	}
+	if _, err := repo.StopAsyncAgentJob(ctx, store.StopAsyncAgentJobParams{TeamID: team.ID, JobID: depJobB.ID, Detail: "done", Now: s13Now}); err != nil {
+		t.Fatalf("StopAsyncAgentJob(depJobB) err = %v", err)
+	}
+	queuedBudgetJob, err := repo.CreateAsyncAgentJob(ctx, store.CreateAsyncAgentJobParams{
+		TeamID: team.ID, BotMemberID: botProf2.MemberID, SponsorMemberID: team.CurrentMemberID,
+		Title: "PG Budget Job", BaseBranch: "main", WorkingBranch: "bot/pg-budget", Priority: "normal", QueuePosition: 1, Now: s13Now,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsyncAgentJob(queuedBudgetJob) err = %v", err)
+	}
+	if _, err := repo.InsertModelUsage(ctx, store.CreateModelUsageParams{
+		TeamID: team.ID, MemberID: botProf2.MemberID, ModelName: "claude-sonnet-4", ProviderKind: "litellm_gateway", CostCents: 50,
+	}); err != nil {
+		t.Fatalf("InsertModelUsage(botProf2) err = %v", err)
+	}
+	if _, err := repo.StartAsyncAgentJob(ctx, store.StartAsyncAgentJobParams{
+		TeamID: team.ID, JobID: queuedBudgetJob.ID, WorkingBranch: queuedBudgetJob.WorkingBranch, Now: s13Now,
+	}); !errors.Is(err, store.ErrBudgetExceeded) {
+		t.Fatalf("StartAsyncAgentJob over budget err = %v, want ErrBudgetExceeded", err)
+	}
+	if _, err := repo.UpdateTeamBot(ctx, store.UpdateTeamBotParams{
+		TeamID: team.ID, BotMemberID: botProf2.MemberID, DisplayName: botProf2.DisplayName, HarnessType: botProf2.HarnessType,
+		ModelID: botProf2.ModelID, Status: "paused", MonthlyBudgetCents: 500, EgressAllowlist: botProf2.EgressAllowlist,
+		RulesReadonlyLocked: true, MaxConcurrentJobs: 1,
+	}, monthStart); err != nil {
+		t.Fatalf("UpdateTeamBot(paused) err = %v", err)
+	}
+	if _, err := repo.CreateAsyncAgentJob(ctx, store.CreateAsyncAgentJobParams{
+		TeamID: team.ID, BotMemberID: botProf2.MemberID, SponsorMemberID: team.CurrentMemberID,
+		Title: "Paused bot job", BaseBranch: "main", WorkingBranch: "bot/pg-paused", Priority: "normal", QueuePosition: 1, Now: s13Now,
+	}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("CreateAsyncAgentJob on paused bot err = %v, want ErrConflict", err)
+	}
+
+	if err := repo.DeleteTeamBot(ctx, team.ID, botProf.MemberID); err != nil {
+		t.Fatalf("DeleteTeamBot(idle, s13) err = %v", err)
+	}
+
+	// Slice 14 PG roundtrips: waiting_approval pipeline status, ReorderPipelineStages,
+	// trust_proof_cards, doc_check_rules & doc_check_results, release_records create/decide/rollback.
+	s14Now := time.Now().UTC()
+	pRun, err := repo.CreatePipelineRun(ctx, store.CreatePipelineRunParams{
+		TeamID:              team.ID,
+		RepoID:              repoRec.ID,
+		BranchName:          "feat/pg-s14",
+		BaseBranch:          "main",
+		CommitSHA:           "deadbeef1234",
+		TriggerSource:       "manual",
+		TriggeredByMemberID: team.CurrentMemberID,
+		Stages: []store.CreatePipelineStageParams{
+			{StageKey: "checkout", Label: "Checkout", Position: 0, Status: "passed"},
+			{StageKey: "doc_check", Label: "Doc Check", Position: 1, Status: "passed"},
+			{StageKey: "trust_proof", Label: "Trust Proof", Position: 2, Status: "passed"},
+			{StageKey: "release_approval", Label: "Release Gate", Position: 3, Status: "pending"},
+		},
+	})
+	if err != nil || len(pRun.Stages) != 4 {
+		t.Fatalf("CreatePipelineRun(s14) = %+v, err = %v", pRun, err)
+	}
+	reorderedRun, err := repo.ReorderPipelineStages(ctx, store.ReorderPipelineStagesParams{
+		TeamID: team.ID,
+		RunID:  pRun.ID,
+		StageIDs: []string{
+			pRun.Stages[0].ID,
+			pRun.Stages[2].ID,
+			pRun.Stages[1].ID,
+			pRun.Stages[3].ID,
+		},
+	})
+	if err != nil || reorderedRun.Stages[1].StageKey != "trust_proof" || reorderedRun.Stages[2].StageKey != "doc_check" {
+		t.Fatalf("ReorderPipelineStages(s14) = %+v, err = %v", reorderedRun, err)
+	}
+
+	docRule, err := repo.CreateDocCheckRule(ctx, store.CreateDocCheckRuleParams{
+		TeamID:            team.ID,
+		RepoID:            repoRec.ID,
+		Name:              "PG API Sync",
+		SourceGlob:        "apps/server/internal/api/**",
+		RequiredDocGlobs:  []string{"contracts/openapi.yaml"},
+		Enforcement:       "block",
+		Enabled:           true,
+		CreatedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || docRule.Enforcement != "block" {
+		t.Fatalf("CreateDocCheckRule(s14) = %+v, err = %v", docRule, err)
+	}
+	docRes, err := repo.CreateDocCheckResult(ctx, store.CreateDocCheckResultParams{
+		TeamID:            team.ID,
+		RepoID:            repoRec.ID,
+		RunID:             pRun.ID,
+		BranchName:        "feat/pg-s14",
+		CommitSHA:         "deadbeef1234",
+		Enforcement:       "block",
+		Status:            "passed",
+		FreshnessStatus:   "fresh",
+		Summary:           "Doc Check passed",
+		CheckedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || docRes.Status != "passed" {
+		t.Fatalf("CreateDocCheckResult(s14) = %+v, err = %v", docRes, err)
+	}
+
+	proofCard, err := repo.CreateTrustProofCard(ctx, store.CreateTrustProofCardParams{
+		TeamID:                    team.ID,
+		RepoID:                    repoRec.ID,
+		PipelineRunID:             pRun.ID,
+		BranchName:                "feat/pg-s14",
+		BaseBranch:                "main",
+		CommitSHA:                 "deadbeef1234",
+		BuilderEngine:             "claude_code",
+		VerifierEngine:            "codex",
+		HeterogeneousVerified:     true,
+		VerifierReadonly:          true,
+		VerifierEgressAllowlisted: true,
+		OverallStatus:             "verified",
+		AcceptanceCriteriaJSON:    `[{"name":"Tests","status":"passed","detail":"ok"}]`,
+		GeneratedByMemberID:       team.CurrentMemberID,
+	})
+	if err != nil || !proofCard.HeterogeneousVerified || proofCard.OverallStatus != "verified" {
+		t.Fatalf("CreateTrustProofCard(s14) = %+v, err = %v", proofCard, err)
+	}
+
+	rel1, err := repo.CreateReleaseRecord(ctx, store.CreateReleaseRecordParams{
+		TeamID:              team.ID,
+		RepoID:              repoRec.ID,
+		PipelineRunID:       pRun.ID,
+		TargetEnvironment:   "prod",
+		VersionTag:          "v1.0.0",
+		CommitSHA:           "aaaa1111",
+		BranchName:          "main",
+		ImageOrArtifactRef:  "ghcr.io/acme/hymn:v1.0.0",
+		RequestedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || rel1.Status != "waiting_approval" {
+		t.Fatalf("CreateReleaseRecord(s14 rel1) = %+v, err = %v", rel1, err)
+	}
+	loadedRun, err := repo.GetPipelineRun(ctx, team.ID, pRun.ID)
+	if err != nil || loadedRun.Status != "waiting_approval" {
+		t.Fatalf("GetPipelineRun(waiting_approval) = %+v, err = %v", loadedRun, err)
+	}
+	decidedRel1, err := repo.DecideReleaseRecord(ctx, store.DecideReleaseRecordParams{
+		TeamID:             team.ID,
+		ReleaseID:          rel1.ID,
+		Decision:           "released",
+		ApprovedByMemberID: team.CurrentMemberID,
+		DecisionNote:       "Ship PG v1.0.0",
+		Now:                s14Now,
+	})
+	if err != nil || decidedRel1.Status != "released" {
+		t.Fatalf("DecideReleaseRecord(s14) = %+v, err = %v", decidedRel1, err)
+	}
+	rel2, err := repo.CreateReleaseRecord(ctx, store.CreateReleaseRecordParams{
+		TeamID:              team.ID,
+		RepoID:              repoRec.ID,
+		TargetEnvironment:   "prod",
+		VersionTag:          "v1.1.0",
+		CommitSHA:           "bbbb2222",
+		BranchName:          "main",
+		ImageOrArtifactRef:  "ghcr.io/acme/hymn:v1.1.0",
+		RequestedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || rel2.PreviousReleaseID != rel1.ID {
+		t.Fatalf("CreateReleaseRecord(s14 rel2) = %+v, err = %v", rel2, err)
+	}
+	if _, err := repo.DecideReleaseRecord(ctx, store.DecideReleaseRecordParams{
+		TeamID:             team.ID,
+		ReleaseID:          rel2.ID,
+		Decision:           "released",
+		ApprovedByMemberID: team.CurrentMemberID,
+		Now:                s14Now,
+	}); err != nil {
+		t.Fatalf("DecideReleaseRecord(s14 rel2) err = %v", err)
+	}
+	otherRepo, err := repo.CreateGitRepository(ctx, store.CreateRepoParams{
+		TeamID: team.ID, Name: "acme/independent", Provider: "github", RemoteURL: "https://github.com/acme/independent",
+		Owner: "acme", RepoName: "independent", DefaultBranch: "main",
+	})
+	if err != nil {
+		t.Fatalf("create second release repository: %v", err)
+	}
+	independent, err := repo.CreateReleaseRecord(ctx, store.CreateReleaseRecordParams{
+		TeamID: team.ID, RepoID: otherRepo.ID, TargetEnvironment: "prod", VersionTag: "v2",
+		BranchName: "main", CommitSHA: "abcd2222", ImageOrArtifactRef: "acme/independent:v2", RequestedByMemberID: team.CurrentMemberID,
+	})
+	if err != nil || independent.PreviousReleaseID != "" {
+		t.Fatalf("first release in independent repository: %+v, err=%v", independent, err)
+	}
+	_, err = repo.DecideReleaseRecord(ctx, store.DecideReleaseRecordParams{
+		TeamID: team.ID, ReleaseID: independent.ID, Decision: "released", ApprovedByMemberID: team.CurrentMemberID, Now: s14Now.Add(time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("release second repository: %v", err)
+	}
+	active, err := repo.ListReleaseRecords(ctx, store.ListReleaseRecordsParams{TeamID: team.ID, TargetEnvironment: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeIDs := map[string]bool{}
+	for _, release := range active {
+		if release.IsActive {
+			activeIDs[release.ID] = true
+		}
+	}
+	if !activeIDs[rel2.ID] || !activeIDs[independent.ID] || activeIDs[rel1.ID] {
+		t.Fatalf("incorrect active releases per repository: %+v", activeIDs)
+	}
+	if _, err := repo.RollbackReleaseRecord(ctx, store.RollbackReleaseRecordParams{
+		TeamID: team.ID, ReleaseID: rel2.ID, TargetReleaseID: independent.ID, RolledBackByMemberID: team.CurrentMemberID,
+	}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("cross-repository rollback err=%v", err)
+	}
+	rbRes, err := repo.RollbackReleaseRecord(ctx, store.RollbackReleaseRecordParams{
+		TeamID:               team.ID,
+		ReleaseID:            rel2.ID,
+		RolledBackByMemberID: team.CurrentMemberID,
+		RollbackReason:       "PG rollback test",
+		Now:                  s14Now,
+	})
+	if err != nil || rbRes.RolledBack.Status != "rolled_back" || rbRes.Restored.Status != "released" || rbRes.Restored.VersionTag != "v1.0.0" {
+		t.Fatalf("RollbackReleaseRecord(s14) = %+v, err = %v", rbRes, err)
+	}
+	if err := repo.DeleteDocCheckRule(ctx, team.ID, docRule.ID); err != nil {
+		t.Fatalf("DeleteDocCheckRule(s14) err = %v", err)
+	}
+	t.Run("deleting a team cascades while individual sponsors remain referenced", func(t *testing.T) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, "SAVEPOINT check_sponsor"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM hymn.team_members WHERE team_id=$1 AND id=$2", team.ID, team.CurrentMemberID)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23503" || pgErr.ConstraintName != "async_agent_jobs_sponsor_member_id_fkey" {
+			t.Fatalf("expected retained bot job to protect its sponsor, got %v", err)
+		}
+		if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT check_sponsor"); err != nil {
+			t.Fatal(err)
+		}
+		tag, err := tx.Exec(ctx, "DELETE FROM hymn.team_spaces WHERE id=$1", team.ID)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("delete populated team: %v (%v)", tag, err)
+		}
+	})
 }

@@ -296,7 +296,7 @@ func (r *PostgresRepository) CreatePreviewArtifact(ctx context.Context, params C
 	}()
 
 	qtx := r.queries.WithTx(tx)
-	cand, err := qtx.GetArenaCandidate(ctx, sqlcdb.GetArenaCandidateParams{
+	cand, err := qtx.LockArenaCandidateForArtifact(ctx, sqlcdb.LockArenaCandidateForArtifactParams{
 		TeamID: parsedTeamID,
 		ID:     parsedCandID,
 	})
@@ -327,7 +327,10 @@ func (r *PostgresRepository) CreatePreviewArtifact(ctx context.Context, params C
 	}
 
 	nextCandStatus := cand.Status
-	if params.Status == "ready" && cand.Status == "exploring" {
+	if params.Status == "failed" && cand.Status == "synthesizing" {
+		nextCandStatus = "failed"
+	}
+	if params.Status == "ready" && (cand.Status == "exploring" || cand.Status == "synthesizing" || cand.Status == "failed") {
 		nextCandStatus = "ready"
 	}
 	containerID := cand.PreviewContainerID
@@ -340,6 +343,15 @@ func (r *PostgresRepository) CreatePreviewArtifact(ctx context.Context, params C
 			ID:                 parsedCandID,
 			Status:             nextCandStatus,
 			PreviewContainerID: containerID,
+		}); err != nil {
+			return PreviewArtifactRecord{}, mapDBError(err)
+		}
+	}
+	if params.Status == "ready" || params.Status == "failed" {
+		if err := qtx.UpdateArenaSynthesisStatusByCandidate(ctx, sqlcdb.UpdateArenaSynthesisStatusByCandidateParams{
+			TeamID:            parsedTeamID,
+			ResultCandidateID: parsedCandID,
+			Status:            params.Status,
 		}); err != nil {
 			return PreviewArtifactRecord{}, mapDBError(err)
 		}
@@ -777,6 +789,9 @@ func (r *PostgresRepository) BeginArenaAdoption(ctx context.Context, teamID, top
 		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrNotFound
 	}
 
+	if candRow.Status != "exploring" && candRow.Status != "ready" {
+		return ArenaTopicRecord{}, ArenaCandidateRecord{}, ErrConflict
+	}
 	switch topicRow.Status {
 	case "open":
 		// Ready to claim.

@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path"
 	"strings"
 	"time"
 
+	"github.com/hymn-dev/hymn/apps/server/internal/secretproxy/budget"
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -79,18 +82,19 @@ func toManagedResourceRecord(row sqlcdb.HymnManagedResource, nodePath string) Ma
 
 func toProxyAuditLogRecord(row sqlcdb.HymnProxyAuditLog) ProxyAuditLogRecord {
 	return ProxyAuditLogRecord{
-		ID:               formatUUID(row.ID),
-		TeamID:           formatUUID(row.TeamID),
-		ResourceID:       formatUUID(row.ResourceID),
-		MemberID:         formatUUID(row.MemberID),
-		Kind:             row.Kind,
-		Action:           row.Action,
-		RequestSummary:   row.RequestSummary,
-		Decision:         row.Decision,
-		RewrittenSummary: row.RewrittenSummary,
-		ErrorMessage:     row.ErrorMessage,
-		DurationMS:       row.DurationMs,
-		CreatedAt:        row.CreatedAt.Time,
+		ID:                 formatUUID(row.ID),
+		TeamID:             formatUUID(row.TeamID),
+		ResourceID:         formatUUID(row.ResourceID),
+		MemberID:           formatUUID(row.MemberID),
+		Kind:               row.Kind,
+		Action:             row.Action,
+		RequestSummary:     row.RequestSummary,
+		Decision:           row.Decision,
+		RewrittenSummary:   row.RewrittenSummary,
+		ErrorMessage:       row.ErrorMessage,
+		DurationMS:         row.DurationMs,
+		CreatedAt:          row.CreatedAt.Time,
+		PermissionNodePath: row.PermissionNodePath,
 	}
 }
 
@@ -473,16 +477,17 @@ func (r *PostgresRepository) InsertProxyAuditLog(ctx context.Context, params Cre
 	}
 
 	row, err := r.queries.InsertProxyAuditLog(ctx, sqlcdb.InsertProxyAuditLogParams{
-		TeamID:           parsedTeamID,
-		ResourceID:       parsedResourceID,
-		MemberID:         parsedMemberID,
-		Kind:             params.Kind,
-		Action:           params.Action,
-		RequestSummary:   params.RequestSummary,
-		Decision:         params.Decision,
-		RewrittenSummary: params.RewrittenSummary,
-		ErrorMessage:     params.ErrorMessage,
-		DurationMs:       params.DurationMS,
+		TeamID:             parsedTeamID,
+		ResourceID:         parsedResourceID,
+		MemberID:           parsedMemberID,
+		Kind:               params.Kind,
+		Action:             params.Action,
+		RequestSummary:     params.RequestSummary,
+		Decision:           params.Decision,
+		RewrittenSummary:   params.RewrittenSummary,
+		ErrorMessage:       params.ErrorMessage,
+		DurationMs:         params.DurationMS,
+		PermissionNodePath: strings.TrimSpace(params.PermissionNodePath),
 	})
 	if err != nil {
 		return ProxyAuditLogRecord{}, mapDBError(err)
@@ -601,6 +606,109 @@ func (r *PostgresRepository) GetModelBudgetSummary(ctx context.Context, teamID s
 	return ModelBudgetSummary{
 		UsedCents:  usedCents,
 		CurrentRPM: currentRPM,
+	}, nil
+}
+
+// RecordTeamModelUsageAtomic serializes team model quota checks and ledger insertion inside a single transaction.
+func (r *PostgresRepository) RecordTeamModelUsageAtomic(ctx context.Context, params RecordModelUsageAtomicParams) (RecordModelUsageAtomicResult, error) {
+	if r.pool == nil {
+		return RecordModelUsageAtomicResult{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(params.TeamID)
+	if err != nil {
+		return RecordModelUsageAtomicResult{}, ErrNotFound
+	}
+	var parsedMemberID pgtype.UUID
+	if params.MemberID != "" {
+		mid, err := parseUUID(params.MemberID)
+		if err != nil {
+			return RecordModelUsageAtomicResult{}, ErrInvalidInput
+		}
+		parsedMemberID = mid
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return RecordModelUsageAtomicResult{}, mapDBError(err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	qtx := r.queries.WithTx(tx)
+
+	if _, err := qtx.LockTeamSpaceForUpdate(ctx, parsedTeamID); err != nil {
+		return RecordModelUsageAtomicResult{}, mapDBError(err)
+	}
+
+	var monthlyBudgetCents, rpmLimit int32
+	cfgRow, cfgErr := qtx.GetTeamModelConfig(ctx, parsedTeamID)
+	if cfgErr == nil {
+		monthlyBudgetCents = cfgRow.MonthlyBudgetCents
+		rpmLimit = cfgRow.RpmLimit
+	} else if !errors.Is(cfgErr, pgx.ErrNoRows) {
+		return RecordModelUsageAtomicResult{}, mapDBError(cfgErr)
+	}
+
+	usedCents, err := qtx.SumTeamMonthlyModelCost(ctx, sqlcdb.SumTeamMonthlyModelCostParams{
+		TeamID:    parsedTeamID,
+		CreatedAt: pgtype.Timestamptz{Time: params.MonthStart.UTC(), Valid: true},
+	})
+	if err != nil {
+		return RecordModelUsageAtomicResult{}, mapDBError(err)
+	}
+	currentRPM, err := qtx.CountTeamRecentModelRequests(ctx, sqlcdb.CountTeamRecentModelRequestsParams{
+		TeamID:    parsedTeamID,
+		CreatedAt: pgtype.Timestamptz{Time: params.RPMWindowStart.UTC(), Valid: true},
+	})
+	if err != nil {
+		return RecordModelUsageAtomicResult{}, mapDBError(err)
+	}
+
+	if checkErr := budget.CheckBeforeRecord(usedCents, params.CostCents, monthlyBudgetCents, currentRPM, rpmLimit); errors.Is(checkErr, budget.ErrBudgetExceeded) {
+		return RecordModelUsageAtomicResult{
+			Exceeded:           true,
+			UsedCents:          usedCents,
+			MonthlyBudgetCents: monthlyBudgetCents,
+			CurrentRPM:         currentRPM,
+			RPMLimit:           rpmLimit,
+		}, nil
+	}
+
+	row, err := qtx.InsertModelUsageLedger(ctx, sqlcdb.InsertModelUsageLedgerParams{
+		TeamID:       parsedTeamID,
+		MemberID:     parsedMemberID,
+		ModelName:    strings.TrimSpace(params.ModelName),
+		ProviderKind: params.ProviderKind,
+		InputTokens:  params.InputTokens,
+		OutputTokens: params.OutputTokens,
+		CostCents:    params.CostCents,
+	})
+	if err != nil {
+		return RecordModelUsageAtomicResult{}, mapDBError(err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return RecordModelUsageAtomicResult{}, mapDBError(err)
+	}
+
+	return RecordModelUsageAtomicResult{
+		Record: ModelUsageRecord{
+			ID:           formatUUID(row.ID),
+			TeamID:       formatUUID(row.TeamID),
+			MemberID:     formatUUID(row.MemberID),
+			ModelName:    row.ModelName,
+			ProviderKind: row.ProviderKind,
+			InputTokens:  row.InputTokens,
+			OutputTokens: row.OutputTokens,
+			CostCents:    row.CostCents,
+			CreatedAt:    row.CreatedAt.Time,
+		},
+		Exceeded:           false,
+		UsedCents:          usedCents + int64(row.CostCents),
+		MonthlyBudgetCents: monthlyBudgetCents,
+		CurrentRPM:         currentRPM + 1,
+		RPMLimit:           rpmLimit,
 	}, nil
 }
 

@@ -106,6 +106,27 @@ func (q *Queries) CreatePersonalWorkspace(ctx context.Context, arg CreatePersona
 	return i, err
 }
 
+const existsPreviewSlugInTeam = `-- name: ExistsPreviewSlugInTeam :one
+SELECT EXISTS (
+    SELECT 1
+    FROM hymn.arena_candidates
+    WHERE team_id = $1
+      AND preview_route_slug = $2
+) AS exists_in_team
+`
+
+type ExistsPreviewSlugInTeamParams struct {
+	TeamID           pgtype.UUID `json:"team_id"`
+	PreviewRouteSlug string      `json:"preview_route_slug"`
+}
+
+func (q *Queries) ExistsPreviewSlugInTeam(ctx context.Context, arg ExistsPreviewSlugInTeamParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsPreviewSlugInTeam, arg.TeamID, arg.PreviewRouteSlug)
+	var exists_in_team bool
+	err := row.Scan(&exists_in_team)
+	return exists_in_team, err
+}
+
 const findMemberWorkspaceByBranch = `-- name: FindMemberWorkspaceByBranch :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
@@ -153,6 +174,62 @@ func (q *Queries) FindMemberWorkspaceByBranch(ctx context.Context, arg FindMembe
 	return i, err
 }
 
+const findMemberWorkspaceByBranchAndRepo = `-- name: FindMemberWorkspaceByBranchAndRepo :one
+SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
+       external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
+FROM hymn.personal_workspaces
+WHERE team_id = $1
+  AND member_id = $2
+  AND branch_name = $3
+  AND (($4::uuid IS NULL AND repo_id IS NULL) OR repo_id = $4::uuid)
+ORDER BY updated_at DESC
+LIMIT 1
+`
+
+type FindMemberWorkspaceByBranchAndRepoParams struct {
+	TeamID     pgtype.UUID `json:"team_id"`
+	MemberID   pgtype.UUID `json:"member_id"`
+	BranchName string      `json:"branch_name"`
+	RepoID     pgtype.UUID `json:"repo_id"`
+}
+
+func (q *Queries) FindMemberWorkspaceByBranchAndRepo(ctx context.Context, arg FindMemberWorkspaceByBranchAndRepoParams) (HymnPersonalWorkspace, error) {
+	row := q.db.QueryRow(ctx, findMemberWorkspaceByBranchAndRepo,
+		arg.TeamID,
+		arg.MemberID,
+		arg.BranchName,
+		arg.RepoID,
+	)
+	var i HymnPersonalWorkspace
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberID,
+		&i.RepoID,
+		&i.Name,
+		&i.BranchName,
+		&i.Status,
+		&i.HarnessType,
+		&i.HarnessUrl,
+		&i.ExternalWorkspaceID,
+		&i.CredentialMountPolicy,
+		&i.DirectLoginAllowed,
+		&i.UpstreamSecretsInWorkspace,
+		&i.CpuMillicores,
+		&i.MemoryMb,
+		&i.IdleTimeoutMinutes,
+		&i.LastActiveAt,
+		&i.LastSleptAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
+	)
+	return i, err
+}
+
 const getPersonalWorkspace = `-- name: GetPersonalWorkspace :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
@@ -169,6 +246,45 @@ type GetPersonalWorkspaceParams struct {
 
 func (q *Queries) GetPersonalWorkspace(ctx context.Context, arg GetPersonalWorkspaceParams) (HymnPersonalWorkspace, error) {
 	row := q.db.QueryRow(ctx, getPersonalWorkspace, arg.TeamID, arg.ID)
+	var i HymnPersonalWorkspace
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberID,
+		&i.RepoID,
+		&i.Name,
+		&i.BranchName,
+		&i.Status,
+		&i.HarnessType,
+		&i.HarnessUrl,
+		&i.ExternalWorkspaceID,
+		&i.CredentialMountPolicy,
+		&i.DirectLoginAllowed,
+		&i.UpstreamSecretsInWorkspace,
+		&i.CpuMillicores,
+		&i.MemoryMb,
+		&i.IdleTimeoutMinutes,
+		&i.LastActiveAt,
+		&i.LastSleptAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.BlueprintID,
+		&i.ClonedFromSnapshotID,
+	)
+	return i, err
+}
+
+const getPersonalWorkspaceByID = `-- name: GetPersonalWorkspaceByID :one
+SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
+       external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
+FROM hymn.personal_workspaces
+WHERE id = $1
+`
+
+func (q *Queries) GetPersonalWorkspaceByID(ctx context.Context, id pgtype.UUID) (HymnPersonalWorkspace, error) {
+	row := q.db.QueryRow(ctx, getPersonalWorkspaceByID, id)
 	var i HymnPersonalWorkspace
 	err := row.Scan(
 		&i.ID,

@@ -41,6 +41,22 @@ SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type,
 FROM hymn.personal_workspaces
 WHERE team_id = $1 AND id = $2;
 
+-- name: GetPersonalWorkspaceByID :one
+SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
+       external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
+FROM hymn.personal_workspaces
+WHERE id = $1;
+
+-- name: ExistsPreviewSlugInTeam :one
+SELECT EXISTS (
+    SELECT 1
+    FROM hymn.arena_candidates
+    WHERE team_id = $1
+      AND preview_route_slug = $2
+) AS exists_in_team;
+
 -- name: FindMemberWorkspaceByBranch :one
 SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
        external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
@@ -48,6 +64,19 @@ SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type,
        blueprint_id, cloned_from_snapshot_id
 FROM hymn.personal_workspaces
 WHERE team_id = $1 AND member_id = $2 AND branch_name = $3
+ORDER BY updated_at DESC
+LIMIT 1;
+
+-- name: FindMemberWorkspaceByBranchAndRepo :one
+SELECT id, team_id, member_id, repo_id, name, branch_name, status, harness_type, harness_url,
+       external_workspace_id, credential_mount_policy, direct_login_allowed, upstream_secrets_in_workspace,
+       cpu_millicores, memory_mb, idle_timeout_minutes, last_active_at, last_slept_at, created_at, updated_at,
+       blueprint_id, cloned_from_snapshot_id
+FROM hymn.personal_workspaces
+WHERE team_id = $1
+  AND member_id = $2
+  AND branch_name = $3
+  AND ((sqlc.narg('repo_id')::uuid IS NULL AND repo_id IS NULL) OR repo_id = sqlc.narg('repo_id')::uuid)
 ORDER BY updated_at DESC
 LIMIT 1;
 

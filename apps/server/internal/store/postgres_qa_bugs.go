@@ -188,6 +188,10 @@ func (r *PostgresRepository) CreateBugReportWithTask(ctx context.Context, params
 		AnnotationsJson:   defaultNonEmpty(params.AnnotationsJSON, "[]"),
 		ConsoleErrorsJson: defaultNonEmpty(params.ConsoleErrorsJSON, "[]"),
 		NetworkErrorsJson: defaultNonEmpty(params.NetworkErrorsJSON, "[]"),
+		ReplayEventsJson:  defaultNonEmpty(params.ReplayEventsJSON, "[]"),
+		ReplayDurationMs:  params.ReplayDurationMs,
+		ReplayEventCount:  params.ReplayEventCount,
+		ReplaySummary:     params.ReplaySummary,
 	})
 	if err != nil {
 		return BugReportRecord{}, mapDBError(err)
@@ -250,58 +254,303 @@ func (r *PostgresRepository) GetBugReport(ctx context.Context, teamID, bugID str
 	return toBugReportFromGet(row), nil
 }
 
+// GetBugReportByTask returns the latest bug report linked to a task card within a team.
+func (r *PostgresRepository) GetBugReportByTask(ctx context.Context, teamID, taskID string) (BugReportRecord, error) {
+	if r.queries == nil {
+		return BugReportRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return BugReportRecord{}, ErrNotFound
+	}
+	parsedTaskID, err := parseUUID(taskID)
+	if err != nil {
+		return BugReportRecord{}, ErrNotFound
+	}
+	row, err := r.queries.GetBugReportByTask(ctx, sqlcdb.GetBugReportByTaskParams{
+		TeamID: parsedTeamID,
+		TaskID: parsedTaskID,
+	})
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	return toBugReportFromGetByTask(row), nil
+}
+
+// ReserveBugAIFix acquires a time-limited dispatch lease before starting remote work.
+func (r *PostgresRepository) ReserveBugAIFix(ctx context.Context, teamID, bugID string) (string, error) {
+	team, err := parseUUID(teamID)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	bug, err := parseUUID(bugID)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	id, err := r.queries.ReserveBugAIFix(ctx, sqlcdb.ReserveBugAIFixParams{TeamID: team, ID: bug})
+	if errors.Is(mapDBError(err), ErrNotFound) {
+		return "", ErrConflict
+	}
+	return formatUUID(id), mapDBError(err)
+}
+
+// ReleaseBugAIFixReservation clears only the lease held by this dispatch.
+func (r *PostgresRepository) ReleaseBugAIFixReservation(ctx context.Context, teamID, bugID, dispatchID string) error {
+	team, err := parseUUID(teamID)
+	if err != nil {
+		return ErrNotFound
+	}
+	bug, err := parseUUID(bugID)
+	if err != nil {
+		return ErrNotFound
+	}
+	id, err := parseUUID(dispatchID)
+	if err != nil {
+		return ErrInvalidInput
+	}
+	return mapDBError(r.queries.ReleaseBugAIFixReservation(ctx, sqlcdb.ReleaseBugAIFixReservationParams{TeamID: team, ID: bug, AiFixDispatchID: id}))
+}
+
+// UpdateBugReportAIFix atomically updates AI fix handoff fields while rejecting concurrent dispatch if already running.
+func (r *PostgresRepository) UpdateBugReportAIFix(ctx context.Context, params UpdateBugReportAIFixParams) (BugReportRecord, error) {
+	if r.pool == nil {
+		return BugReportRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(params.TeamID)
+	if err != nil {
+		return BugReportRecord{}, ErrNotFound
+	}
+	parsedBugID, err := parseUUID(params.BugID)
+	if err != nil {
+		return BugReportRecord{}, ErrNotFound
+	}
+	wsUUID, err := parseOptionalUUID(params.WorkspaceID)
+	if err != nil {
+		return BugReportRecord{}, ErrInvalidInput
+	}
+	triggerUUID, err := parseOptionalUUID(params.TriggeredByMemberID)
+	if err != nil {
+		return BugReportRecord{}, ErrInvalidInput
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	qtx := r.queries.WithTx(tx)
+	locked, err := qtx.LockBugReportForAIFix(ctx, sqlcdb.LockBugReportForAIFixParams{
+		TeamID: parsedTeamID,
+		ID:     parsedBugID,
+	})
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	if locked.AiFixStatus == "running" || formatUUID(locked.AiFixDispatchID) != params.DispatchID || (params.DispatchID != "" && !locked.Dispatching) {
+		return BugReportRecord{}, ErrConflict
+	}
+
+	if _, err := qtx.UpdateBugReportAIFix(ctx, sqlcdb.UpdateBugReportAIFixParams{
+		TeamID:                   parsedTeamID,
+		ID:                       parsedBugID,
+		AiFixStatus:              params.Status,
+		AiFixBranch:              params.BranchName,
+		AiFixWorkspaceID:         wsUUID,
+		AiFixHarness:             params.Harness,
+		AiFixPromptSummary:       params.PromptSummary,
+		AiFixTriggeredByMemberID: triggerUUID,
+		AiFixTriggeredAt:         pgtype.Timestamptz{Time: params.TriggeredAt.UTC(), Valid: !params.TriggeredAt.IsZero()},
+	}); err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+
+	if affected, linkErr := qtx.LinkAIFixTask(ctx, sqlcdb.LinkAIFixTaskParams{
+		TeamID: parsedTeamID, ID: locked.TaskID, BranchName: params.BranchName, WorkspaceID: wsUUID,
+	}); linkErr != nil {
+		return BugReportRecord{}, mapDBError(linkErr)
+	} else if affected != 1 {
+		return BugReportRecord{}, ErrNotFound
+	}
+	fullRow, err := qtx.GetBugReport(ctx, sqlcdb.GetBugReportParams{
+		TeamID: parsedTeamID,
+		ID:     parsedBugID,
+	})
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	return toBugReportFromGet(fullRow), nil
+}
+
+// UpdateBugReportAIFixStatus updates AI fix status and optional preview URL for a team-scoped bug report.
+func (r *PostgresRepository) UpdateBugReportAIFixStatus(ctx context.Context, params UpdateBugReportAIFixStatusParams) (BugReportRecord, error) {
+	if r.queries == nil {
+		return BugReportRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(params.TeamID)
+	if err != nil {
+		return BugReportRecord{}, ErrNotFound
+	}
+	parsedBugID, err := parseUUID(params.BugID)
+	if err != nil {
+		return BugReportRecord{}, ErrNotFound
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := r.queries.WithTx(tx)
+	locked, err := qtx.LockBugReportForAIFix(ctx, sqlcdb.LockBugReportForAIFixParams{TeamID: parsedTeamID, ID: parsedBugID})
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	if locked.Dispatching {
+		return BugReportRecord{}, ErrConflict
+	}
+	if _, err := qtx.UpdateBugReportAIFixStatus(ctx, sqlcdb.UpdateBugReportAIFixStatusParams{
+		TeamID:          parsedTeamID,
+		ID:              parsedBugID,
+		AiFixStatus:     params.Status,
+		Column4:         params.HasPreviewURL,
+		AiFixPreviewUrl: params.PreviewURL,
+	}); err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	row, err := qtx.GetBugReport(ctx, sqlcdb.GetBugReportParams{TeamID: parsedTeamID, ID: parsedBugID})
+	if err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return BugReportRecord{}, mapDBError(err)
+	}
+	return toBugReportFromGet(row), nil
+}
+
 func toBugReportFromList(row sqlcdb.ListBugReportsRow) BugReportRecord {
 	return BugReportRecord{
-		ID:                  formatUUID(row.ID),
-		TeamID:              formatUUID(row.TeamID),
-		TaskID:              formatUUID(row.TaskID),
-		CandidateID:         formatUUID(row.CandidateID),
-		ReporterMemberID:    formatUUID(row.ReporterMemberID),
-		ReporterDisplayName: row.ReporterDisplayName,
-		PreviewURL:          row.PreviewUrl,
-		BranchName:          row.BranchName,
-		CommitSHA:           row.CommitSha,
-		Viewport:            row.Viewport,
-		UserAgent:           row.UserAgent,
-		ReproSteps:          row.ReproSteps,
-		ScreenshotDataURL:   row.ScreenshotDataUrl,
-		AnnotationsJSON:     defaultNonEmpty(row.AnnotationsJson, "[]"),
-		ConsoleErrorsJSON:   defaultNonEmpty(row.ConsoleErrorsJson, "[]"),
-		NetworkErrorsJSON:   defaultNonEmpty(row.NetworkErrorsJson, "[]"),
-		CreatedAt:           row.CreatedAt.Time,
-		TaskSeqNumber:       row.TaskSeqNumber,
-		TaskTitle:           row.TaskTitle,
-		TaskDescription:     row.TaskDescription,
-		TaskStatus:          row.TaskStatus,
-		TaskPriority:        row.TaskPriority,
-		TaskRepoID:          formatUUID(row.TaskRepoID),
+		ID:                       formatUUID(row.ID),
+		TeamID:                   formatUUID(row.TeamID),
+		TaskID:                   formatUUID(row.TaskID),
+		CandidateID:              formatUUID(row.CandidateID),
+		ReporterMemberID:         formatUUID(row.ReporterMemberID),
+		ReporterDisplayName:      row.ReporterDisplayName,
+		PreviewURL:               row.PreviewUrl,
+		BranchName:               row.BranchName,
+		CommitSHA:                row.CommitSha,
+		Viewport:                 row.Viewport,
+		UserAgent:                row.UserAgent,
+		ReproSteps:               row.ReproSteps,
+		ScreenshotDataURL:        row.ScreenshotDataUrl,
+		AnnotationsJSON:          defaultNonEmpty(row.AnnotationsJson, "[]"),
+		ConsoleErrorsJSON:        defaultNonEmpty(row.ConsoleErrorsJson, "[]"),
+		NetworkErrorsJSON:        defaultNonEmpty(row.NetworkErrorsJson, "[]"),
+		ReplayEventsJSON:         defaultNonEmpty(row.ReplayEventsJson, "[]"),
+		ReplayDurationMs:         row.ReplayDurationMs,
+		ReplayEventCount:         row.ReplayEventCount,
+		ReplaySummary:            row.ReplaySummary,
+		AIFixStatus:              defaultNonEmpty(row.AiFixStatus, "none"),
+		AIFixBranch:              row.AiFixBranch,
+		AIFixWorkspaceID:         formatUUID(row.AiFixWorkspaceID),
+		AIFixHarness:             row.AiFixHarness,
+		AIFixPromptSummary:       row.AiFixPromptSummary,
+		AIFixPreviewURL:          row.AiFixPreviewUrl,
+		AIFixTriggeredByMemberID: formatUUID(row.AiFixTriggeredByMemberID),
+		AIFixTriggeredByName:     row.AiFixTriggeredByName,
+		AIFixTriggeredAt:         toTimePtr(row.AiFixTriggeredAt),
+		CreatedAt:                row.CreatedAt.Time,
+		TaskSeqNumber:            row.TaskSeqNumber,
+		TaskTitle:                row.TaskTitle,
+		TaskDescription:          row.TaskDescription,
+		TaskStatus:               row.TaskStatus,
+		TaskPriority:             row.TaskPriority,
+		TaskRepoID:               formatUUID(row.TaskRepoID),
 	}
 }
 
 func toBugReportFromGet(row sqlcdb.GetBugReportRow) BugReportRecord {
 	return BugReportRecord{
-		ID:                  formatUUID(row.ID),
-		TeamID:              formatUUID(row.TeamID),
-		TaskID:              formatUUID(row.TaskID),
-		CandidateID:         formatUUID(row.CandidateID),
-		ReporterMemberID:    formatUUID(row.ReporterMemberID),
-		ReporterDisplayName: row.ReporterDisplayName,
-		PreviewURL:          row.PreviewUrl,
-		BranchName:          row.BranchName,
-		CommitSHA:           row.CommitSha,
-		Viewport:            row.Viewport,
-		UserAgent:           row.UserAgent,
-		ReproSteps:          row.ReproSteps,
-		ScreenshotDataURL:   row.ScreenshotDataUrl,
-		AnnotationsJSON:     defaultNonEmpty(row.AnnotationsJson, "[]"),
-		ConsoleErrorsJSON:   defaultNonEmpty(row.ConsoleErrorsJson, "[]"),
-		NetworkErrorsJSON:   defaultNonEmpty(row.NetworkErrorsJson, "[]"),
-		CreatedAt:           row.CreatedAt.Time,
-		TaskSeqNumber:       row.TaskSeqNumber,
-		TaskTitle:           row.TaskTitle,
-		TaskDescription:     row.TaskDescription,
-		TaskStatus:          row.TaskStatus,
-		TaskPriority:        row.TaskPriority,
-		TaskRepoID:          formatUUID(row.TaskRepoID),
+		ID:                       formatUUID(row.ID),
+		TeamID:                   formatUUID(row.TeamID),
+		TaskID:                   formatUUID(row.TaskID),
+		CandidateID:              formatUUID(row.CandidateID),
+		ReporterMemberID:         formatUUID(row.ReporterMemberID),
+		ReporterDisplayName:      row.ReporterDisplayName,
+		PreviewURL:               row.PreviewUrl,
+		BranchName:               row.BranchName,
+		CommitSHA:                row.CommitSha,
+		Viewport:                 row.Viewport,
+		UserAgent:                row.UserAgent,
+		ReproSteps:               row.ReproSteps,
+		ScreenshotDataURL:        row.ScreenshotDataUrl,
+		AnnotationsJSON:          defaultNonEmpty(row.AnnotationsJson, "[]"),
+		ConsoleErrorsJSON:        defaultNonEmpty(row.ConsoleErrorsJson, "[]"),
+		NetworkErrorsJSON:        defaultNonEmpty(row.NetworkErrorsJson, "[]"),
+		ReplayEventsJSON:         defaultNonEmpty(row.ReplayEventsJson, "[]"),
+		ReplayDurationMs:         row.ReplayDurationMs,
+		ReplayEventCount:         row.ReplayEventCount,
+		ReplaySummary:            row.ReplaySummary,
+		AIFixStatus:              defaultNonEmpty(row.AiFixStatus, "none"),
+		AIFixBranch:              row.AiFixBranch,
+		AIFixWorkspaceID:         formatUUID(row.AiFixWorkspaceID),
+		AIFixHarness:             row.AiFixHarness,
+		AIFixPromptSummary:       row.AiFixPromptSummary,
+		AIFixPreviewURL:          row.AiFixPreviewUrl,
+		AIFixTriggeredByMemberID: formatUUID(row.AiFixTriggeredByMemberID),
+		AIFixTriggeredByName:     row.AiFixTriggeredByName,
+		AIFixTriggeredAt:         toTimePtr(row.AiFixTriggeredAt),
+		CreatedAt:                row.CreatedAt.Time,
+		TaskSeqNumber:            row.TaskSeqNumber,
+		TaskTitle:                row.TaskTitle,
+		TaskDescription:          row.TaskDescription,
+		TaskStatus:               row.TaskStatus,
+		TaskPriority:             row.TaskPriority,
+		TaskRepoID:               formatUUID(row.TaskRepoID),
+	}
+}
+
+func toBugReportFromGetByTask(row sqlcdb.GetBugReportByTaskRow) BugReportRecord {
+	return BugReportRecord{
+		ID:                       formatUUID(row.ID),
+		TeamID:                   formatUUID(row.TeamID),
+		TaskID:                   formatUUID(row.TaskID),
+		CandidateID:              formatUUID(row.CandidateID),
+		ReporterMemberID:         formatUUID(row.ReporterMemberID),
+		ReporterDisplayName:      row.ReporterDisplayName,
+		PreviewURL:               row.PreviewUrl,
+		BranchName:               row.BranchName,
+		CommitSHA:                row.CommitSha,
+		Viewport:                 row.Viewport,
+		UserAgent:                row.UserAgent,
+		ReproSteps:               row.ReproSteps,
+		ScreenshotDataURL:        row.ScreenshotDataUrl,
+		AnnotationsJSON:          defaultNonEmpty(row.AnnotationsJson, "[]"),
+		ConsoleErrorsJSON:        defaultNonEmpty(row.ConsoleErrorsJson, "[]"),
+		NetworkErrorsJSON:        defaultNonEmpty(row.NetworkErrorsJson, "[]"),
+		ReplayEventsJSON:         defaultNonEmpty(row.ReplayEventsJson, "[]"),
+		ReplayDurationMs:         row.ReplayDurationMs,
+		ReplayEventCount:         row.ReplayEventCount,
+		ReplaySummary:            row.ReplaySummary,
+		AIFixStatus:              defaultNonEmpty(row.AiFixStatus, "none"),
+		AIFixBranch:              row.AiFixBranch,
+		AIFixWorkspaceID:         formatUUID(row.AiFixWorkspaceID),
+		AIFixHarness:             row.AiFixHarness,
+		AIFixPromptSummary:       row.AiFixPromptSummary,
+		AIFixPreviewURL:          row.AiFixPreviewUrl,
+		AIFixTriggeredByMemberID: formatUUID(row.AiFixTriggeredByMemberID),
+		AIFixTriggeredByName:     row.AiFixTriggeredByName,
+		AIFixTriggeredAt:         toTimePtr(row.AiFixTriggeredAt),
+		CreatedAt:                row.CreatedAt.Time,
+		TaskSeqNumber:            row.TaskSeqNumber,
+		TaskTitle:                row.TaskTitle,
+		TaskDescription:          row.TaskDescription,
+		TaskStatus:               row.TaskStatus,
+		TaskPriority:             row.TaskPriority,
+		TaskRepoID:               formatUUID(row.TaskRepoID),
 	}
 }

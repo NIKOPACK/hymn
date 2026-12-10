@@ -1240,11 +1240,33 @@ func (q *Queries) ListPreviewArtifactsByTopic(ctx context.Context, arg ListPrevi
 	return items, nil
 }
 
+const lockArenaCandidateForArtifact = `-- name: LockArenaCandidateForArtifact :one
+SELECT status, preview_container_id FROM hymn.arena_candidates
+WHERE team_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockArenaCandidateForArtifactParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+type LockArenaCandidateForArtifactRow struct {
+	Status             string `json:"status"`
+	PreviewContainerID string `json:"preview_container_id"`
+}
+
+func (q *Queries) LockArenaCandidateForArtifact(ctx context.Context, arg LockArenaCandidateForArtifactParams) (LockArenaCandidateForArtifactRow, error) {
+	row := q.db.QueryRow(ctx, lockArenaCandidateForArtifact, arg.TeamID, arg.ID)
+	var i LockArenaCandidateForArtifactRow
+	err := row.Scan(&i.Status, &i.PreviewContainerID)
+	return i, err
+}
+
 const markArenaCandidateAdopted = `-- name: MarkArenaCandidateAdopted :one
 UPDATE hymn.arena_candidates
 SET status = 'adopted',
     updated_at = now()
-WHERE team_id = $1 AND id = $2
+WHERE team_id = $1 AND id = $2 AND status IN ('ready', 'exploring')
 RETURNING id, team_id, topic_id, member_id, branch_name, label, workspace_id,
           preview_container_id, preview_route_slug, status, cleanup_status, cleanup_error, created_at, updated_at
 `

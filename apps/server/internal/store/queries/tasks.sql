@@ -40,7 +40,7 @@ SELECT tc.id,
        tc.status,
        tc.priority,
        tc.assignee_member_id,
-       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS assignee_display_name,
+       COALESCE(u.display_name, bp.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS assignee_display_name,
        tc.branch_name,
        tc.pr_url,
        tc.pr_status,
@@ -51,6 +51,7 @@ SELECT tc.id,
 FROM hymn.task_cards tc
 LEFT JOIN hymn.team_members tm ON tm.id = tc.assignee_member_id
 LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_bot_profiles bp ON bp.member_id = tm.id
 WHERE tc.team_id = $1
 ORDER BY tc.seq_number DESC;
 
@@ -66,7 +67,7 @@ SELECT tc.id,
        tc.status,
        tc.priority,
        tc.assignee_member_id,
-       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS assignee_display_name,
+       COALESCE(u.display_name, bp.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS assignee_display_name,
        tc.branch_name,
        tc.pr_url,
        tc.pr_status,
@@ -77,6 +78,7 @@ SELECT tc.id,
 FROM hymn.task_cards tc
 LEFT JOIN hymn.team_members tm ON tm.id = tc.assignee_member_id
 LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_bot_profiles bp ON bp.member_id = tm.id
 WHERE tc.team_id = $1 AND tc.id = $2;
 
 -- name: GetTaskCardByExternalIssue :one

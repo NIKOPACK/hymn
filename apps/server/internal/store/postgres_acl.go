@@ -10,6 +10,7 @@ import (
 
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -329,9 +330,9 @@ func (r *PostgresRepository) CreatePermissionNode(ctx context.Context, params Cr
 	return toPermissionNodeRecord(row), nil
 }
 
-// DeletePermissionNode deletes a custom (non-system) permission node.
+// DeletePermissionNode deletes a custom (non-system) permission node when no managed resources remain bound to it or its subtree.
 func (r *PostgresRepository) DeletePermissionNode(ctx context.Context, teamID, nodeID string) error {
-	if r.queries == nil {
+	if r.pool == nil {
 		return ErrDatabaseUnavailable
 	}
 	parsedTeamID, err := parseUUID(teamID)
@@ -343,7 +344,17 @@ func (r *PostgresRepository) DeletePermissionNode(ctx context.Context, teamID, n
 		return ErrNotFound
 	}
 
-	nodeRow, err := r.queries.GetPermissionNode(ctx, sqlcdb.GetPermissionNodeParams{
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return mapDBError(err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	qtx := r.queries.WithTx(tx)
+
+	nodeRow, err := qtx.GetPermissionNode(ctx, sqlcdb.GetPermissionNodeParams{
 		TeamID: parsedTeamID,
 		ID:     parsedNodeID,
 	})
@@ -354,17 +365,32 @@ func (r *PostgresRepository) DeletePermissionNode(ctx context.Context, teamID, n
 		return ErrSystemNodeProtected
 	}
 
-	affected, err := r.queries.DeletePermissionNode(ctx, sqlcdb.DeletePermissionNodeParams{
+	boundCount, err := qtx.CountManagedResourcesUnderNodePath(ctx, sqlcdb.CountManagedResourcesUnderNodePathParams{
+		TeamID:  parsedTeamID,
+		Column2: nodeRow.Path,
+	})
+	if err != nil {
+		return mapDBError(err)
+	}
+	if boundCount > 0 {
+		return ErrNodeInUse
+	}
+
+	affected, err := qtx.DeletePermissionNode(ctx, sqlcdb.DeletePermissionNodeParams{
 		TeamID: parsedTeamID,
 		ID:     parsedNodeID,
 	})
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return ErrNodeInUse
+		}
 		return mapDBError(err)
 	}
 	if affected == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 // ListTeamRoles returns all ACL roles for a team space with bound member counts.

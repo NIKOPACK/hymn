@@ -26,12 +26,18 @@ INSERT INTO hymn.bug_reports (
     screenshot_data_url,
     annotations_json,
     console_errors_json,
-    network_errors_json
+    network_errors_json,
+    replay_events_json,
+    replay_duration_ms,
+    replay_event_count,
+    replay_summary
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 RETURNING id, team_id, task_id, candidate_id, reporter_member_id, preview_url, branch_name, commit_sha,
           viewport, user_agent, repro_steps, screenshot_data_url, annotations_json, console_errors_json,
-          network_errors_json, created_at
+          network_errors_json, replay_events_json, replay_duration_ms, replay_event_count, replay_summary,
+          ai_fix_status, ai_fix_branch, ai_fix_workspace_id, ai_fix_harness, ai_fix_prompt_summary,
+          ai_fix_preview_url, ai_fix_triggered_by_member_id, ai_fix_triggered_at, created_at
 `
 
 type CreateBugReportParams struct {
@@ -49,9 +55,44 @@ type CreateBugReportParams struct {
 	AnnotationsJson   string      `json:"annotations_json"`
 	ConsoleErrorsJson string      `json:"console_errors_json"`
 	NetworkErrorsJson string      `json:"network_errors_json"`
+	ReplayEventsJson  string      `json:"replay_events_json"`
+	ReplayDurationMs  int32       `json:"replay_duration_ms"`
+	ReplayEventCount  int32       `json:"replay_event_count"`
+	ReplaySummary     string      `json:"replay_summary"`
 }
 
-func (q *Queries) CreateBugReport(ctx context.Context, arg CreateBugReportParams) (HymnBugReport, error) {
+type CreateBugReportRow struct {
+	ID                       pgtype.UUID        `json:"id"`
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	TaskID                   pgtype.UUID        `json:"task_id"`
+	CandidateID              pgtype.UUID        `json:"candidate_id"`
+	ReporterMemberID         pgtype.UUID        `json:"reporter_member_id"`
+	PreviewUrl               string             `json:"preview_url"`
+	BranchName               string             `json:"branch_name"`
+	CommitSha                string             `json:"commit_sha"`
+	Viewport                 string             `json:"viewport"`
+	UserAgent                string             `json:"user_agent"`
+	ReproSteps               string             `json:"repro_steps"`
+	ScreenshotDataUrl        string             `json:"screenshot_data_url"`
+	AnnotationsJson          string             `json:"annotations_json"`
+	ConsoleErrorsJson        string             `json:"console_errors_json"`
+	NetworkErrorsJson        string             `json:"network_errors_json"`
+	ReplayEventsJson         string             `json:"replay_events_json"`
+	ReplayDurationMs         int32              `json:"replay_duration_ms"`
+	ReplayEventCount         int32              `json:"replay_event_count"`
+	ReplaySummary            string             `json:"replay_summary"`
+	AiFixStatus              string             `json:"ai_fix_status"`
+	AiFixBranch              string             `json:"ai_fix_branch"`
+	AiFixWorkspaceID         pgtype.UUID        `json:"ai_fix_workspace_id"`
+	AiFixHarness             string             `json:"ai_fix_harness"`
+	AiFixPromptSummary       string             `json:"ai_fix_prompt_summary"`
+	AiFixPreviewUrl          string             `json:"ai_fix_preview_url"`
+	AiFixTriggeredByMemberID pgtype.UUID        `json:"ai_fix_triggered_by_member_id"`
+	AiFixTriggeredAt         pgtype.Timestamptz `json:"ai_fix_triggered_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) CreateBugReport(ctx context.Context, arg CreateBugReportParams) (CreateBugReportRow, error) {
 	row := q.db.QueryRow(ctx, createBugReport,
 		arg.TeamID,
 		arg.TaskID,
@@ -67,8 +108,12 @@ func (q *Queries) CreateBugReport(ctx context.Context, arg CreateBugReportParams
 		arg.AnnotationsJson,
 		arg.ConsoleErrorsJson,
 		arg.NetworkErrorsJson,
+		arg.ReplayEventsJson,
+		arg.ReplayDurationMs,
+		arg.ReplayEventCount,
+		arg.ReplaySummary,
 	)
-	var i HymnBugReport
+	var i CreateBugReportRow
 	err := row.Scan(
 		&i.ID,
 		&i.TeamID,
@@ -85,6 +130,18 @@ func (q *Queries) CreateBugReport(ctx context.Context, arg CreateBugReportParams
 		&i.AnnotationsJson,
 		&i.ConsoleErrorsJson,
 		&i.NetworkErrorsJson,
+		&i.ReplayEventsJson,
+		&i.ReplayDurationMs,
+		&i.ReplayEventCount,
+		&i.ReplaySummary,
+		&i.AiFixStatus,
+		&i.AiFixBranch,
+		&i.AiFixWorkspaceID,
+		&i.AiFixHarness,
+		&i.AiFixPromptSummary,
+		&i.AiFixPreviewUrl,
+		&i.AiFixTriggeredByMemberID,
+		&i.AiFixTriggeredAt,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -107,6 +164,19 @@ SELECT br.id,
        br.annotations_json,
        br.console_errors_json,
        br.network_errors_json,
+       br.replay_events_json,
+       br.replay_duration_ms,
+       br.replay_event_count,
+       br.replay_summary,
+       br.ai_fix_status,
+       br.ai_fix_branch,
+       br.ai_fix_workspace_id,
+       br.ai_fix_harness,
+       br.ai_fix_prompt_summary,
+       br.ai_fix_preview_url,
+       br.ai_fix_triggered_by_member_id,
+       COALESCE(au.display_name, CASE WHEN atm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS ai_fix_triggered_by_name,
+       br.ai_fix_triggered_at,
        br.created_at,
        tc.seq_number AS task_seq_number,
        tc.title AS task_title,
@@ -118,6 +188,8 @@ FROM hymn.bug_reports br
 INNER JOIN hymn.task_cards tc ON tc.id = br.task_id
 LEFT JOIN hymn.team_members tm ON tm.id = br.reporter_member_id
 LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_members atm ON atm.id = br.ai_fix_triggered_by_member_id
+LEFT JOIN hymn.users au ON au.id = atm.user_id
 WHERE br.team_id = $1 AND br.id = $2
 `
 
@@ -127,29 +199,42 @@ type GetBugReportParams struct {
 }
 
 type GetBugReportRow struct {
-	ID                  pgtype.UUID        `json:"id"`
-	TeamID              pgtype.UUID        `json:"team_id"`
-	TaskID              pgtype.UUID        `json:"task_id"`
-	CandidateID         pgtype.UUID        `json:"candidate_id"`
-	ReporterMemberID    pgtype.UUID        `json:"reporter_member_id"`
-	ReporterDisplayName string             `json:"reporter_display_name"`
-	PreviewUrl          string             `json:"preview_url"`
-	BranchName          string             `json:"branch_name"`
-	CommitSha           string             `json:"commit_sha"`
-	Viewport            string             `json:"viewport"`
-	UserAgent           string             `json:"user_agent"`
-	ReproSteps          string             `json:"repro_steps"`
-	ScreenshotDataUrl   string             `json:"screenshot_data_url"`
-	AnnotationsJson     string             `json:"annotations_json"`
-	ConsoleErrorsJson   string             `json:"console_errors_json"`
-	NetworkErrorsJson   string             `json:"network_errors_json"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	TaskSeqNumber       int32              `json:"task_seq_number"`
-	TaskTitle           string             `json:"task_title"`
-	TaskDescription     string             `json:"task_description"`
-	TaskStatus          string             `json:"task_status"`
-	TaskPriority        string             `json:"task_priority"`
-	TaskRepoID          pgtype.UUID        `json:"task_repo_id"`
+	ID                       pgtype.UUID        `json:"id"`
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	TaskID                   pgtype.UUID        `json:"task_id"`
+	CandidateID              pgtype.UUID        `json:"candidate_id"`
+	ReporterMemberID         pgtype.UUID        `json:"reporter_member_id"`
+	ReporterDisplayName      string             `json:"reporter_display_name"`
+	PreviewUrl               string             `json:"preview_url"`
+	BranchName               string             `json:"branch_name"`
+	CommitSha                string             `json:"commit_sha"`
+	Viewport                 string             `json:"viewport"`
+	UserAgent                string             `json:"user_agent"`
+	ReproSteps               string             `json:"repro_steps"`
+	ScreenshotDataUrl        string             `json:"screenshot_data_url"`
+	AnnotationsJson          string             `json:"annotations_json"`
+	ConsoleErrorsJson        string             `json:"console_errors_json"`
+	NetworkErrorsJson        string             `json:"network_errors_json"`
+	ReplayEventsJson         string             `json:"replay_events_json"`
+	ReplayDurationMs         int32              `json:"replay_duration_ms"`
+	ReplayEventCount         int32              `json:"replay_event_count"`
+	ReplaySummary            string             `json:"replay_summary"`
+	AiFixStatus              string             `json:"ai_fix_status"`
+	AiFixBranch              string             `json:"ai_fix_branch"`
+	AiFixWorkspaceID         pgtype.UUID        `json:"ai_fix_workspace_id"`
+	AiFixHarness             string             `json:"ai_fix_harness"`
+	AiFixPromptSummary       string             `json:"ai_fix_prompt_summary"`
+	AiFixPreviewUrl          string             `json:"ai_fix_preview_url"`
+	AiFixTriggeredByMemberID pgtype.UUID        `json:"ai_fix_triggered_by_member_id"`
+	AiFixTriggeredByName     string             `json:"ai_fix_triggered_by_name"`
+	AiFixTriggeredAt         pgtype.Timestamptz `json:"ai_fix_triggered_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	TaskSeqNumber            int32              `json:"task_seq_number"`
+	TaskTitle                string             `json:"task_title"`
+	TaskDescription          string             `json:"task_description"`
+	TaskStatus               string             `json:"task_status"`
+	TaskPriority             string             `json:"task_priority"`
+	TaskRepoID               pgtype.UUID        `json:"task_repo_id"`
 }
 
 func (q *Queries) GetBugReport(ctx context.Context, arg GetBugReportParams) (GetBugReportRow, error) {
@@ -172,6 +257,19 @@ func (q *Queries) GetBugReport(ctx context.Context, arg GetBugReportParams) (Get
 		&i.AnnotationsJson,
 		&i.ConsoleErrorsJson,
 		&i.NetworkErrorsJson,
+		&i.ReplayEventsJson,
+		&i.ReplayDurationMs,
+		&i.ReplayEventCount,
+		&i.ReplaySummary,
+		&i.AiFixStatus,
+		&i.AiFixBranch,
+		&i.AiFixWorkspaceID,
+		&i.AiFixHarness,
+		&i.AiFixPromptSummary,
+		&i.AiFixPreviewUrl,
+		&i.AiFixTriggeredByMemberID,
+		&i.AiFixTriggeredByName,
+		&i.AiFixTriggeredAt,
 		&i.CreatedAt,
 		&i.TaskSeqNumber,
 		&i.TaskTitle,
@@ -181,6 +279,219 @@ func (q *Queries) GetBugReport(ctx context.Context, arg GetBugReportParams) (Get
 		&i.TaskRepoID,
 	)
 	return i, err
+}
+
+const getBugReportByTask = `-- name: GetBugReportByTask :one
+SELECT br.id,
+       br.team_id,
+       br.task_id,
+       br.candidate_id,
+       br.reporter_member_id,
+       COALESCE(u.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS reporter_display_name,
+       br.preview_url,
+       br.branch_name,
+       br.commit_sha,
+       br.viewport,
+       br.user_agent,
+       br.repro_steps,
+       br.screenshot_data_url,
+       br.annotations_json,
+       br.console_errors_json,
+       br.network_errors_json,
+       br.replay_events_json,
+       br.replay_duration_ms,
+       br.replay_event_count,
+       br.replay_summary,
+       br.ai_fix_status,
+       br.ai_fix_branch,
+       br.ai_fix_workspace_id,
+       br.ai_fix_harness,
+       br.ai_fix_prompt_summary,
+       br.ai_fix_preview_url,
+       br.ai_fix_triggered_by_member_id,
+       COALESCE(au.display_name, CASE WHEN atm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS ai_fix_triggered_by_name,
+       br.ai_fix_triggered_at,
+       br.created_at,
+       tc.seq_number AS task_seq_number,
+       tc.title AS task_title,
+       tc.description AS task_description,
+       tc.status AS task_status,
+       tc.priority AS task_priority,
+       tc.repo_id AS task_repo_id
+FROM hymn.bug_reports br
+INNER JOIN hymn.task_cards tc ON tc.id = br.task_id
+LEFT JOIN hymn.team_members tm ON tm.id = br.reporter_member_id
+LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_members atm ON atm.id = br.ai_fix_triggered_by_member_id
+LEFT JOIN hymn.users au ON au.id = atm.user_id
+WHERE br.team_id = $1 AND br.task_id = $2
+ORDER BY br.created_at DESC, br.id ASC
+LIMIT 1
+`
+
+type GetBugReportByTaskParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	TaskID pgtype.UUID `json:"task_id"`
+}
+
+type GetBugReportByTaskRow struct {
+	ID                       pgtype.UUID        `json:"id"`
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	TaskID                   pgtype.UUID        `json:"task_id"`
+	CandidateID              pgtype.UUID        `json:"candidate_id"`
+	ReporterMemberID         pgtype.UUID        `json:"reporter_member_id"`
+	ReporterDisplayName      string             `json:"reporter_display_name"`
+	PreviewUrl               string             `json:"preview_url"`
+	BranchName               string             `json:"branch_name"`
+	CommitSha                string             `json:"commit_sha"`
+	Viewport                 string             `json:"viewport"`
+	UserAgent                string             `json:"user_agent"`
+	ReproSteps               string             `json:"repro_steps"`
+	ScreenshotDataUrl        string             `json:"screenshot_data_url"`
+	AnnotationsJson          string             `json:"annotations_json"`
+	ConsoleErrorsJson        string             `json:"console_errors_json"`
+	NetworkErrorsJson        string             `json:"network_errors_json"`
+	ReplayEventsJson         string             `json:"replay_events_json"`
+	ReplayDurationMs         int32              `json:"replay_duration_ms"`
+	ReplayEventCount         int32              `json:"replay_event_count"`
+	ReplaySummary            string             `json:"replay_summary"`
+	AiFixStatus              string             `json:"ai_fix_status"`
+	AiFixBranch              string             `json:"ai_fix_branch"`
+	AiFixWorkspaceID         pgtype.UUID        `json:"ai_fix_workspace_id"`
+	AiFixHarness             string             `json:"ai_fix_harness"`
+	AiFixPromptSummary       string             `json:"ai_fix_prompt_summary"`
+	AiFixPreviewUrl          string             `json:"ai_fix_preview_url"`
+	AiFixTriggeredByMemberID pgtype.UUID        `json:"ai_fix_triggered_by_member_id"`
+	AiFixTriggeredByName     string             `json:"ai_fix_triggered_by_name"`
+	AiFixTriggeredAt         pgtype.Timestamptz `json:"ai_fix_triggered_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	TaskSeqNumber            int32              `json:"task_seq_number"`
+	TaskTitle                string             `json:"task_title"`
+	TaskDescription          string             `json:"task_description"`
+	TaskStatus               string             `json:"task_status"`
+	TaskPriority             string             `json:"task_priority"`
+	TaskRepoID               pgtype.UUID        `json:"task_repo_id"`
+}
+
+func (q *Queries) GetBugReportByTask(ctx context.Context, arg GetBugReportByTaskParams) (GetBugReportByTaskRow, error) {
+	row := q.db.QueryRow(ctx, getBugReportByTask, arg.TeamID, arg.TaskID)
+	var i GetBugReportByTaskRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.TaskID,
+		&i.CandidateID,
+		&i.ReporterMemberID,
+		&i.ReporterDisplayName,
+		&i.PreviewUrl,
+		&i.BranchName,
+		&i.CommitSha,
+		&i.Viewport,
+		&i.UserAgent,
+		&i.ReproSteps,
+		&i.ScreenshotDataUrl,
+		&i.AnnotationsJson,
+		&i.ConsoleErrorsJson,
+		&i.NetworkErrorsJson,
+		&i.ReplayEventsJson,
+		&i.ReplayDurationMs,
+		&i.ReplayEventCount,
+		&i.ReplaySummary,
+		&i.AiFixStatus,
+		&i.AiFixBranch,
+		&i.AiFixWorkspaceID,
+		&i.AiFixHarness,
+		&i.AiFixPromptSummary,
+		&i.AiFixPreviewUrl,
+		&i.AiFixTriggeredByMemberID,
+		&i.AiFixTriggeredByName,
+		&i.AiFixTriggeredAt,
+		&i.CreatedAt,
+		&i.TaskSeqNumber,
+		&i.TaskTitle,
+		&i.TaskDescription,
+		&i.TaskStatus,
+		&i.TaskPriority,
+		&i.TaskRepoID,
+	)
+	return i, err
+}
+
+const linkAIFixTask = `-- name: LinkAIFixTask :execrows
+UPDATE hymn.task_cards
+SET branch_name = $3,
+    workspace_id = COALESCE($4::uuid, workspace_id),
+    status = CASE WHEN status = 'todo' THEN 'in_progress' ELSE status END,
+    updated_at = now()
+WHERE team_id = $1 AND id = $2
+`
+
+type LinkAIFixTaskParams struct {
+	TeamID      pgtype.UUID `json:"team_id"`
+	ID          pgtype.UUID `json:"id"`
+	BranchName  string      `json:"branch_name"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) LinkAIFixTask(ctx context.Context, arg LinkAIFixTaskParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkAIFixTask,
+		arg.TeamID,
+		arg.ID,
+		arg.BranchName,
+		arg.WorkspaceID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listBugDiagnosticsForRedaction = `-- name: ListBugDiagnosticsForRedaction :many
+SELECT id, preview_url, ai_fix_preview_url, console_errors_json, network_errors_json,
+       replay_events_json, replay_summary, ai_fix_prompt_summary
+FROM hymn.bug_reports
+WHERE $1::uuid IS NULL OR id > $1::uuid
+ORDER BY id LIMIT 16 FOR UPDATE
+`
+
+type ListBugDiagnosticsForRedactionRow struct {
+	ID                 pgtype.UUID `json:"id"`
+	PreviewUrl         string      `json:"preview_url"`
+	AiFixPreviewUrl    string      `json:"ai_fix_preview_url"`
+	ConsoleErrorsJson  string      `json:"console_errors_json"`
+	NetworkErrorsJson  string      `json:"network_errors_json"`
+	ReplayEventsJson   string      `json:"replay_events_json"`
+	ReplaySummary      string      `json:"replay_summary"`
+	AiFixPromptSummary string      `json:"ai_fix_prompt_summary"`
+}
+
+func (q *Queries) ListBugDiagnosticsForRedaction(ctx context.Context, afterID pgtype.UUID) ([]ListBugDiagnosticsForRedactionRow, error) {
+	rows, err := q.db.Query(ctx, listBugDiagnosticsForRedaction, afterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBugDiagnosticsForRedactionRow
+	for rows.Next() {
+		var i ListBugDiagnosticsForRedactionRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PreviewUrl,
+			&i.AiFixPreviewUrl,
+			&i.ConsoleErrorsJson,
+			&i.NetworkErrorsJson,
+			&i.ReplayEventsJson,
+			&i.ReplaySummary,
+			&i.AiFixPromptSummary,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listBugReports = `-- name: ListBugReports :many
@@ -200,6 +511,19 @@ SELECT br.id,
        br.annotations_json,
        br.console_errors_json,
        br.network_errors_json,
+       '[]'::TEXT AS replay_events_json,
+       br.replay_duration_ms,
+       br.replay_event_count,
+       br.replay_summary,
+       br.ai_fix_status,
+       br.ai_fix_branch,
+       br.ai_fix_workspace_id,
+       br.ai_fix_harness,
+       br.ai_fix_prompt_summary,
+       br.ai_fix_preview_url,
+       br.ai_fix_triggered_by_member_id,
+       COALESCE(au.display_name, CASE WHEN atm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS ai_fix_triggered_by_name,
+       br.ai_fix_triggered_at,
        br.created_at,
        tc.seq_number AS task_seq_number,
        tc.title AS task_title,
@@ -211,34 +535,49 @@ FROM hymn.bug_reports br
 INNER JOIN hymn.task_cards tc ON tc.id = br.task_id
 LEFT JOIN hymn.team_members tm ON tm.id = br.reporter_member_id
 LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_members atm ON atm.id = br.ai_fix_triggered_by_member_id
+LEFT JOIN hymn.users au ON au.id = atm.user_id
 WHERE br.team_id = $1
 ORDER BY br.created_at DESC, br.id ASC
 `
 
 type ListBugReportsRow struct {
-	ID                  pgtype.UUID        `json:"id"`
-	TeamID              pgtype.UUID        `json:"team_id"`
-	TaskID              pgtype.UUID        `json:"task_id"`
-	CandidateID         pgtype.UUID        `json:"candidate_id"`
-	ReporterMemberID    pgtype.UUID        `json:"reporter_member_id"`
-	ReporterDisplayName string             `json:"reporter_display_name"`
-	PreviewUrl          string             `json:"preview_url"`
-	BranchName          string             `json:"branch_name"`
-	CommitSha           string             `json:"commit_sha"`
-	Viewport            string             `json:"viewport"`
-	UserAgent           string             `json:"user_agent"`
-	ReproSteps          string             `json:"repro_steps"`
-	ScreenshotDataUrl   string             `json:"screenshot_data_url"`
-	AnnotationsJson     string             `json:"annotations_json"`
-	ConsoleErrorsJson   string             `json:"console_errors_json"`
-	NetworkErrorsJson   string             `json:"network_errors_json"`
-	CreatedAt           pgtype.Timestamptz `json:"created_at"`
-	TaskSeqNumber       int32              `json:"task_seq_number"`
-	TaskTitle           string             `json:"task_title"`
-	TaskDescription     string             `json:"task_description"`
-	TaskStatus          string             `json:"task_status"`
-	TaskPriority        string             `json:"task_priority"`
-	TaskRepoID          pgtype.UUID        `json:"task_repo_id"`
+	ID                       pgtype.UUID        `json:"id"`
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	TaskID                   pgtype.UUID        `json:"task_id"`
+	CandidateID              pgtype.UUID        `json:"candidate_id"`
+	ReporterMemberID         pgtype.UUID        `json:"reporter_member_id"`
+	ReporterDisplayName      string             `json:"reporter_display_name"`
+	PreviewUrl               string             `json:"preview_url"`
+	BranchName               string             `json:"branch_name"`
+	CommitSha                string             `json:"commit_sha"`
+	Viewport                 string             `json:"viewport"`
+	UserAgent                string             `json:"user_agent"`
+	ReproSteps               string             `json:"repro_steps"`
+	ScreenshotDataUrl        string             `json:"screenshot_data_url"`
+	AnnotationsJson          string             `json:"annotations_json"`
+	ConsoleErrorsJson        string             `json:"console_errors_json"`
+	NetworkErrorsJson        string             `json:"network_errors_json"`
+	ReplayEventsJson         string             `json:"replay_events_json"`
+	ReplayDurationMs         int32              `json:"replay_duration_ms"`
+	ReplayEventCount         int32              `json:"replay_event_count"`
+	ReplaySummary            string             `json:"replay_summary"`
+	AiFixStatus              string             `json:"ai_fix_status"`
+	AiFixBranch              string             `json:"ai_fix_branch"`
+	AiFixWorkspaceID         pgtype.UUID        `json:"ai_fix_workspace_id"`
+	AiFixHarness             string             `json:"ai_fix_harness"`
+	AiFixPromptSummary       string             `json:"ai_fix_prompt_summary"`
+	AiFixPreviewUrl          string             `json:"ai_fix_preview_url"`
+	AiFixTriggeredByMemberID pgtype.UUID        `json:"ai_fix_triggered_by_member_id"`
+	AiFixTriggeredByName     string             `json:"ai_fix_triggered_by_name"`
+	AiFixTriggeredAt         pgtype.Timestamptz `json:"ai_fix_triggered_at"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	TaskSeqNumber            int32              `json:"task_seq_number"`
+	TaskTitle                string             `json:"task_title"`
+	TaskDescription          string             `json:"task_description"`
+	TaskStatus               string             `json:"task_status"`
+	TaskPriority             string             `json:"task_priority"`
+	TaskRepoID               pgtype.UUID        `json:"task_repo_id"`
 }
 
 func (q *Queries) ListBugReports(ctx context.Context, teamID pgtype.UUID) ([]ListBugReportsRow, error) {
@@ -267,6 +606,19 @@ func (q *Queries) ListBugReports(ctx context.Context, teamID pgtype.UUID) ([]Lis
 			&i.AnnotationsJson,
 			&i.ConsoleErrorsJson,
 			&i.NetworkErrorsJson,
+			&i.ReplayEventsJson,
+			&i.ReplayDurationMs,
+			&i.ReplayEventCount,
+			&i.ReplaySummary,
+			&i.AiFixStatus,
+			&i.AiFixBranch,
+			&i.AiFixWorkspaceID,
+			&i.AiFixHarness,
+			&i.AiFixPromptSummary,
+			&i.AiFixPreviewUrl,
+			&i.AiFixTriggeredByMemberID,
+			&i.AiFixTriggeredByName,
+			&i.AiFixTriggeredAt,
 			&i.CreatedAt,
 			&i.TaskSeqNumber,
 			&i.TaskTitle,
@@ -465,4 +817,177 @@ func (q *Queries) ListQAPreviewCandidates(ctx context.Context, teamID pgtype.UUI
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockBugReportForAIFix = `-- name: LockBugReportForAIFix :one
+SELECT id, task_id, ai_fix_status, ai_fix_dispatch_id, COALESCE(ai_fix_dispatch_until > now(), false)::boolean AS dispatching
+FROM hymn.bug_reports
+WHERE team_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type LockBugReportForAIFixParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+type LockBugReportForAIFixRow struct {
+	ID              pgtype.UUID `json:"id"`
+	TaskID          pgtype.UUID `json:"task_id"`
+	AiFixStatus     string      `json:"ai_fix_status"`
+	AiFixDispatchID pgtype.UUID `json:"ai_fix_dispatch_id"`
+	Dispatching     bool        `json:"dispatching"`
+}
+
+func (q *Queries) LockBugReportForAIFix(ctx context.Context, arg LockBugReportForAIFixParams) (LockBugReportForAIFixRow, error) {
+	row := q.db.QueryRow(ctx, lockBugReportForAIFix, arg.TeamID, arg.ID)
+	var i LockBugReportForAIFixRow
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.AiFixStatus,
+		&i.AiFixDispatchID,
+		&i.Dispatching,
+	)
+	return i, err
+}
+
+const releaseBugAIFixReservation = `-- name: ReleaseBugAIFixReservation :exec
+UPDATE hymn.bug_reports SET ai_fix_dispatch_id = NULL, ai_fix_dispatch_until = NULL
+WHERE team_id = $1 AND id = $2 AND ai_fix_dispatch_id = $3
+`
+
+type ReleaseBugAIFixReservationParams struct {
+	TeamID          pgtype.UUID `json:"team_id"`
+	ID              pgtype.UUID `json:"id"`
+	AiFixDispatchID pgtype.UUID `json:"ai_fix_dispatch_id"`
+}
+
+func (q *Queries) ReleaseBugAIFixReservation(ctx context.Context, arg ReleaseBugAIFixReservationParams) error {
+	_, err := q.db.Exec(ctx, releaseBugAIFixReservation, arg.TeamID, arg.ID, arg.AiFixDispatchID)
+	return err
+}
+
+const replaceBugDiagnostics = `-- name: ReplaceBugDiagnostics :exec
+UPDATE hymn.bug_reports
+SET preview_url = $2, ai_fix_preview_url = $3, console_errors_json = $4,
+    network_errors_json = $5, replay_events_json = $6, replay_summary = $7, ai_fix_prompt_summary = $8
+WHERE id = $1
+`
+
+type ReplaceBugDiagnosticsParams struct {
+	ID                 pgtype.UUID `json:"id"`
+	PreviewUrl         string      `json:"preview_url"`
+	AiFixPreviewUrl    string      `json:"ai_fix_preview_url"`
+	ConsoleErrorsJson  string      `json:"console_errors_json"`
+	NetworkErrorsJson  string      `json:"network_errors_json"`
+	ReplayEventsJson   string      `json:"replay_events_json"`
+	ReplaySummary      string      `json:"replay_summary"`
+	AiFixPromptSummary string      `json:"ai_fix_prompt_summary"`
+}
+
+func (q *Queries) ReplaceBugDiagnostics(ctx context.Context, arg ReplaceBugDiagnosticsParams) error {
+	_, err := q.db.Exec(ctx, replaceBugDiagnostics,
+		arg.ID,
+		arg.PreviewUrl,
+		arg.AiFixPreviewUrl,
+		arg.ConsoleErrorsJson,
+		arg.NetworkErrorsJson,
+		arg.ReplayEventsJson,
+		arg.ReplaySummary,
+		arg.AiFixPromptSummary,
+	)
+	return err
+}
+
+const reserveBugAIFix = `-- name: ReserveBugAIFix :one
+UPDATE hymn.bug_reports SET ai_fix_dispatch_id = gen_random_uuid(), ai_fix_dispatch_until = now() + interval '5 minutes'
+WHERE team_id = $1 AND id = $2 AND ai_fix_status <> 'running'
+  AND (ai_fix_dispatch_until IS NULL OR ai_fix_dispatch_until <= now())
+RETURNING ai_fix_dispatch_id
+`
+
+type ReserveBugAIFixParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) ReserveBugAIFix(ctx context.Context, arg ReserveBugAIFixParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, reserveBugAIFix, arg.TeamID, arg.ID)
+	var ai_fix_dispatch_id pgtype.UUID
+	err := row.Scan(&ai_fix_dispatch_id)
+	return ai_fix_dispatch_id, err
+}
+
+const updateBugReportAIFix = `-- name: UpdateBugReportAIFix :one
+UPDATE hymn.bug_reports
+SET ai_fix_status = $3,
+    ai_fix_branch = $4,
+    ai_fix_dispatch_id = NULL, ai_fix_dispatch_until = NULL,
+    ai_fix_workspace_id = $5,
+    ai_fix_harness = $6,
+    ai_fix_prompt_summary = $7,
+    ai_fix_triggered_by_member_id = $8,
+    ai_fix_triggered_at = $9
+WHERE team_id = $1 AND id = $2
+RETURNING id
+`
+
+type UpdateBugReportAIFixParams struct {
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	ID                       pgtype.UUID        `json:"id"`
+	AiFixStatus              string             `json:"ai_fix_status"`
+	AiFixBranch              string             `json:"ai_fix_branch"`
+	AiFixWorkspaceID         pgtype.UUID        `json:"ai_fix_workspace_id"`
+	AiFixHarness             string             `json:"ai_fix_harness"`
+	AiFixPromptSummary       string             `json:"ai_fix_prompt_summary"`
+	AiFixTriggeredByMemberID pgtype.UUID        `json:"ai_fix_triggered_by_member_id"`
+	AiFixTriggeredAt         pgtype.Timestamptz `json:"ai_fix_triggered_at"`
+}
+
+func (q *Queries) UpdateBugReportAIFix(ctx context.Context, arg UpdateBugReportAIFixParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, updateBugReportAIFix,
+		arg.TeamID,
+		arg.ID,
+		arg.AiFixStatus,
+		arg.AiFixBranch,
+		arg.AiFixWorkspaceID,
+		arg.AiFixHarness,
+		arg.AiFixPromptSummary,
+		arg.AiFixTriggeredByMemberID,
+		arg.AiFixTriggeredAt,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const updateBugReportAIFixStatus = `-- name: UpdateBugReportAIFixStatus :one
+UPDATE hymn.bug_reports
+SET ai_fix_status = $3,
+    ai_fix_preview_url = CASE WHEN $4::BOOLEAN THEN $5 ELSE ai_fix_preview_url END
+WHERE team_id = $1 AND id = $2
+  AND (ai_fix_dispatch_until IS NULL OR ai_fix_dispatch_until <= now())
+RETURNING id
+`
+
+type UpdateBugReportAIFixStatusParams struct {
+	TeamID          pgtype.UUID `json:"team_id"`
+	ID              pgtype.UUID `json:"id"`
+	AiFixStatus     string      `json:"ai_fix_status"`
+	Column4         bool        `json:"column_4"`
+	AiFixPreviewUrl string      `json:"ai_fix_preview_url"`
+}
+
+func (q *Queries) UpdateBugReportAIFixStatus(ctx context.Context, arg UpdateBugReportAIFixStatusParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, updateBugReportAIFixStatus,
+		arg.TeamID,
+		arg.ID,
+		arg.AiFixStatus,
+		arg.Column4,
+		arg.AiFixPreviewUrl,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }

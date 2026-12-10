@@ -116,6 +116,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, team_id, topic_id, member_id, branch_name, label, workspace_id,
           preview_container_id, preview_route_slug, status, cleanup_status, cleanup_error, created_at, updated_at;
 
+-- name: LockArenaCandidateForArtifact :one
+SELECT status, preview_container_id FROM hymn.arena_candidates
+WHERE team_id = $1 AND id = $2 FOR UPDATE;
+
 -- name: GetArenaCandidate :one
 SELECT c.id,
        c.team_id,
@@ -193,7 +197,7 @@ RETURNING id, team_id, topic_id, member_id, branch_name, label, workspace_id,
 UPDATE hymn.arena_candidates
 SET status = 'adopted',
     updated_at = now()
-WHERE team_id = $1 AND id = $2
+WHERE team_id = $1 AND id = $2 AND status IN ('ready', 'exploring')
 RETURNING id, team_id, topic_id, member_id, branch_name, label, workspace_id,
           preview_container_id, preview_route_slug, status, cleanup_status, cleanup_error, created_at, updated_at;
 

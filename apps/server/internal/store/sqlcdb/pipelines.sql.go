@@ -20,11 +20,12 @@ INSERT INTO hymn.dco_check_results (
     base_branch,
     passed,
     total_commits,
-    unsigned_commits_json
+    unsigned_commits_json,
+    commit_sha
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, team_id, repo_id, run_id, branch_name, base_branch, passed,
-          total_commits, unsigned_commits_json, checked_at
+          total_commits, unsigned_commits_json, checked_at, commit_sha
 `
 
 type CreateDCOCheckResultParams struct {
@@ -36,6 +37,7 @@ type CreateDCOCheckResultParams struct {
 	Passed              bool        `json:"passed"`
 	TotalCommits        int32       `json:"total_commits"`
 	UnsignedCommitsJson string      `json:"unsigned_commits_json"`
+	CommitSha           string      `json:"commit_sha"`
 }
 
 func (q *Queries) CreateDCOCheckResult(ctx context.Context, arg CreateDCOCheckResultParams) (HymnDcoCheckResult, error) {
@@ -48,6 +50,7 @@ func (q *Queries) CreateDCOCheckResult(ctx context.Context, arg CreateDCOCheckRe
 		arg.Passed,
 		arg.TotalCommits,
 		arg.UnsignedCommitsJson,
+		arg.CommitSha,
 	)
 	var i HymnDcoCheckResult
 	err := row.Scan(
@@ -61,6 +64,7 @@ func (q *Queries) CreateDCOCheckResult(ctx context.Context, arg CreateDCOCheckRe
 		&i.TotalCommits,
 		&i.UnsignedCommitsJson,
 		&i.CheckedAt,
+		&i.CommitSha,
 	)
 	return i, err
 }
@@ -148,6 +152,49 @@ type GetPipelineRunParams struct {
 
 func (q *Queries) GetPipelineRun(ctx context.Context, arg GetPipelineRunParams) (HymnPipelineRun, error) {
 	row := q.db.QueryRow(ctx, getPipelineRun, arg.TeamID, arg.ID)
+	var i HymnPipelineRun
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RepoID,
+		&i.BranchName,
+		&i.BaseBranch,
+		&i.CommitSha,
+		&i.Status,
+		&i.TriggerSource,
+		&i.RawConfigYaml,
+		&i.TriggeredByMemberID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getPipelineRunForUpdate = `-- name: GetPipelineRunForUpdate :one
+SELECT id,
+       team_id,
+       repo_id,
+       branch_name,
+       base_branch,
+       commit_sha,
+       status,
+       trigger_source,
+       raw_config_yaml,
+       triggered_by_member_id,
+       created_at,
+       updated_at
+FROM hymn.pipeline_runs
+WHERE team_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type GetPipelineRunForUpdateParams struct {
+	TeamID pgtype.UUID `json:"team_id"`
+	ID     pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetPipelineRunForUpdate(ctx context.Context, arg GetPipelineRunForUpdateParams) (HymnPipelineRun, error) {
+	row := q.db.QueryRow(ctx, getPipelineRunForUpdate, arg.TeamID, arg.ID)
 	var i HymnPipelineRun
 	err := row.Scan(
 		&i.ID,
@@ -269,7 +316,8 @@ SELECT id,
        passed,
        total_commits,
        unsigned_commits_json,
-       checked_at
+       checked_at,
+       commit_sha
 FROM hymn.dco_check_results
 WHERE team_id = $1
 ORDER BY checked_at DESC, id ASC
@@ -296,6 +344,7 @@ func (q *Queries) ListDCOCheckResults(ctx context.Context, teamID pgtype.UUID) (
 			&i.TotalCommits,
 			&i.UnsignedCommitsJson,
 			&i.CheckedAt,
+			&i.CommitSha,
 		); err != nil {
 			return nil, err
 		}

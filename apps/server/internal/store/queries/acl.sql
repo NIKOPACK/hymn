@@ -28,6 +28,13 @@ RETURNING id, team_id, parent_id, path, name, node_kind, is_system, created_at;
 DELETE FROM hymn.permission_nodes
 WHERE team_id = $1 AND id = $2 AND NOT is_system;
 
+-- name: CountManagedResourcesUnderNodePath :one
+SELECT COUNT(*)::bigint
+FROM hymn.managed_resources mr
+INNER JOIN hymn.permission_nodes pn ON pn.id = mr.permission_node_id
+WHERE mr.team_id = $1
+  AND (pn.path = $2::text OR pn.path LIKE $2::text || '/%');
+
 -- name: CountTeamRoles :one
 SELECT COUNT(*)::bigint
 FROM hymn.team_roles

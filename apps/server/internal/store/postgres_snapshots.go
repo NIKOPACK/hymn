@@ -57,36 +57,39 @@ func toWorkspaceBlueprintRecord(row sqlcdb.HymnWorkspaceBlueprint) WorkspaceBlue
 
 func toWorkspaceSnapshotRecord(row sqlcdb.HymnWorkspaceSnapshot) WorkspaceSnapshotRecord {
 	return WorkspaceSnapshotRecord{
-		ID:                   formatUUID(row.ID),
-		TeamID:               formatUUID(row.TeamID),
-		SourceWorkspaceID:    formatUUID(row.SourceWorkspaceID),
-		CreatorMemberID:      formatUUID(row.CreatorMemberID),
-		RecipientMemberID:    formatUUID(row.RecipientMemberID),
-		BranchName:           row.BranchName,
-		CommitSHA:            row.CommitSha,
-		HandoffNote:          row.HandoffNote,
-		DirtyDiffSummary:     row.DirtyDiffSummary,
-		UntrackedFiles:       nonNilStringSlice(row.UntrackedFiles),
-		CachePaths:           nonNilStringSlice(row.CachePaths),
-		SanitizedT3StateJSON: defaultJSONBytes(row.SanitizedT3StateJson),
-		StrippedSecretPaths:  nonNilStringSlice(row.StrippedSecretPaths),
-		SizeBytes:            row.SizeBytes,
-		Status:               row.Status,
-		CreatedAt:            row.CreatedAt.Time,
+		ID:                        formatUUID(row.ID),
+		TeamID:                    formatUUID(row.TeamID),
+		SourceWorkspaceID:         formatUUID(row.SourceWorkspaceID),
+		CreatorMemberID:           formatUUID(row.CreatorMemberID),
+		RecipientMemberID:         formatUUID(row.RecipientMemberID),
+		BranchName:                row.BranchName,
+		CommitSHA:                 row.CommitSha,
+		HandoffNote:               row.HandoffNote,
+		DirtyDiffSummary:          row.DirtyDiffSummary,
+		UntrackedFiles:            nonNilStringSlice(row.UntrackedFiles),
+		UntrackedFileContentsJSON: defaultJSONBytes(row.UntrackedFileContentsJson),
+		CachePaths:                nonNilStringSlice(row.CachePaths),
+		SanitizedT3StateJSON:      defaultJSONBytes(row.SanitizedT3StateJson),
+		StrippedSecretPaths:       nonNilStringSlice(row.StrippedSecretPaths),
+		SizeBytes:                 row.SizeBytes,
+		Status:                    row.Status,
+		CreatedAt:                 row.CreatedAt.Time,
 	}
 }
 
 func toWorkspaceIDESessionRecord(row sqlcdb.HymnWorkspaceIdeSession) WorkspaceIDESessionRecord {
 	return WorkspaceIDESessionRecord{
-		ID:          formatUUID(row.ID),
-		TeamID:      formatUUID(row.TeamID),
-		WorkspaceID: formatUUID(row.WorkspaceID),
-		MemberID:    formatUUID(row.MemberID),
-		ClientKind:  row.ClientKind,
-		TokenHash:   row.TokenHash,
-		ExpiresAt:   row.ExpiresAt.Time,
-		RevokedAt:   toTimePtr(row.RevokedAt),
-		CreatedAt:   row.CreatedAt.Time,
+		ID:              formatUUID(row.ID),
+		TeamID:          formatUUID(row.TeamID),
+		WorkspaceID:     formatUUID(row.WorkspaceID),
+		MemberID:        formatUUID(row.MemberID),
+		ClientKind:      row.ClientKind,
+		TokenHash:       row.TokenHash,
+		ExternalTokenID: row.ExternalTokenID,
+		SSHPublicKey:    row.SshPublicKey,
+		ExpiresAt:       row.ExpiresAt.Time,
+		RevokedAt:       toTimePtr(row.RevokedAt),
+		CreatedAt:       row.CreatedAt.Time,
 	}
 }
 
@@ -284,6 +287,10 @@ func (r *PostgresRepository) CreateWorkspaceSnapshot(ctx context.Context, params
 	if r.queries == nil {
 		return WorkspaceSnapshotRecord{}, ErrDatabaseUnavailable
 	}
+	return createWorkspaceSnapshotWithQueries(ctx, r.queries, params)
+}
+
+func createWorkspaceSnapshotWithQueries(ctx context.Context, q *sqlcdb.Queries, params CreateWorkspaceSnapshotParams) (WorkspaceSnapshotRecord, error) {
 	parsedTeamID, err := parseUUID(params.TeamID)
 	if err != nil {
 		return WorkspaceSnapshotRecord{}, ErrNotFound
@@ -301,21 +308,22 @@ func (r *PostgresRepository) CreateWorkspaceSnapshot(ctx context.Context, params
 		return WorkspaceSnapshotRecord{}, ErrInvalidInput
 	}
 	status := defaultNonEmpty(params.Status, "ready")
-	row, err := r.queries.CreateWorkspaceSnapshot(ctx, sqlcdb.CreateWorkspaceSnapshotParams{
-		TeamID:               parsedTeamID,
-		SourceWorkspaceID:    sourceWSUUID,
-		CreatorMemberID:      creatorUUID,
-		RecipientMemberID:    recipientUUID,
-		BranchName:           params.BranchName,
-		CommitSha:            params.CommitSHA,
-		HandoffNote:          params.HandoffNote,
-		DirtyDiffSummary:     params.DirtyDiffSummary,
-		UntrackedFiles:       nonNilStringSlice(params.UntrackedFiles),
-		CachePaths:           nonNilStringSlice(params.CachePaths),
-		SanitizedT3StateJson: defaultJSONBytes(params.SanitizedT3StateJSON),
-		StrippedSecretPaths:  nonNilStringSlice(params.StrippedSecretPaths),
-		SizeBytes:            params.SizeBytes,
-		Status:               status,
+	row, err := q.CreateWorkspaceSnapshot(ctx, sqlcdb.CreateWorkspaceSnapshotParams{
+		TeamID:                    parsedTeamID,
+		SourceWorkspaceID:         sourceWSUUID,
+		CreatorMemberID:           creatorUUID,
+		RecipientMemberID:         recipientUUID,
+		BranchName:                params.BranchName,
+		CommitSha:                 params.CommitSHA,
+		HandoffNote:               params.HandoffNote,
+		DirtyDiffSummary:          params.DirtyDiffSummary,
+		UntrackedFiles:            nonNilStringSlice(params.UntrackedFiles),
+		UntrackedFileContentsJson: defaultJSONBytes(params.UntrackedFileContentsJSON),
+		CachePaths:                nonNilStringSlice(params.CachePaths),
+		SanitizedT3StateJson:      defaultJSONBytes(params.SanitizedT3StateJSON),
+		StrippedSecretPaths:       nonNilStringSlice(params.StrippedSecretPaths),
+		SizeBytes:                 params.SizeBytes,
+		Status:                    status,
 	})
 	if err != nil {
 		return WorkspaceSnapshotRecord{}, mapDBError(err)
@@ -374,6 +382,73 @@ func (r *PostgresRepository) ListWorkspaceIDESessions(ctx context.Context, teamI
 	return out, nil
 }
 
+// GetWorkspaceIDESession retrieves a single local IDE bridge session scoped to team and workspace.
+func (r *PostgresRepository) GetWorkspaceIDESession(ctx context.Context, teamID, workspaceID, sessionID string) (WorkspaceIDESessionRecord, error) {
+	if r.queries == nil {
+		return WorkspaceIDESessionRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return WorkspaceIDESessionRecord{}, ErrNotFound
+	}
+	parsedWSID, err := parseUUID(workspaceID)
+	if err != nil {
+		return WorkspaceIDESessionRecord{}, ErrNotFound
+	}
+	parsedID, err := parseUUID(sessionID)
+	if err != nil {
+		return WorkspaceIDESessionRecord{}, ErrNotFound
+	}
+	row, err := r.queries.GetWorkspaceIDESession(ctx, sqlcdb.GetWorkspaceIDESessionParams{
+		TeamID:      parsedTeamID,
+		WorkspaceID: parsedWSID,
+		ID:          parsedID,
+	})
+	if err != nil {
+		return WorkspaceIDESessionRecord{}, mapDBError(err)
+	}
+	return toWorkspaceIDESessionRecord(row), nil
+}
+
+// GetWorkspaceIDESessionByTokenHash retrieves a local IDE bridge session by its SHA-256 token hash.
+func (r *PostgresRepository) GetWorkspaceIDESessionByTokenHash(ctx context.Context, tokenHash string) (WorkspaceIDESessionRecord, error) {
+	if r.queries == nil {
+		return WorkspaceIDESessionRecord{}, ErrDatabaseUnavailable
+	}
+	clean := strings.TrimSpace(tokenHash)
+	if clean == "" {
+		return WorkspaceIDESessionRecord{}, ErrNotFound
+	}
+	row, err := r.queries.GetWorkspaceIDESessionByTokenHash(ctx, clean)
+	if err != nil {
+		return WorkspaceIDESessionRecord{}, mapDBError(err)
+	}
+	return toWorkspaceIDESessionRecord(row), nil
+}
+
+// ListActiveWorkspaceIDEPublicKeys lists active non-expired, non-revoked SSH public keys for a workspace.
+func (r *PostgresRepository) ListActiveWorkspaceIDEPublicKeys(ctx context.Context, workspaceID string) ([]ActiveWorkspaceIDEPublicKey, error) {
+	if r.queries == nil {
+		return nil, ErrDatabaseUnavailable
+	}
+	parsedWSID, err := parseUUID(workspaceID)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	rows, err := r.queries.ListActiveWorkspaceIDEPublicKeys(ctx, parsedWSID)
+	if err != nil {
+		return nil, mapDBError(err)
+	}
+	out := make([]ActiveWorkspaceIDEPublicKey, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, ActiveWorkspaceIDEPublicKey{
+			MemberID:     formatUUID(row.MemberID),
+			SSHPublicKey: row.SshPublicKey,
+		})
+	}
+	return out, nil
+}
+
 // CreateWorkspaceIDESession persists a hashed short-lived local IDE bridge session.
 func (r *PostgresRepository) CreateWorkspaceIDESession(ctx context.Context, params CreateWorkspaceIDESessionParams) (WorkspaceIDESessionRecord, error) {
 	if r.queries == nil {
@@ -392,12 +467,14 @@ func (r *PostgresRepository) CreateWorkspaceIDESession(ctx context.Context, para
 		return WorkspaceIDESessionRecord{}, ErrNotFound
 	}
 	row, err := r.queries.CreateWorkspaceIDESession(ctx, sqlcdb.CreateWorkspaceIDESessionParams{
-		TeamID:      parsedTeamID,
-		WorkspaceID: parsedWSID,
-		MemberID:    parsedMemberID,
-		ClientKind:  params.ClientKind,
-		TokenHash:   params.TokenHash,
-		ExpiresAt:   pgtype.Timestamptz{Time: params.ExpiresAt.UTC(), Valid: true},
+		TeamID:          parsedTeamID,
+		WorkspaceID:     parsedWSID,
+		MemberID:        parsedMemberID,
+		ClientKind:      params.ClientKind,
+		TokenHash:       params.TokenHash,
+		ExternalTokenID: params.ExternalTokenID,
+		SshPublicKey:    params.SSHPublicKey,
+		ExpiresAt:       pgtype.Timestamptz{Time: params.ExpiresAt.UTC(), Valid: true},
 	})
 	if err != nil {
 		return WorkspaceIDESessionRecord{}, mapDBError(err)

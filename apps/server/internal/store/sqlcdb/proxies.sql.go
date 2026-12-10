@@ -328,9 +328,10 @@ INSERT INTO hymn.proxy_audit_logs (
     decision,
     rewritten_summary,
     error_message,
-    duration_ms
+    duration_ms,
+    permission_node_path
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id,
           team_id,
           resource_id,
@@ -342,20 +343,22 @@ RETURNING id,
           rewritten_summary,
           error_message,
           duration_ms,
-          created_at
+          created_at,
+          permission_node_path
 `
 
 type InsertProxyAuditLogParams struct {
-	TeamID           pgtype.UUID `json:"team_id"`
-	ResourceID       pgtype.UUID `json:"resource_id"`
-	MemberID         pgtype.UUID `json:"member_id"`
-	Kind             string      `json:"kind"`
-	Action           string      `json:"action"`
-	RequestSummary   string      `json:"request_summary"`
-	Decision         string      `json:"decision"`
-	RewrittenSummary string      `json:"rewritten_summary"`
-	ErrorMessage     string      `json:"error_message"`
-	DurationMs       int64       `json:"duration_ms"`
+	TeamID             pgtype.UUID `json:"team_id"`
+	ResourceID         pgtype.UUID `json:"resource_id"`
+	MemberID           pgtype.UUID `json:"member_id"`
+	Kind               string      `json:"kind"`
+	Action             string      `json:"action"`
+	RequestSummary     string      `json:"request_summary"`
+	Decision           string      `json:"decision"`
+	RewrittenSummary   string      `json:"rewritten_summary"`
+	ErrorMessage       string      `json:"error_message"`
+	DurationMs         int64       `json:"duration_ms"`
+	PermissionNodePath string      `json:"permission_node_path"`
 }
 
 func (q *Queries) InsertProxyAuditLog(ctx context.Context, arg InsertProxyAuditLogParams) (HymnProxyAuditLog, error) {
@@ -370,6 +373,7 @@ func (q *Queries) InsertProxyAuditLog(ctx context.Context, arg InsertProxyAuditL
 		arg.RewrittenSummary,
 		arg.ErrorMessage,
 		arg.DurationMs,
+		arg.PermissionNodePath,
 	)
 	var i HymnProxyAuditLog
 	err := row.Scan(
@@ -385,6 +389,7 @@ func (q *Queries) InsertProxyAuditLog(ctx context.Context, arg InsertProxyAuditL
 		&i.ErrorMessage,
 		&i.DurationMs,
 		&i.CreatedAt,
+		&i.PermissionNodePath,
 	)
 	return i, err
 }
@@ -483,7 +488,8 @@ SELECT id,
        rewritten_summary,
        error_message,
        duration_ms,
-       created_at
+       created_at,
+       permission_node_path
 FROM hymn.proxy_audit_logs
 WHERE team_id = $1
   AND ($3::text IS NULL OR kind = $3::text)
@@ -526,6 +532,7 @@ func (q *Queries) ListProxyAuditLogs(ctx context.Context, arg ListProxyAuditLogs
 			&i.ErrorMessage,
 			&i.DurationMs,
 			&i.CreatedAt,
+			&i.PermissionNodePath,
 		); err != nil {
 			return nil, err
 		}
@@ -535,6 +542,20 @@ func (q *Queries) ListProxyAuditLogs(ctx context.Context, arg ListProxyAuditLogs
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockTeamSpaceForUpdate = `-- name: LockTeamSpaceForUpdate :one
+SELECT id
+FROM hymn.team_spaces
+WHERE id = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockTeamSpaceForUpdate(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockTeamSpaceForUpdate, id)
+	var id_2 pgtype.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const sumTeamMonthlyModelCost = `-- name: SumTeamMonthlyModelCost :one

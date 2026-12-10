@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/store/sqlcdb"
@@ -558,6 +559,45 @@ func (r *PostgresRepository) GetPersonalWorkspace(ctx context.Context, teamID, w
 	return toWorkspaceRecord(row), nil
 }
 
+// GetPersonalWorkspaceByID retrieves a workspace by its globally unique ID.
+func (r *PostgresRepository) GetPersonalWorkspaceByID(ctx context.Context, workspaceID string) (WorkspaceRecord, error) {
+	if r.queries == nil {
+		return WorkspaceRecord{}, ErrDatabaseUnavailable
+	}
+	parsedWSID, err := parseUUID(workspaceID)
+	if err != nil {
+		return WorkspaceRecord{}, ErrNotFound
+	}
+	row, err := r.queries.GetPersonalWorkspaceByID(ctx, parsedWSID)
+	if err != nil {
+		return WorkspaceRecord{}, mapDBError(err)
+	}
+	return toWorkspaceRecord(row), nil
+}
+
+// ExistsPreviewSlugInTeam reports whether a preview route slug belongs to an arena candidate in teamID.
+func (r *PostgresRepository) ExistsPreviewSlugInTeam(ctx context.Context, teamID, slug string) (bool, error) {
+	if r.queries == nil {
+		return false, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return false, nil
+	}
+	cleanSlug := strings.TrimSpace(slug)
+	if cleanSlug == "" {
+		return false, nil
+	}
+	exists, err := r.queries.ExistsPreviewSlugInTeam(ctx, sqlcdb.ExistsPreviewSlugInTeamParams{
+		TeamID:           parsedTeamID,
+		PreviewRouteSlug: cleanSlug,
+	})
+	if err != nil {
+		return false, mapDBError(err)
+	}
+	return exists, nil
+}
+
 // FindMemberWorkspaceByBranch finds the member's most recent workspace matching branchName.
 func (r *PostgresRepository) FindMemberWorkspaceByBranch(ctx context.Context, teamID, memberID, branchName string) (WorkspaceRecord, error) {
 	if r.queries == nil {
@@ -575,6 +615,35 @@ func (r *PostgresRepository) FindMemberWorkspaceByBranch(ctx context.Context, te
 		TeamID:     parsedTeamID,
 		MemberID:   parsedMemberID,
 		BranchName: branchName,
+	})
+	if err != nil {
+		return WorkspaceRecord{}, mapDBError(err)
+	}
+	return toWorkspaceRecord(row), nil
+}
+
+// FindMemberWorkspaceByBranchAndRepo finds the member's most recent workspace matching both branchName and repoID (empty repoID matches NULL).
+func (r *PostgresRepository) FindMemberWorkspaceByBranchAndRepo(ctx context.Context, teamID, memberID, branchName, repoID string) (WorkspaceRecord, error) {
+	if r.queries == nil {
+		return WorkspaceRecord{}, ErrDatabaseUnavailable
+	}
+	parsedTeamID, err := parseUUID(teamID)
+	if err != nil {
+		return WorkspaceRecord{}, ErrNotFound
+	}
+	parsedMemberID, err := parseUUID(memberID)
+	if err != nil {
+		return WorkspaceRecord{}, ErrNotFound
+	}
+	repoUUID, err := parseOptionalUUID(repoID)
+	if err != nil {
+		return WorkspaceRecord{}, ErrNotFound
+	}
+	row, err := r.queries.FindMemberWorkspaceByBranchAndRepo(ctx, sqlcdb.FindMemberWorkspaceByBranchAndRepoParams{
+		TeamID:     parsedTeamID,
+		MemberID:   parsedMemberID,
+		BranchName: branchName,
+		RepoID:     repoUUID,
 	})
 	if err != nil {
 		return WorkspaceRecord{}, mapDBError(err)

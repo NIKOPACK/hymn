@@ -143,9 +143,10 @@ INSERT INTO hymn.proxy_audit_logs (
     decision,
     rewritten_summary,
     error_message,
-    duration_ms
+    duration_ms,
+    permission_node_path
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id,
           team_id,
           resource_id,
@@ -157,7 +158,8 @@ RETURNING id,
           rewritten_summary,
           error_message,
           duration_ms,
-          created_at;
+          created_at,
+          permission_node_path;
 
 -- name: ListProxyAuditLogs :many
 SELECT id,
@@ -171,13 +173,20 @@ SELECT id,
        rewritten_summary,
        error_message,
        duration_ms,
-       created_at
+       created_at,
+       permission_node_path
 FROM hymn.proxy_audit_logs
 WHERE team_id = $1
   AND (sqlc.narg('kind')::text IS NULL OR kind = sqlc.narg('kind')::text)
   AND (sqlc.narg('resource_id')::uuid IS NULL OR resource_id = sqlc.narg('resource_id')::uuid)
 ORDER BY created_at DESC
 LIMIT $2;
+
+-- name: LockTeamSpaceForUpdate :one
+SELECT id
+FROM hymn.team_spaces
+WHERE id = $1
+FOR UPDATE;
 
 -- name: InsertModelUsageLedger :one
 INSERT INTO hymn.model_usage_ledger (

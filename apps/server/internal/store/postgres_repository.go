@@ -823,11 +823,17 @@ func toTeamInviteRecord(row sqlcdb.HymnTeamInvite) TeamInviteRecord {
 }
 
 func mapDBError(err error) error {
+	if err == nil {
+		return nil
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "bot_reserved_role" {
+		return ErrBotOwnerForbidden
+	}
+	if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "23503") {
 		return ErrConflict
 	}
 	return fmt.Errorf("%w: %w", ErrDatabaseUnavailable, err)

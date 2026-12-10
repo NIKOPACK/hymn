@@ -32,6 +32,23 @@ SELECT id,
 FROM hymn.pipeline_runs
 WHERE team_id = $1 AND id = $2;
 
+-- name: GetPipelineRunForUpdate :one
+SELECT id,
+       team_id,
+       repo_id,
+       branch_name,
+       base_branch,
+       commit_sha,
+       status,
+       trigger_source,
+       raw_config_yaml,
+       triggered_by_member_id,
+       created_at,
+       updated_at
+FROM hymn.pipeline_runs
+WHERE team_id = $1 AND id = $2
+FOR UPDATE;
+
 -- name: CreatePipelineRun :one
 INSERT INTO hymn.pipeline_runs (
     team_id,
@@ -156,11 +173,12 @@ INSERT INTO hymn.dco_check_results (
     base_branch,
     passed,
     total_commits,
-    unsigned_commits_json
+    unsigned_commits_json,
+    commit_sha
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, team_id, repo_id, run_id, branch_name, base_branch, passed,
-          total_commits, unsigned_commits_json, checked_at;
+          total_commits, unsigned_commits_json, checked_at, commit_sha;
 
 -- name: ListDCOCheckResults :many
 SELECT id,
@@ -172,7 +190,8 @@ SELECT id,
        passed,
        total_commits,
        unsigned_commits_json,
-       checked_at
+       checked_at,
+       commit_sha
 FROM hymn.dco_check_results
 WHERE team_id = $1
 ORDER BY checked_at DESC, id ASC

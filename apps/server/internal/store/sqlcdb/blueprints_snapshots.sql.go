@@ -102,9 +102,11 @@ INSERT INTO hymn.workspace_ide_sessions (
     member_id,
     client_kind,
     token_hash,
+    external_token_id,
+    ssh_public_key,
     expires_at
 )
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id,
           team_id,
           workspace_id,
@@ -113,16 +115,20 @@ RETURNING id,
           token_hash,
           expires_at,
           revoked_at,
-          created_at
+          created_at,
+          external_token_id,
+          ssh_public_key
 `
 
 type CreateWorkspaceIDESessionParams struct {
-	TeamID      pgtype.UUID        `json:"team_id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	MemberID    pgtype.UUID        `json:"member_id"`
-	ClientKind  string             `json:"client_kind"`
-	TokenHash   string             `json:"token_hash"`
-	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	TeamID          pgtype.UUID        `json:"team_id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	MemberID        pgtype.UUID        `json:"member_id"`
+	ClientKind      string             `json:"client_kind"`
+	TokenHash       string             `json:"token_hash"`
+	ExternalTokenID string             `json:"external_token_id"`
+	SshPublicKey    string             `json:"ssh_public_key"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) CreateWorkspaceIDESession(ctx context.Context, arg CreateWorkspaceIDESessionParams) (HymnWorkspaceIdeSession, error) {
@@ -132,6 +138,8 @@ func (q *Queries) CreateWorkspaceIDESession(ctx context.Context, arg CreateWorks
 		arg.MemberID,
 		arg.ClientKind,
 		arg.TokenHash,
+		arg.ExternalTokenID,
+		arg.SshPublicKey,
 		arg.ExpiresAt,
 	)
 	var i HymnWorkspaceIdeSession
@@ -145,6 +153,8 @@ func (q *Queries) CreateWorkspaceIDESession(ctx context.Context, arg CreateWorks
 		&i.ExpiresAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.ExternalTokenID,
+		&i.SshPublicKey,
 	)
 	return i, err
 }
@@ -160,13 +170,14 @@ INSERT INTO hymn.workspace_snapshots (
     handoff_note,
     dirty_diff_summary,
     untracked_files,
+    untracked_file_contents_json,
     cache_paths,
     sanitized_t3_state_json,
     stripped_secret_paths,
     size_bytes,
     status
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING id,
           team_id,
           source_workspace_id,
@@ -182,24 +193,26 @@ RETURNING id,
           stripped_secret_paths,
           size_bytes,
           status,
-          created_at
+          created_at,
+          untracked_file_contents_json
 `
 
 type CreateWorkspaceSnapshotParams struct {
-	TeamID               pgtype.UUID `json:"team_id"`
-	SourceWorkspaceID    pgtype.UUID `json:"source_workspace_id"`
-	CreatorMemberID      pgtype.UUID `json:"creator_member_id"`
-	RecipientMemberID    pgtype.UUID `json:"recipient_member_id"`
-	BranchName           string      `json:"branch_name"`
-	CommitSha            string      `json:"commit_sha"`
-	HandoffNote          string      `json:"handoff_note"`
-	DirtyDiffSummary     string      `json:"dirty_diff_summary"`
-	UntrackedFiles       []string    `json:"untracked_files"`
-	CachePaths           []string    `json:"cache_paths"`
-	SanitizedT3StateJson []byte      `json:"sanitized_t3_state_json"`
-	StrippedSecretPaths  []string    `json:"stripped_secret_paths"`
-	SizeBytes            int64       `json:"size_bytes"`
-	Status               string      `json:"status"`
+	TeamID                    pgtype.UUID `json:"team_id"`
+	SourceWorkspaceID         pgtype.UUID `json:"source_workspace_id"`
+	CreatorMemberID           pgtype.UUID `json:"creator_member_id"`
+	RecipientMemberID         pgtype.UUID `json:"recipient_member_id"`
+	BranchName                string      `json:"branch_name"`
+	CommitSha                 string      `json:"commit_sha"`
+	HandoffNote               string      `json:"handoff_note"`
+	DirtyDiffSummary          string      `json:"dirty_diff_summary"`
+	UntrackedFiles            []string    `json:"untracked_files"`
+	UntrackedFileContentsJson []byte      `json:"untracked_file_contents_json"`
+	CachePaths                []string    `json:"cache_paths"`
+	SanitizedT3StateJson      []byte      `json:"sanitized_t3_state_json"`
+	StrippedSecretPaths       []string    `json:"stripped_secret_paths"`
+	SizeBytes                 int64       `json:"size_bytes"`
+	Status                    string      `json:"status"`
 }
 
 func (q *Queries) CreateWorkspaceSnapshot(ctx context.Context, arg CreateWorkspaceSnapshotParams) (HymnWorkspaceSnapshot, error) {
@@ -213,6 +226,7 @@ func (q *Queries) CreateWorkspaceSnapshot(ctx context.Context, arg CreateWorkspa
 		arg.HandoffNote,
 		arg.DirtyDiffSummary,
 		arg.UntrackedFiles,
+		arg.UntrackedFileContentsJson,
 		arg.CachePaths,
 		arg.SanitizedT3StateJson,
 		arg.StrippedSecretPaths,
@@ -237,6 +251,7 @@ func (q *Queries) CreateWorkspaceSnapshot(ctx context.Context, arg CreateWorkspa
 		&i.SizeBytes,
 		&i.Status,
 		&i.CreatedAt,
+		&i.UntrackedFileContentsJson,
 	)
 	return i, err
 }
@@ -316,7 +331,9 @@ SELECT id,
        token_hash,
        expires_at,
        revoked_at,
-       created_at
+       created_at,
+       external_token_id,
+       ssh_public_key
 FROM hymn.workspace_ide_sessions
 WHERE team_id = $1 AND workspace_id = $2 AND id = $3
 `
@@ -340,6 +357,43 @@ func (q *Queries) GetWorkspaceIDESession(ctx context.Context, arg GetWorkspaceID
 		&i.ExpiresAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.ExternalTokenID,
+		&i.SshPublicKey,
+	)
+	return i, err
+}
+
+const getWorkspaceIDESessionByTokenHash = `-- name: GetWorkspaceIDESessionByTokenHash :one
+SELECT id,
+       team_id,
+       workspace_id,
+       member_id,
+       client_kind,
+       token_hash,
+       expires_at,
+       revoked_at,
+       created_at,
+       external_token_id,
+       ssh_public_key
+FROM hymn.workspace_ide_sessions
+WHERE token_hash = $1
+`
+
+func (q *Queries) GetWorkspaceIDESessionByTokenHash(ctx context.Context, tokenHash string) (HymnWorkspaceIdeSession, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceIDESessionByTokenHash, tokenHash)
+	var i HymnWorkspaceIdeSession
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.WorkspaceID,
+		&i.MemberID,
+		&i.ClientKind,
+		&i.TokenHash,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+		&i.ExternalTokenID,
+		&i.SshPublicKey,
 	)
 	return i, err
 }
@@ -360,7 +414,8 @@ SELECT id,
        stripped_secret_paths,
        size_bytes,
        status,
-       created_at
+       created_at,
+       untracked_file_contents_json
 FROM hymn.workspace_snapshots
 WHERE team_id = $1 AND id = $2
 `
@@ -390,8 +445,44 @@ func (q *Queries) GetWorkspaceSnapshot(ctx context.Context, arg GetWorkspaceSnap
 		&i.SizeBytes,
 		&i.Status,
 		&i.CreatedAt,
+		&i.UntrackedFileContentsJson,
 	)
 	return i, err
+}
+
+const listActiveWorkspaceIDEPublicKeys = `-- name: ListActiveWorkspaceIDEPublicKeys :many
+SELECT member_id, ssh_public_key
+FROM hymn.workspace_ide_sessions
+WHERE workspace_id = $1
+  AND revoked_at IS NULL
+  AND expires_at > now()
+  AND ssh_public_key <> ''
+ORDER BY created_at DESC
+`
+
+type ListActiveWorkspaceIDEPublicKeysRow struct {
+	MemberID     pgtype.UUID `json:"member_id"`
+	SshPublicKey string      `json:"ssh_public_key"`
+}
+
+func (q *Queries) ListActiveWorkspaceIDEPublicKeys(ctx context.Context, workspaceID pgtype.UUID) ([]ListActiveWorkspaceIDEPublicKeysRow, error) {
+	rows, err := q.db.Query(ctx, listActiveWorkspaceIDEPublicKeys, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveWorkspaceIDEPublicKeysRow
+	for rows.Next() {
+		var i ListActiveWorkspaceIDEPublicKeysRow
+		if err := rows.Scan(&i.MemberID, &i.SshPublicKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWorkspaceBlueprints = `-- name: ListWorkspaceBlueprints :many
@@ -460,7 +551,9 @@ SELECT id,
        token_hash,
        expires_at,
        revoked_at,
-       created_at
+       created_at,
+       external_token_id,
+       ssh_public_key
 FROM hymn.workspace_ide_sessions
 WHERE team_id = $1 AND workspace_id = $2
 ORDER BY created_at DESC
@@ -490,6 +583,8 @@ func (q *Queries) ListWorkspaceIDESessions(ctx context.Context, arg ListWorkspac
 			&i.ExpiresAt,
 			&i.RevokedAt,
 			&i.CreatedAt,
+			&i.ExternalTokenID,
+			&i.SshPublicKey,
 		); err != nil {
 			return nil, err
 		}
@@ -517,7 +612,8 @@ SELECT id,
        stripped_secret_paths,
        size_bytes,
        status,
-       created_at
+       created_at,
+       untracked_file_contents_json
 FROM hymn.workspace_snapshots
 WHERE team_id = $1
 ORDER BY created_at DESC, id ASC
@@ -549,6 +645,7 @@ func (q *Queries) ListWorkspaceSnapshots(ctx context.Context, teamID pgtype.UUID
 			&i.SizeBytes,
 			&i.Status,
 			&i.CreatedAt,
+			&i.UntrackedFileContentsJson,
 		); err != nil {
 			return nil, err
 		}
@@ -572,7 +669,9 @@ RETURNING id,
           token_hash,
           expires_at,
           revoked_at,
-          created_at
+          created_at,
+          external_token_id,
+          ssh_public_key
 `
 
 type RevokeWorkspaceIDESessionParams struct {
@@ -594,6 +693,8 @@ func (q *Queries) RevokeWorkspaceIDESession(ctx context.Context, arg RevokeWorks
 		&i.ExpiresAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.ExternalTokenID,
+		&i.SshPublicKey,
 	)
 	return i, err
 }
@@ -696,7 +797,8 @@ RETURNING id,
           stripped_secret_paths,
           size_bytes,
           status,
-          created_at
+          created_at,
+          untracked_file_contents_json
 `
 
 type UpdateWorkspaceSnapshotStatusParams struct {
@@ -725,6 +827,7 @@ func (q *Queries) UpdateWorkspaceSnapshotStatus(ctx context.Context, arg UpdateW
 		&i.SizeBytes,
 		&i.Status,
 		&i.CreatedAt,
+		&i.UntrackedFileContentsJson,
 	)
 	return i, err
 }

@@ -32,6 +32,26 @@ func (q *Queries) CloneRoleACLEntries(ctx context.Context, arg CloneRoleACLEntri
 	return err
 }
 
+const countManagedResourcesUnderNodePath = `-- name: CountManagedResourcesUnderNodePath :one
+SELECT COUNT(*)::bigint
+FROM hymn.managed_resources mr
+INNER JOIN hymn.permission_nodes pn ON pn.id = mr.permission_node_id
+WHERE mr.team_id = $1
+  AND (pn.path = $2::text OR pn.path LIKE $2::text || '/%')
+`
+
+type CountManagedResourcesUnderNodePathParams struct {
+	TeamID  pgtype.UUID `json:"team_id"`
+	Column2 string      `json:"column_2"`
+}
+
+func (q *Queries) CountManagedResourcesUnderNodePath(ctx context.Context, arg CountManagedResourcesUnderNodePathParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countManagedResourcesUnderNodePath, arg.TeamID, arg.Column2)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRoleMembers = `-- name: CountRoleMembers :one
 SELECT COUNT(*)::bigint
 FROM hymn.team_member_roles

@@ -45,10 +45,11 @@ SELECT tm.id,
        tm.user_id,
        tm.is_owner,
        tm.created_at,
-       COALESCE(u.display_name, 'Bot') AS display_name,
+       COALESCE(u.display_name, bp.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS display_name,
        COALESCE(u.email, '') AS email
 FROM hymn.team_members tm
 LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_bot_profiles bp ON bp.member_id = tm.id
 WHERE tm.team_id = $1
 ORDER BY tm.is_owner DESC, tm.created_at ASC;
 
@@ -155,8 +156,9 @@ SELECT tm.id,
        tm.user_id,
        tm.is_owner,
        tm.created_at,
-       COALESCE(u.display_name, 'Bot') AS display_name,
+       COALESCE(u.display_name, bp.display_name, CASE WHEN tm.member_type = 'bot' THEN 'Bot' ELSE '' END)::TEXT AS display_name,
        COALESCE(u.email, '') AS email
 FROM hymn.team_members tm
 LEFT JOIN hymn.users u ON u.id = tm.user_id
+LEFT JOIN hymn.team_bot_profiles bp ON bp.member_id = tm.id
 WHERE tm.team_id = $1 AND tm.id = $2;

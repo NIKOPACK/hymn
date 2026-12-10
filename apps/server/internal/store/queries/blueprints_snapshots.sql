@@ -118,7 +118,8 @@ SELECT id,
        stripped_secret_paths,
        size_bytes,
        status,
-       created_at
+       created_at,
+       untracked_file_contents_json
 FROM hymn.workspace_snapshots
 WHERE team_id = $1
 ORDER BY created_at DESC, id ASC;
@@ -139,7 +140,8 @@ SELECT id,
        stripped_secret_paths,
        size_bytes,
        status,
-       created_at
+       created_at,
+       untracked_file_contents_json
 FROM hymn.workspace_snapshots
 WHERE team_id = $1 AND id = $2;
 
@@ -154,13 +156,14 @@ INSERT INTO hymn.workspace_snapshots (
     handoff_note,
     dirty_diff_summary,
     untracked_files,
+    untracked_file_contents_json,
     cache_paths,
     sanitized_t3_state_json,
     stripped_secret_paths,
     size_bytes,
     status
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING id,
           team_id,
           source_workspace_id,
@@ -176,7 +179,8 @@ RETURNING id,
           stripped_secret_paths,
           size_bytes,
           status,
-          created_at;
+          created_at,
+          untracked_file_contents_json;
 
 -- name: UpdateWorkspaceSnapshotStatus :one
 UPDATE hymn.workspace_snapshots
@@ -197,7 +201,8 @@ RETURNING id,
           stripped_secret_paths,
           size_bytes,
           status,
-          created_at;
+          created_at,
+          untracked_file_contents_json;
 
 -- name: ListWorkspaceIDESessions :many
 SELECT id,
@@ -208,7 +213,9 @@ SELECT id,
        token_hash,
        expires_at,
        revoked_at,
-       created_at
+       created_at,
+       external_token_id,
+       ssh_public_key
 FROM hymn.workspace_ide_sessions
 WHERE team_id = $1 AND workspace_id = $2
 ORDER BY created_at DESC;
@@ -222,9 +229,35 @@ SELECT id,
        token_hash,
        expires_at,
        revoked_at,
-       created_at
+       created_at,
+       external_token_id,
+       ssh_public_key
 FROM hymn.workspace_ide_sessions
 WHERE team_id = $1 AND workspace_id = $2 AND id = $3;
+
+-- name: GetWorkspaceIDESessionByTokenHash :one
+SELECT id,
+       team_id,
+       workspace_id,
+       member_id,
+       client_kind,
+       token_hash,
+       expires_at,
+       revoked_at,
+       created_at,
+       external_token_id,
+       ssh_public_key
+FROM hymn.workspace_ide_sessions
+WHERE token_hash = $1;
+
+-- name: ListActiveWorkspaceIDEPublicKeys :many
+SELECT member_id, ssh_public_key
+FROM hymn.workspace_ide_sessions
+WHERE workspace_id = $1
+  AND revoked_at IS NULL
+  AND expires_at > now()
+  AND ssh_public_key <> ''
+ORDER BY created_at DESC;
 
 -- name: CreateWorkspaceIDESession :one
 INSERT INTO hymn.workspace_ide_sessions (
@@ -233,9 +266,11 @@ INSERT INTO hymn.workspace_ide_sessions (
     member_id,
     client_kind,
     token_hash,
+    external_token_id,
+    ssh_public_key,
     expires_at
 )
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id,
           team_id,
           workspace_id,
@@ -244,7 +279,9 @@ RETURNING id,
           token_hash,
           expires_at,
           revoked_at,
-          created_at;
+          created_at,
+          external_token_id,
+          ssh_public_key;
 
 -- name: RevokeWorkspaceIDESession :one
 UPDATE hymn.workspace_ide_sessions
@@ -258,4 +295,6 @@ RETURNING id,
           token_hash,
           expires_at,
           revoked_at,
-          created_at;
+          created_at,
+          external_token_id,
+          ssh_public_key;

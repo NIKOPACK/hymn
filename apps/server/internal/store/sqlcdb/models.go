@@ -20,6 +20,38 @@ type HymnAclEntry struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type HymnActiveReleaseRecord struct {
+	ID                pgtype.UUID `json:"id"`
+	TeamID            pgtype.UUID `json:"team_id"`
+	RepoID            pgtype.UUID `json:"repo_id"`
+	TargetEnvironment string      `json:"target_environment"`
+}
+
+type HymnApprovalRequest struct {
+	ID                  pgtype.UUID        `json:"id"`
+	TeamID              pgtype.UUID        `json:"team_id"`
+	ResourceID          pgtype.UUID        `json:"resource_id"`
+	ResourceName        string             `json:"resource_name"`
+	PermissionNodePath  string             `json:"permission_node_path"`
+	Kind                string             `json:"kind"`
+	RequesterMemberID   pgtype.UUID        `json:"requester_member_id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	RequesterHarness    string             `json:"requester_harness"`
+	ActionSummary       string             `json:"action_summary"`
+	RequestPayloadJson  string             `json:"request_payload_json"`
+	Status              string             `json:"status"`
+	TimeoutSeconds      int32              `json:"timeout_seconds"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	DecidedByMemberID   pgtype.UUID        `json:"decided_by_member_id"`
+	DecisionNote        string             `json:"decision_note"`
+	DecidedAt           pgtype.Timestamptz `json:"decided_at"`
+	ExecutedAt          pgtype.Timestamptz `json:"executed_at"`
+	ExecutionStatus     string             `json:"execution_status"`
+	ExecutionResultJson string             `json:"execution_result_json"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+}
+
 type HymnArenaCandidate struct {
 	ID                 pgtype.UUID        `json:"id"`
 	TeamID             pgtype.UUID        `json:"team_id"`
@@ -37,6 +69,31 @@ type HymnArenaCandidate struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type HymnArenaGuestPin struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	TopicID     pgtype.UUID        `json:"topic_id"`
+	CandidateID pgtype.UUID        `json:"candidate_id"`
+	ShareLinkID pgtype.UUID        `json:"share_link_id"`
+	GuestName   string             `json:"guest_name"`
+	GuestKey    string             `json:"guest_key"`
+	XPct        float64            `json:"x_pct"`
+	YPct        float64            `json:"y_pct"`
+	Body        string             `json:"body"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnArenaGuestVote struct {
+	ID          pgtype.UUID        `json:"id"`
+	TeamID      pgtype.UUID        `json:"team_id"`
+	TopicID     pgtype.UUID        `json:"topic_id"`
+	CandidateID pgtype.UUID        `json:"candidate_id"`
+	ShareLinkID pgtype.UUID        `json:"share_link_id"`
+	GuestKey    string             `json:"guest_key"`
+	GuestName   string             `json:"guest_name"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type HymnArenaPinComment struct {
 	ID             pgtype.UUID        `json:"id"`
 	TeamID         pgtype.UUID        `json:"team_id"`
@@ -51,6 +108,39 @@ type HymnArenaPinComment struct {
 	Resolved       bool               `json:"resolved"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnArenaShareLink struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	TopicID           pgtype.UUID        `json:"topic_id"`
+	TokenHash         string             `json:"token_hash"`
+	AccessCodeHash    string             `json:"access_code_hash"`
+	Label             string             `json:"label"`
+	AllowPins         bool               `json:"allow_pins"`
+	AllowVotes        bool               `json:"allow_votes"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt         pgtype.Timestamptz `json:"revoked_at"`
+	FailedAttempts    int32              `json:"failed_attempts"`
+	LockedUntil       pgtype.Timestamptz `json:"locked_until"`
+	CreatedByMemberID pgtype.UUID        `json:"created_by_member_id"`
+	LastAccessedAt    pgtype.Timestamptz `json:"last_accessed_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnArenaSynthesis struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	TopicID            pgtype.UUID        `json:"topic_id"`
+	ResultCandidateID  pgtype.UUID        `json:"result_candidate_id"`
+	SourcePinIds       []pgtype.UUID      `json:"source_pin_ids"`
+	SourceCandidateIds []pgtype.UUID      `json:"source_candidate_ids"`
+	SynthesisPrompt    string             `json:"synthesis_prompt"`
+	HarnessType        string             `json:"harness_type"`
+	Status             string             `json:"status"`
+	CreatedByMemberID  pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnArenaTopic struct {
@@ -78,23 +168,89 @@ type HymnArenaVote struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type HymnAsyncAgentJob struct {
+	ID                   pgtype.UUID        `json:"id"`
+	TeamID               pgtype.UUID        `json:"team_id"`
+	BotMemberID          pgtype.UUID        `json:"bot_member_id"`
+	SponsorMemberID      pgtype.UUID        `json:"sponsor_member_id"`
+	TaskID               pgtype.UUID        `json:"task_id"`
+	BugID                pgtype.UUID        `json:"bug_id"`
+	RepoID               pgtype.UUID        `json:"repo_id"`
+	Title                string             `json:"title"`
+	Instructions         string             `json:"instructions"`
+	BaseBranch           string             `json:"base_branch"`
+	WorkingBranch        string             `json:"working_branch"`
+	Priority             string             `json:"priority"`
+	QueuePosition        int32              `json:"queue_position"`
+	DependsOnJobID       pgtype.UUID        `json:"depends_on_job_id"`
+	Status               string             `json:"status"`
+	StatusDetail         string             `json:"status_detail"`
+	PrNumber             int32              `json:"pr_number"`
+	PrUrl                string             `json:"pr_url"`
+	PrCommitSha          string             `json:"pr_commit_sha"`
+	SnapshotID           pgtype.UUID        `json:"snapshot_id"`
+	FileLaneClaimID      pgtype.UUID        `json:"file_lane_claim_id"`
+	TargetPaths          []string           `json:"target_paths"`
+	TouchedPaths         []string           `json:"touched_paths"`
+	RuleViolationBlocked bool               `json:"rule_violation_blocked"`
+	EgressPolicyApplied  bool               `json:"egress_policy_applied"`
+	StartedAt            pgtype.Timestamptz `json:"started_at"`
+	FinishedAt           pgtype.Timestamptz `json:"finished_at"`
+	CancelledByMemberID  pgtype.UUID        `json:"cancelled_by_member_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
 type HymnBugReport struct {
-	ID                pgtype.UUID        `json:"id"`
-	TeamID            pgtype.UUID        `json:"team_id"`
-	TaskID            pgtype.UUID        `json:"task_id"`
-	CandidateID       pgtype.UUID        `json:"candidate_id"`
-	ReporterMemberID  pgtype.UUID        `json:"reporter_member_id"`
-	PreviewUrl        string             `json:"preview_url"`
-	BranchName        string             `json:"branch_name"`
-	CommitSha         string             `json:"commit_sha"`
-	Viewport          string             `json:"viewport"`
-	UserAgent         string             `json:"user_agent"`
-	ReproSteps        string             `json:"repro_steps"`
-	ScreenshotDataUrl string             `json:"screenshot_data_url"`
-	AnnotationsJson   string             `json:"annotations_json"`
-	ConsoleErrorsJson string             `json:"console_errors_json"`
-	NetworkErrorsJson string             `json:"network_errors_json"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ID                       pgtype.UUID        `json:"id"`
+	TeamID                   pgtype.UUID        `json:"team_id"`
+	TaskID                   pgtype.UUID        `json:"task_id"`
+	CandidateID              pgtype.UUID        `json:"candidate_id"`
+	ReporterMemberID         pgtype.UUID        `json:"reporter_member_id"`
+	PreviewUrl               string             `json:"preview_url"`
+	BranchName               string             `json:"branch_name"`
+	CommitSha                string             `json:"commit_sha"`
+	Viewport                 string             `json:"viewport"`
+	UserAgent                string             `json:"user_agent"`
+	ReproSteps               string             `json:"repro_steps"`
+	ScreenshotDataUrl        string             `json:"screenshot_data_url"`
+	AnnotationsJson          string             `json:"annotations_json"`
+	ConsoleErrorsJson        string             `json:"console_errors_json"`
+	NetworkErrorsJson        string             `json:"network_errors_json"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	ReplayEventsJson         string             `json:"replay_events_json"`
+	ReplayDurationMs         int32              `json:"replay_duration_ms"`
+	ReplayEventCount         int32              `json:"replay_event_count"`
+	ReplaySummary            string             `json:"replay_summary"`
+	AiFixStatus              string             `json:"ai_fix_status"`
+	AiFixBranch              string             `json:"ai_fix_branch"`
+	AiFixWorkspaceID         pgtype.UUID        `json:"ai_fix_workspace_id"`
+	AiFixHarness             string             `json:"ai_fix_harness"`
+	AiFixPromptSummary       string             `json:"ai_fix_prompt_summary"`
+	AiFixPreviewUrl          string             `json:"ai_fix_preview_url"`
+	AiFixTriggeredByMemberID pgtype.UUID        `json:"ai_fix_triggered_by_member_id"`
+	AiFixTriggeredAt         pgtype.Timestamptz `json:"ai_fix_triggered_at"`
+	AiFixDispatchID          pgtype.UUID        `json:"ai_fix_dispatch_id"`
+	AiFixDispatchUntil       pgtype.Timestamptz `json:"ai_fix_dispatch_until"`
+}
+
+type HymnContextFreshnessDoc struct {
+	ID                  pgtype.UUID        `json:"id"`
+	TeamID              pgtype.UUID        `json:"team_id"`
+	RepoID              pgtype.UUID        `json:"repo_id"`
+	DocPath             string             `json:"doc_path"`
+	DocKind             string             `json:"doc_kind"`
+	VerifiedAtCommitSha string             `json:"verified_at_commit_sha"`
+	LatestCommitSha     string             `json:"latest_commit_sha"`
+	Status              string             `json:"status"`
+	LineCount           int32              `json:"line_count"`
+	LineBudget          int32              `json:"line_budget"`
+	WatchedSymbolsJson  string             `json:"watched_symbols_json"`
+	DriftReasonsJson    string             `json:"drift_reasons_json"`
+	SyncBranchName      string             `json:"sync_branch_name"`
+	LastCheckedAt       pgtype.Timestamptz `json:"last_checked_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnDcoCheckResult struct {
@@ -108,6 +264,74 @@ type HymnDcoCheckResult struct {
 	TotalCommits        int32              `json:"total_commits"`
 	UnsignedCommitsJson string             `json:"unsigned_commits_json"`
 	CheckedAt           pgtype.Timestamptz `json:"checked_at"`
+	CommitSha           string             `json:"commit_sha"`
+}
+
+type HymnDocCheckResult struct {
+	ID                    pgtype.UUID        `json:"id"`
+	TeamID                pgtype.UUID        `json:"team_id"`
+	RepoID                pgtype.UUID        `json:"repo_id"`
+	RunID                 pgtype.UUID        `json:"run_id"`
+	BranchName            string             `json:"branch_name"`
+	CommitSha             string             `json:"commit_sha"`
+	Enforcement           string             `json:"enforcement"`
+	Status                string             `json:"status"`
+	BrokenLinksJson       string             `json:"broken_links_json"`
+	LintIssuesJson        string             `json:"lint_issues_json"`
+	MissingDocUpdatesJson string             `json:"missing_doc_updates_json"`
+	FreshnessStatus       string             `json:"freshness_status"`
+	Summary               string             `json:"summary"`
+	CheckedByMemberID     pgtype.UUID        `json:"checked_by_member_id"`
+	CheckedAt             pgtype.Timestamptz `json:"checked_at"`
+	VerifiedDiff          bool               `json:"verified_diff"`
+	BaseBranch            string             `json:"base_branch"`
+}
+
+type HymnDocCheckRule struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	RepoID            pgtype.UUID        `json:"repo_id"`
+	Name              string             `json:"name"`
+	SourceGlob        string             `json:"source_glob"`
+	RequiredDocGlobs  []string           `json:"required_doc_globs"`
+	Enforcement       string             `json:"enforcement"`
+	Enabled           bool               `json:"enabled"`
+	CreatedByMemberID pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnFileLaneClaim struct {
+	ID              pgtype.UUID        `json:"id"`
+	TeamID          pgtype.UUID        `json:"team_id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	MemberID        pgtype.UUID        `json:"member_id"`
+	TaskID          pgtype.UUID        `json:"task_id"`
+	BranchName      string             `json:"branch_name"`
+	LaneMode        string             `json:"lane_mode"`
+	Paths           []string           `json:"paths"`
+	HarnessType     string             `json:"harness_type"`
+	LastHeartbeatAt pgtype.Timestamptz `json:"last_heartbeat_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnFileLaneCollision struct {
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	Path               string             `json:"path"`
+	ActiveClaimID      pgtype.UUID        `json:"active_claim_id"`
+	CollidingClaimID   pgtype.UUID        `json:"colliding_claim_id"`
+	ActiveMemberID     pgtype.UUID        `json:"active_member_id"`
+	CollidingMemberID  pgtype.UUID        `json:"colliding_member_id"`
+	Severity           string             `json:"severity"`
+	Status             string             `json:"status"`
+	AvoidanceHint      string             `json:"avoidance_hint"`
+	ResolvedByMemberID pgtype.UUID        `json:"resolved_by_member_id"`
+	ResolvedAt         pgtype.Timestamptz `json:"resolved_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnGitRepository struct {
@@ -270,18 +494,75 @@ type HymnPreviewArtifact struct {
 }
 
 type HymnProxyAuditLog struct {
-	ID               pgtype.UUID        `json:"id"`
-	TeamID           pgtype.UUID        `json:"team_id"`
-	ResourceID       pgtype.UUID        `json:"resource_id"`
-	MemberID         pgtype.UUID        `json:"member_id"`
-	Kind             string             `json:"kind"`
-	Action           string             `json:"action"`
-	RequestSummary   string             `json:"request_summary"`
-	Decision         string             `json:"decision"`
-	RewrittenSummary string             `json:"rewritten_summary"`
-	ErrorMessage     string             `json:"error_message"`
-	DurationMs       int64              `json:"duration_ms"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	TeamID             pgtype.UUID        `json:"team_id"`
+	ResourceID         pgtype.UUID        `json:"resource_id"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	Kind               string             `json:"kind"`
+	Action             string             `json:"action"`
+	RequestSummary     string             `json:"request_summary"`
+	Decision           string             `json:"decision"`
+	RewrittenSummary   string             `json:"rewritten_summary"`
+	ErrorMessage       string             `json:"error_message"`
+	DurationMs         int64              `json:"duration_ms"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	PermissionNodePath string             `json:"permission_node_path"`
+}
+
+type HymnReleaseRecord struct {
+	ID                    pgtype.UUID        `json:"id"`
+	TeamID                pgtype.UUID        `json:"team_id"`
+	RepoID                pgtype.UUID        `json:"repo_id"`
+	PipelineRunID         pgtype.UUID        `json:"pipeline_run_id"`
+	TargetEnvironment     string             `json:"target_environment"`
+	VersionTag            string             `json:"version_tag"`
+	CommitSha             string             `json:"commit_sha"`
+	BranchName            string             `json:"branch_name"`
+	ImageOrArtifactRef    string             `json:"image_or_artifact_ref"`
+	Status                string             `json:"status"`
+	PreviousReleaseID     pgtype.UUID        `json:"previous_release_id"`
+	RolledBackToReleaseID pgtype.UUID        `json:"rolled_back_to_release_id"`
+	RequestedByMemberID   pgtype.UUID        `json:"requested_by_member_id"`
+	ApprovedByMemberID    pgtype.UUID        `json:"approved_by_member_id"`
+	ApprovedAt            pgtype.Timestamptz `json:"approved_at"`
+	DecisionNote          string             `json:"decision_note"`
+	RolledBackByMemberID  pgtype.UUID        `json:"rolled_back_by_member_id"`
+	RolledBackAt          pgtype.Timestamptz `json:"rolled_back_at"`
+	RollbackReason        string             `json:"rollback_reason"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnRuleLintDistillation struct {
+	ID                   pgtype.UUID        `json:"id"`
+	TeamID               pgtype.UUID        `json:"team_id"`
+	DocID                pgtype.UUID        `json:"doc_id"`
+	RuleText             string             `json:"rule_text"`
+	ViolationCount       int32              `json:"violation_count"`
+	TargetLinter         string             `json:"target_linter"`
+	GeneratedLintSnippet string             `json:"generated_lint_snippet"`
+	PromptLinesSaved     int32              `json:"prompt_lines_saved"`
+	Status               string             `json:"status"`
+	CreatedByMemberID    pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnRuleProposal struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	BotMemberID       pgtype.UUID        `json:"bot_member_id"`
+	JobID             pgtype.UUID        `json:"job_id"`
+	TargetFile        string             `json:"target_file"`
+	Summary           string             `json:"summary"`
+	DiffSnippet       string             `json:"diff_snippet"`
+	Rationale         string             `json:"rationale"`
+	Status            string             `json:"status"`
+	DecidedByMemberID pgtype.UUID        `json:"decided_by_member_id"`
+	DecisionNote      string             `json:"decision_note"`
+	DecidedAt         pgtype.Timestamptz `json:"decided_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnSession struct {
@@ -290,6 +571,35 @@ type HymnSession struct {
 	TokenHash string             `json:"token_hash"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnSkillshareAuditRun struct {
+	ID                pgtype.UUID        `json:"id"`
+	TeamID            pgtype.UUID        `json:"team_id"`
+	SourceLabel       string             `json:"source_label"`
+	Status            string             `json:"status"`
+	FindingsJson      string             `json:"findings_json"`
+	BlockedCount      int32              `json:"blocked_count"`
+	WarningCount      int32              `json:"warning_count"`
+	ScannedByMemberID pgtype.UUID        `json:"scanned_by_member_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type HymnSkillshareConfig struct {
+	ID                    pgtype.UUID        `json:"id"`
+	TeamID                pgtype.UUID        `json:"team_id"`
+	RepoID                pgtype.UUID        `json:"repo_id"`
+	SourceDir             string             `json:"source_dir"`
+	Targets               []string           `json:"targets"`
+	RulesReadonlyLocked   bool               `json:"rules_readonly_locked"`
+	ManifestJson          []byte             `json:"manifest_json"`
+	LastAuditStatus       string             `json:"last_audit_status"`
+	LastAuditFindingsJson string             `json:"last_audit_findings_json"`
+	LastSyncedCommitSha   string             `json:"last_synced_commit_sha"`
+	LastSyncedAt          pgtype.Timestamptz `json:"last_synced_at"`
+	UpdatedByMemberID     pgtype.UUID        `json:"updated_by_member_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnTaskCard struct {
@@ -311,6 +621,23 @@ type HymnTaskCard struct {
 	CreatedByMemberID pgtype.UUID        `json:"created_by_member_id"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type HymnTeamBotProfile struct {
+	MemberID            pgtype.UUID        `json:"member_id"`
+	TeamID              pgtype.UUID        `json:"team_id"`
+	DisplayName         string             `json:"display_name"`
+	Slug                string             `json:"slug"`
+	HarnessType         string             `json:"harness_type"`
+	ModelID             string             `json:"model_id"`
+	Status              string             `json:"status"`
+	MonthlyBudgetCents  int32              `json:"monthly_budget_cents"`
+	EgressAllowlist     []string           `json:"egress_allowlist"`
+	RulesReadonlyLocked bool               `json:"rules_readonly_locked"`
+	MaxConcurrentJobs   int32              `json:"max_concurrent_jobs"`
+	CreatedByMemberID   pgtype.UUID        `json:"created_by_member_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HymnTeamCapability struct {
@@ -377,6 +704,37 @@ type HymnTeamSpace struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type HymnTrustProofCard struct {
+	ID                        pgtype.UUID        `json:"id"`
+	TeamID                    pgtype.UUID        `json:"team_id"`
+	RepoID                    pgtype.UUID        `json:"repo_id"`
+	TopicID                   pgtype.UUID        `json:"topic_id"`
+	CandidateID               pgtype.UUID        `json:"candidate_id"`
+	PipelineRunID             pgtype.UUID        `json:"pipeline_run_id"`
+	BranchName                string             `json:"branch_name"`
+	BaseBranch                string             `json:"base_branch"`
+	CommitSha                 string             `json:"commit_sha"`
+	PrNumber                  int32              `json:"pr_number"`
+	BuilderEngine             string             `json:"builder_engine"`
+	VerifierEngine            string             `json:"verifier_engine"`
+	HeterogeneousVerified     bool               `json:"heterogeneous_verified"`
+	FallbackSameOrigin        bool               `json:"fallback_same_origin"`
+	VerifierReadonly          bool               `json:"verifier_readonly"`
+	VerifierEgressAllowlisted bool               `json:"verifier_egress_allowlisted"`
+	OverallStatus             string             `json:"overall_status"`
+	AcceptanceCriteriaJson    string             `json:"acceptance_criteria_json"`
+	VisualContractSummaryJson string             `json:"visual_contract_summary_json"`
+	QaSignalsJson             string             `json:"qa_signals_json"`
+	TopRisksJson              string             `json:"top_risks_json"`
+	UnverifiedScopesJson      string             `json:"unverified_scopes_json"`
+	RawDiffSummary            string             `json:"raw_diff_summary"`
+	RawDiffLineCount          int32              `json:"raw_diff_line_count"`
+	DiffTruncated             bool               `json:"diff_truncated"`
+	GeneratedByMemberID       pgtype.UUID        `json:"generated_by_member_id"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+}
+
 type HymnUser struct {
 	ID           pgtype.UUID        `json:"id"`
 	Email        string             `json:"email"`
@@ -404,32 +762,35 @@ type HymnWorkspaceBlueprint struct {
 }
 
 type HymnWorkspaceIdeSession struct {
-	ID          pgtype.UUID        `json:"id"`
-	TeamID      pgtype.UUID        `json:"team_id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	MemberID    pgtype.UUID        `json:"member_id"`
-	ClientKind  string             `json:"client_kind"`
-	TokenHash   string             `json:"token_hash"`
-	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
-	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID              pgtype.UUID        `json:"id"`
+	TeamID          pgtype.UUID        `json:"team_id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	MemberID        pgtype.UUID        `json:"member_id"`
+	ClientKind      string             `json:"client_kind"`
+	TokenHash       string             `json:"token_hash"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt       pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ExternalTokenID string             `json:"external_token_id"`
+	SshPublicKey    string             `json:"ssh_public_key"`
 }
 
 type HymnWorkspaceSnapshot struct {
-	ID                   pgtype.UUID        `json:"id"`
-	TeamID               pgtype.UUID        `json:"team_id"`
-	SourceWorkspaceID    pgtype.UUID        `json:"source_workspace_id"`
-	CreatorMemberID      pgtype.UUID        `json:"creator_member_id"`
-	RecipientMemberID    pgtype.UUID        `json:"recipient_member_id"`
-	BranchName           string             `json:"branch_name"`
-	CommitSha            string             `json:"commit_sha"`
-	HandoffNote          string             `json:"handoff_note"`
-	DirtyDiffSummary     string             `json:"dirty_diff_summary"`
-	UntrackedFiles       []string           `json:"untracked_files"`
-	CachePaths           []string           `json:"cache_paths"`
-	SanitizedT3StateJson []byte             `json:"sanitized_t3_state_json"`
-	StrippedSecretPaths  []string           `json:"stripped_secret_paths"`
-	SizeBytes            int64              `json:"size_bytes"`
-	Status               string             `json:"status"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	ID                        pgtype.UUID        `json:"id"`
+	TeamID                    pgtype.UUID        `json:"team_id"`
+	SourceWorkspaceID         pgtype.UUID        `json:"source_workspace_id"`
+	CreatorMemberID           pgtype.UUID        `json:"creator_member_id"`
+	RecipientMemberID         pgtype.UUID        `json:"recipient_member_id"`
+	BranchName                string             `json:"branch_name"`
+	CommitSha                 string             `json:"commit_sha"`
+	HandoffNote               string             `json:"handoff_note"`
+	DirtyDiffSummary          string             `json:"dirty_diff_summary"`
+	UntrackedFiles            []string           `json:"untracked_files"`
+	CachePaths                []string           `json:"cache_paths"`
+	SanitizedT3StateJson      []byte             `json:"sanitized_t3_state_json"`
+	StrippedSecretPaths       []string           `json:"stripped_secret_paths"`
+	SizeBytes                 int64              `json:"size_bytes"`
+	Status                    string             `json:"status"`
+	CreatedAt                 pgtype.Timestamptz `json:"created_at"`
+	UntrackedFileContentsJson []byte             `json:"untracked_file_contents_json"`
 }
