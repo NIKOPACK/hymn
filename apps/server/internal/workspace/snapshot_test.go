@@ -229,3 +229,111 @@ func TestSanitizeSnapshotPayloadBearerJSONAndMultiWordPaths(t *testing.T) {
 		t.Fatalf("expected safe T3 state preserved, got: %s", stateStr)
 	}
 }
+
+func TestUntrackedFileContentsAndRestoreBundle(t *testing.T) {
+	t.Parallel()
+
+	sanitized, err := workspace.SanitizeSnapshotPayload(workspace.SanitizeSnapshotInput{
+		UntrackedFiles: []string{"notes.md", ".env.local", "src/helper.ts"},
+		UntrackedFileContents: map[string]string{
+			"notes.md":      "Bearer sk-secret-token-value\nsafe note\n",
+			".env":          "OPENAI_API_KEY=sk-secret",
+			"src/helper.ts": "export const ok = 42;\n",
+		},
+		SizeBytes: 128,
+	})
+	if err != nil {
+		t.Fatalf("SanitizeSnapshotPayload() err = %v", err)
+	}
+	if _, leaked := sanitized.UntrackedFileContents[".env"]; leaked {
+		t.Fatalf(".env content should have been stripped")
+	}
+	if strings.Contains(sanitized.UntrackedFileContents["notes.md"], "sk-secret-token-value") {
+		t.Fatalf("secret in notes.md content was not redacted: %q", sanitized.UntrackedFileContents["notes.md"])
+	}
+	if sanitized.UntrackedFileContents["src/helper.ts"] != "export const ok = 42;\n" {
+		t.Fatalf("safe file content = %q", sanitized.UntrackedFileContents["src/helper.ts"])
+	}
+
+	b64, err := workspace.EncodeSnapshotRestoreBundle(workspace.SnapshotRestoreBundle{
+		SnapshotID:            "snap-1",
+		BranchName:            "feat/handoff",
+		CommitSHA:             "abc1234",
+		UntrackedFiles:        sanitized.UntrackedFiles,
+		UntrackedFileContents: sanitized.UntrackedFileContents,
+		SanitizedT3State:      map[string]any{"summary": "continue"},
+	})
+	if err != nil || b64 == "" {
+		t.Fatalf("EncodeSnapshotRestoreBundle() b64 len=%d err=%v", len(b64), err)
+	}
+
+	// Build an incompressible payload exceeding MaxSnapshotRestoreBundleB64Bytes and verify
+	// EncodeSnapshotRestoreBundle fails honestly instead of silently dropping file contents or diffs.
+	var incompressible strings.Builder
+	state := uint64(0x9e3779b97f4a7c15)
+	for range 60 * 1024 {
+		state ^= state << 13
+		state ^= state >> 7
+		state ^= state << 17
+		incompressible.WriteByte('a' + byte(state%26))
+	}
+	if _, err := workspace.EncodeSnapshotRestoreBundle(workspace.SnapshotRestoreBundle{
+		SnapshotID:       "snap-oversized",
+		BranchName:       "feat/handoff",
+		DirtyDiffSummary: "diff --git a/a.go b/a.go\n+ok\n",
+		UntrackedFileContents: map[string]string{
+			"big.txt": incompressible.String(),
+		},
+	}); !errors.Is(err, workspace.ErrInvalidSnapshotPayload) {
+		t.Fatalf("oversized EncodeSnapshotRestoreBundle() err = %v, want ErrInvalidSnapshotPayload", err)
+	}
+}
+
+func TestStrippedSecretPathsNeverRecordRawDiffSecretAssignments(t *testing.T) {
+	t.Parallel()
+
+	const rawKey = "super-secret-assignment-val-999"
+	res, err := workspace.SanitizeSnapshotPayload(workspace.SanitizeSnapshotInput{
+		DirtyDiffSummary: strings.Join([]string{
+			`+api_key="~/.ssh/id_rsa:` + rawKey + `"`,
+			`+-----BEGIN PRIVATE KEY----- ~/.ssh/id_ed25519 ` + rawKey,
+			`+-----END PRIVATE KEY-----`,
+			`+const ok = true;`,
+		}, "\n"),
+		SizeBytes: 64,
+	})
+	if err != nil {
+		t.Fatalf("SanitizeSnapshotPayload() err = %v", err)
+	}
+	if strings.Contains(res.DirtyDiffSummary, rawKey) {
+		t.Fatalf("DirtyDiffSummary leaked %q: %s", rawKey, res.DirtyDiffSummary)
+	}
+	for _, stripped := range res.StrippedSecretPaths {
+		if strings.Contains(stripped, rawKey) || strings.Contains(stripped, "=") || strings.Contains(stripped, "PRIVATE KEY") {
+			t.Fatalf("StrippedSecretPaths leaked raw diff content: %q", stripped)
+		}
+	}
+
+	npmrcRes, err := workspace.SanitizeSnapshotPayload(workspace.SanitizeSnapshotInput{
+		DirtyDiffSummary: strings.Join([]string{
+			"diff --git a/.npmrc b/.npmrc",
+			"new file mode 100644",
+			"--- /dev/null",
+			"+++ b/.npmrc",
+			"@@ -0,0 +1 @@",
+			"+_auth=c2VjcmV0LXRva2VuCg==",
+			"diff --git a/src/app.ts b/src/app.ts",
+			"+export const clean = 1;",
+		}, "\n"),
+		SizeBytes: 64,
+	})
+	if err != nil {
+		t.Fatalf("SanitizeSnapshotPayload(.npmrc) err = %v", err)
+	}
+	if strings.Contains(npmrcRes.DirtyDiffSummary, "_auth=") || strings.Contains(npmrcRes.DirtyDiffSummary, "c2VjcmV0") {
+		t.Fatalf(".npmrc diff section body leaked: %s", npmrcRes.DirtyDiffSummary)
+	}
+	if !strings.Contains(npmrcRes.DirtyDiffSummary, "export const clean = 1;") {
+		t.Fatalf("following clean diff section dropped: %s", npmrcRes.DirtyDiffSummary)
+	}
+}

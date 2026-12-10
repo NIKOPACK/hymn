@@ -13,6 +13,7 @@ import (
 
 	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -29,12 +30,14 @@ type QueryRequest struct {
 	SQL             string
 	MaxRows         int
 	Timeout         time.Duration
+	ReadOnly        bool
 }
 
-// QueryResult holds the raw column headers and cell values returned by the database.
+// QueryResult holds the raw column headers, resolved source table column names, and cell values returned by the database.
 type QueryResult struct {
-	Columns []string
-	Rows    [][]any
+	Columns       []string
+	SourceColumns []string
+	Rows          [][]any
 }
 
 // Executor abstracts SQL execution so handlers can be tested without a live target DB.
@@ -74,6 +77,12 @@ func (e *PgxExecutor) Query(ctx context.Context, req QueryRequest) (QueryResult,
 	if err != nil {
 		return QueryResult{}, fmt.Errorf("%w: invalid target connection settings", ErrSourceUnavailable)
 	}
+	if req.ReadOnly {
+		if cfg.RuntimeParams == nil {
+			cfg.RuntimeParams = make(map[string]string)
+		}
+		cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	}
 
 	timeout := req.Timeout
 	if timeout <= 0 {
@@ -92,16 +101,38 @@ func (e *PgxExecutor) Query(ctx context.Context, req QueryRequest) (QueryResult,
 		_ = conn.Close(closeCtx)
 	}()
 
-	rows, err := conn.Query(queryCtx, req.SQL)
+	var (
+		rows pgx.Rows
+		tx   pgx.Tx
+	)
+	if req.ReadOnly {
+		tx, err = conn.BeginTx(queryCtx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return QueryResult{}, fmt.Errorf("%w: failed to begin read-only transaction: %s", ErrSourceUnavailable, sanitizePGError(err))
+		}
+		defer func() {
+			rbCtx, rbCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer rbCancel()
+			_ = tx.Rollback(rbCtx)
+		}()
+		rows, err = tx.Query(queryCtx, req.SQL)
+	} else {
+		rows, err = conn.Query(queryCtx, req.SQL)
+	}
 	if err != nil {
 		return QueryResult{}, fmt.Errorf("%w: query execution failed: %s", ErrSourceUnavailable, sanitizePGError(err))
 	}
-	defer rows.Close()
 
 	descs := rows.FieldDescriptions()
 	columns := make([]string, len(descs))
+	refs := make([]colRef, len(descs))
+	oidSet := make(map[uint32]struct{})
 	for i, d := range descs {
 		columns[i] = d.Name
+		if d.TableOID > 0 && d.TableAttributeNumber > 0 {
+			refs[i] = colRef{tableOID: d.TableOID, attNum: d.TableAttributeNumber}
+			oidSet[d.TableOID] = struct{}{}
+		}
 	}
 
 	maxRows := req.MaxRows
@@ -116,6 +147,7 @@ func (e *PgxExecutor) Query(ctx context.Context, req QueryRequest) (QueryResult,
 		}
 		vals, valErr := rows.Values()
 		if valErr != nil {
+			rows.Close()
 			return QueryResult{}, fmt.Errorf("%w: failed to scan row values", ErrSourceUnavailable)
 		}
 		normalized := make([]any, len(vals))
@@ -125,12 +157,45 @@ func (e *PgxExecutor) Query(ctx context.Context, req QueryRequest) (QueryResult,
 		outRows = append(outRows, normalized)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return QueryResult{}, fmt.Errorf("%w: row iteration failed: %s", ErrSourceUnavailable, sanitizePGError(err))
+	}
+	rows.Close()
+
+	sourceColumns := make([]string, len(columns))
+	if len(oidSet) > 0 {
+		oids := make([]uint32, 0, len(oidSet))
+		for oid := range oidSet {
+			oids = append(oids, oid)
+		}
+		const attrSQL = `SELECT attrelid::oid, attnum::int2, attname::text FROM pg_attribute WHERE attrelid = ANY($1::oid[]) AND attnum > 0`
+		var attrRows pgx.Rows
+		var attrErr error
+		if tx != nil {
+			attrRows, attrErr = tx.Query(queryCtx, attrSQL, oids)
+		} else {
+			attrRows, attrErr = conn.Query(queryCtx, attrSQL, oids)
+		}
+		if attrErr != nil {
+			return QueryResult{}, fmt.Errorf("%w: failed to resolve source column metadata: %s", ErrSourceUnavailable, sanitizePGError(attrErr))
+		}
+		attrNames, metaErr := collectSourceColumnMetadata(attrRows)
+		if metaErr != nil {
+			return QueryResult{}, metaErr
+		}
+		for i, ref := range refs {
+			if ref.tableOID > 0 && ref.attNum > 0 {
+				if name, ok := attrNames[ref]; ok {
+					sourceColumns[i] = name
+				}
+			}
+		}
 	}
 
 	return QueryResult{
-		Columns: columns,
-		Rows:    outRows,
+		Columns:       columns,
+		SourceColumns: sourceColumns,
+		Rows:          outRows,
 	}, nil
 }
 
@@ -189,6 +254,38 @@ func buildConnConfig(req QueryRequest, secret string) (*pgx.ConnConfig, error) {
 	return cfg, nil
 }
 
+type colRef struct {
+	tableOID uint32
+	attNum   uint16
+}
+
+type attrRowScanner interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+	Close()
+}
+
+func collectSourceColumnMetadata(rows attrRowScanner) (map[colRef]string, error) {
+	defer rows.Close()
+	attrNames := make(map[colRef]string)
+	for rows.Next() {
+		var relID uint32
+		var attNum int16
+		var attName string
+		if scanErr := rows.Scan(&relID, &attNum, &attName); scanErr != nil {
+			return nil, fmt.Errorf("%w: failed to scan column metadata: %s", ErrSourceUnavailable, sanitizePGError(scanErr))
+		}
+		if attNum > 0 {
+			attrNames[colRef{tableOID: relID, attNum: uint16(attNum)}] = attName
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: failed to inspect column metadata: %s", ErrSourceUnavailable, sanitizePGError(err))
+	}
+	return attrNames, nil
+}
+
 func quoteConnValue(v string) string {
 	escaped := strings.ReplaceAll(v, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `'`, `\'`)
@@ -196,6 +293,14 @@ func quoteConnValue(v string) string {
 }
 
 func sanitizePGError(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		code := strings.TrimSpace(pgErr.Code)
+		if code == "" {
+			code = "UNKNOWN"
+		}
+		return "target database rejected query (SQLSTATE " + code + ")"
+	}
 	msg := err.Error()
 	if idx := strings.Index(msg, "password="); idx >= 0 {
 		msg = msg[:idx] + "password=***"

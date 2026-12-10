@@ -2,7 +2,9 @@ package gitadapter_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -289,11 +291,11 @@ func TestHTTPAdapterProviders(t *testing.T) {
 		if err != nil || sha != "base1234" {
 			t.Fatalf("GetHeadCommitSHA() = %q, err = %v", sha, err)
 		}
-		res, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "arena/11111111-clean", "Adopt clean")
+		res, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "arena/11111111-clean", "", "Adopt clean")
 		if err != nil || res.MergeCommitSHA != "merged5678" {
 			t.Fatalf("MergeBranch() = %+v, err = %v", res, err)
 		}
-		if _, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "conflict", "Adopt conflict"); !errors.Is(err, gitadapter.ErrMergeConflict) {
+		if _, err := adapter.MergeBranch(context.Background(), repo, "tok", "main", "conflict", "", "Adopt conflict"); !errors.Is(err, gitadapter.ErrMergeConflict) {
 			t.Fatalf("MergeBranch(conflict) err = %v, want ErrMergeConflict", err)
 		}
 	})
@@ -374,7 +376,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 		}
 		ghRes, err := gitadapter.NewHTTPAdapter(gh204).MergeBranch(context.Background(), gitadapter.Repository{
 			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
-		}, "tok", "main", "arena/branch", "No-op merge")
+		}, "tok", "main", "arena/branch", "", "No-op merge")
 		if err != nil || ghRes.MergeCommitSHA != "head204sha" {
 			t.Fatalf("github 204 MergeBranch = %+v, err = %v", ghRes, err)
 		}
@@ -407,7 +409,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 		if glHead, err := glAdapter.GetHeadCommitSHA(context.Background(), glRepo, "tok", "main"); err != nil || glHead != "glhead999" {
 			t.Fatalf("gitlab GetHeadCommitSHA = %q, err = %v", glHead, err)
 		}
-		glMerged, err := glAdapter.MergeBranch(context.Background(), glRepo, "tok", "main", "arena/branch", "Retry GL merge")
+		glMerged, err := glAdapter.MergeBranch(context.Background(), glRepo, "tok", "main", "arena/branch", "", "Retry GL merge")
 		if err != nil || glMerged.MergeCommitSHA != "glmerged42" || glMerged.PRURL == "" {
 			t.Fatalf("gitlab MergeBranch retry = %+v, err = %v", glMerged, err)
 		}
@@ -440,7 +442,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 		if fjHead, err := fjAdapter.GetHeadCommitSHA(context.Background(), fjRepo, "tok", "main"); err != nil || fjHead != "fjmerged77" {
 			t.Fatalf("forgejo GetHeadCommitSHA = %q, err = %v", fjHead, err)
 		}
-		fjMerged, err := fjAdapter.MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "Retry FJ merge")
+		fjMerged, err := fjAdapter.MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "", "Retry FJ merge")
 		if err != nil || fjMerged.MergeCommitSHA != "fjmerged77" || fjMerged.PRURL == "" {
 			t.Fatalf("forgejo MergeBranch retry = %+v, err = %v", fjMerged, err)
 		}
@@ -477,7 +479,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 				}),
 			}
-			if _, err := gitadapter.NewHTTPAdapter(forkOnlyClient).MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "Reject fork"); !errors.Is(err, gitadapter.ErrMergeConflict) {
+			if _, err := gitadapter.NewHTTPAdapter(forkOnlyClient).MergeBranch(context.Background(), fjRepo, "tok", "main", "arena/branch", "", "Reject fork"); !errors.Is(err, gitadapter.ErrMergeConflict) {
 				t.Fatalf("%s: err = %v, want ErrMergeConflict", tc.name, err)
 			}
 		}
@@ -497,7 +499,7 @@ func TestHTTPAdapterProviders(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 			}),
 		}
-		if _, err := gitadapter.NewHTTPAdapter(glForkClient).MergeBranch(context.Background(), glRepo, "tok", "main", "arena/branch", "Reject fork MR"); !errors.Is(err, gitadapter.ErrMergeConflict) {
+		if _, err := gitadapter.NewHTTPAdapter(glForkClient).MergeBranch(context.Background(), glRepo, "tok", "main", "arena/branch", "", "Reject fork MR"); !errors.Is(err, gitadapter.ErrMergeConflict) {
 			t.Fatalf("gitlab fork MR err = %v, want ErrMergeConflict", err)
 		}
 	})
@@ -594,6 +596,158 @@ func TestHTTPAdapterProviders(t *testing.T) {
 			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
 		}, "tok", "main", "feat/dco-gate"); !errors.Is(err, gitadapter.ErrSourceUnavailable) {
 			t.Fatalf("errClient ListBranchCommits err = %v, want ErrSourceUnavailable", err)
+		}
+	})
+
+	t.Run("pagination, truncation fail-closed, and MergeBranch SHA pinning", func(t *testing.T) {
+		t.Parallel()
+
+		// GitHub compare >250 commits falls back to /commits pagination down to merge_base_commit.sha
+		ghPaged := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				switch {
+				case strings.Contains(req.URL.Path, "/compare/"):
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     make(http.Header),
+						Body: io.NopCloser(strings.NewReader(`{
+							"total_commits": 251,
+							"merge_base_commit": {"sha": "base000"},
+							"commits": []
+						}`)),
+					}, nil
+				case strings.HasSuffix(req.URL.Path, "/commits"):
+					page := req.URL.Query().Get("page")
+					switch page {
+					case "", "1":
+						var items []map[string]any
+						for i := range 100 {
+							items = append(items, map[string]any{
+								"sha":     fmt.Sprintf("c-%03d", i),
+								"commit":  map[string]any{"message": "msg", "author": map[string]string{"name": "A", "email": "a@x.com"}},
+								"parents": []map[string]string{{"sha": "prev"}},
+							})
+						}
+						raw, _ := json.Marshal(items)
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Header:     make(http.Header),
+							Body:       io.NopCloser(strings.NewReader(string(raw))),
+						}, nil
+					case "2":
+						var items []map[string]any
+						for i := 100; i < 200; i++ {
+							items = append(items, map[string]any{
+								"sha":     fmt.Sprintf("c-%03d", i),
+								"commit":  map[string]any{"message": "msg", "author": map[string]string{"name": "A", "email": "a@x.com"}},
+								"parents": []map[string]string{{"sha": "prev"}},
+							})
+						}
+						raw, _ := json.Marshal(items)
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Header:     make(http.Header),
+							Body:       io.NopCloser(strings.NewReader(string(raw))),
+						}, nil
+					default:
+						var items []map[string]any
+						for i := 200; i < 251; i++ {
+							items = append(items, map[string]any{
+								"sha":     fmt.Sprintf("c-%03d", i),
+								"commit":  map[string]any{"message": "msg", "author": map[string]string{"name": "A", "email": "a@x.com"}},
+								"parents": []map[string]string{{"sha": "prev"}},
+							})
+						}
+						items = append(items, map[string]any{
+							"sha":     "base000",
+							"commit":  map[string]any{"message": "base", "author": map[string]string{"name": "A", "email": "a@x.com"}},
+							"parents": []map[string]string{},
+						})
+						raw, _ := json.Marshal(items)
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Header:     make(http.Header),
+							Body:       io.NopCloser(strings.NewReader(string(raw))),
+						}, nil
+					}
+				default:
+					return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
+				}
+			}),
+		}
+		commits, err := gitadapter.NewHTTPAdapter(ghPaged).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", "feat/large")
+		if err != nil || len(commits) != 251 {
+			t.Fatalf("github fallback pagination commits len=%d err=%v, want 251 commits before merge_base", len(commits), err)
+		}
+
+		// Incomplete GitHub fallback walk (fewer commits than compare.total_commits) fails closed.
+		ghIncomplete := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if strings.Contains(req.URL.Path, "/compare/") {
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     make(http.Header),
+						Body: io.NopCloser(strings.NewReader(`{
+							"total_commits": 300,
+							"merge_base_commit": {"sha": "base000"},
+							"commits": []
+						}`)),
+					}, nil
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body: io.NopCloser(strings.NewReader(`[
+						{"sha":"head1","commit":{"message":"c1","author":{"name":"A","email":"a@x.com"}},"parents":[{"sha":"base000"}]},
+						{"sha":"base000","commit":{"message":"base","author":{"name":"A","email":"a@x.com"}},"parents":[]}
+					]`)),
+				}, nil
+			}),
+		}
+		if _, err := gitadapter.NewHTTPAdapter(ghIncomplete).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", "feat/large"); !errors.Is(err, gitadapter.ErrSourceUnavailable) {
+			t.Fatalf("incomplete github fallback walk err = %v, want ErrSourceUnavailable", err)
+		}
+
+		// GitLab compare_timeout fails closed
+		glTimeout := &http.Client{
+			Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"compare_timeout":true,"commits":[]}`)),
+				}, nil
+			}),
+		}
+		if _, err := gitadapter.NewHTTPAdapter(glTimeout).ListBranchCommits(context.Background(), gitadapter.Repository{
+			Provider: "gitlab", RemoteURL: "https://gitlab.example.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", "feat/large"); !errors.Is(err, gitadapter.ErrSourceUnavailable) {
+			t.Fatalf("gitlab compare_timeout err = %v, want ErrSourceUnavailable", err)
+		}
+
+		// GitHub MergeBranch pins expectedHeadSHA in body
+		var ghMergeBody string
+		ghPin := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				raw, _ := io.ReadAll(req.Body)
+				ghMergeBody = string(raw)
+				return &http.Response{
+					StatusCode: http.StatusCreated,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"sha":"merge999"}`)),
+				}, nil
+			}),
+		}
+		if _, err := gitadapter.NewHTTPAdapter(ghPin).MergeBranch(context.Background(), gitadapter.Repository{
+			Provider: "github", RemoteURL: "https://github.com/acme/web", Owner: "acme", RepoName: "web", DefaultBranch: "main",
+		}, "tok", "main", "arena/cand-a", "pinned-sha-123", "Adopt cand A"); err != nil {
+			t.Fatalf("pinned MergeBranch err = %v", err)
+		}
+		if !strings.Contains(ghMergeBody, `"head":"pinned-sha-123"`) {
+			t.Fatalf("github MergeBranch body = %s, want pinned head SHA", ghMergeBody)
 		}
 	})
 }

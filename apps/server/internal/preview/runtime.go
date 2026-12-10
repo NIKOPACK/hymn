@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
+	"github.com/hymn-dev/hymn/apps/server/internal/netpolicy"
 	"github.com/hymn-dev/hymn/apps/server/internal/workspace"
 )
 
@@ -93,15 +94,11 @@ func ValidateArtifactURL(raw string) (string, error) {
 		return "", fmt.Errorf("%w: localhost is forbidden", ErrInvalidPreviewURL)
 	}
 	if ip, ipErr := netip.ParseAddr(hostname); ipErr == nil {
-		unmapped := ip.Unmap()
-		if unmapped.IsLoopback() ||
-			unmapped.IsPrivate() ||
-			unmapped.IsLinkLocalUnicast() ||
-			unmapped.IsLinkLocalMulticast() ||
-			unmapped.IsUnspecified() ||
-			unmapped.IsMulticast() {
-			return "", fmt.Errorf("%w: private, loopback, or link-local IP is forbidden", ErrInvalidPreviewURL)
+		if netpolicy.IsRestrictedIP(ip) {
+			return "", fmt.Errorf("%w: private or reserved IP is forbidden", ErrInvalidPreviewURL)
 		}
+	} else if netpolicy.IsAmbiguousIPv4(hostname) {
+		return "", fmt.Errorf("%w: noncanonical IP address", ErrInvalidPreviewURL)
 	}
 	return clean, nil
 }

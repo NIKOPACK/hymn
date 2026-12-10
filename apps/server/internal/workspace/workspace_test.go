@@ -413,3 +413,86 @@ func TestSleepManagerLRUAndIdleSweep(t *testing.T) {
 		}
 	})
 }
+
+func TestCoderAdapterRichBlueprintAndSnapshotParams(t *testing.T) {
+	t.Parallel()
+
+	var createPayload map[string]any
+
+	client := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch {
+			case req.Method == http.MethodGet && req.URL.Path == "/api/v2/organizations/default/templates/hymn-my-desk":
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"id":"11111111-1111-1111-1111-111111111111","name":"hymn-my-desk"}`)),
+				}, nil
+			case req.Method == http.MethodPost && req.URL.Path == "/api/v2/organizations/default/members/me/workspaces":
+				_ = json.NewDecoder(req.Body).Decode(&createPayload)
+				return &http.Response{
+					StatusCode: http.StatusCreated,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"id":"ext-ws-1"}`)),
+				}, nil
+			default:
+				return &http.Response{
+					StatusCode: http.StatusNotFound,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+		}),
+	}
+
+	adapter := workspace.NewCoderAdapter("https://coder.hymn.test", "admin-tok", "", "hymn-my-desk", client)
+	inst, err := adapter.Provision(context.Background(), workspace.ProvisionRequest{
+		TeamID:                    "t1",
+		MemberID:                  "m1",
+		WorkspaceID:               "12345678-1111-2222-3333-444444444444",
+		Name:                      "Backend Desk",
+		RepoRemoteURL:             "https://github.com/acme/web",
+		BranchName:                "feat/bp",
+		BlueprintPreset:           "backend",
+		BlueprintLanguageStacks:   []string{"go", "node22"},
+		BlueprintExposedPorts:     []int32{8080, 3000},
+		BlueprintAIToolsJSON:      `{"claudeCode":true}`,
+		BlueprintSharedCachePaths: []string{"/cache/go"},
+		ClonedFromSnapshotID:      "snap-1",
+		SnapshotCommitSHA:         "deadbeef",
+		SnapshotBundleB64:         "H4sIAAAAAAAA/w==",
+		CPUMillicores:             4000,
+		MemoryMB:                  4096,
+		IdleTimeoutMinutes:        30,
+		HarnessSpec: harness.LaunchEnvSpec{
+			HarnessType: "t3_code",
+			VolumeName:  "hymn-desk-1",
+		},
+	})
+	if err != nil || inst.ExternalWorkspaceID != "ext-ws-1" {
+		t.Fatalf("Provision() = %+v, err = %v", inst, err)
+	}
+
+	rawParams, _ := createPayload["rich_parameter_values"].([]any)
+	paramMap := make(map[string]string, len(rawParams))
+	for _, entry := range rawParams {
+		if kv, ok := entry.(map[string]any); ok {
+			k, _ := kv["name"].(string)
+			v, _ := kv["value"].(string)
+			paramMap[k] = v
+		}
+	}
+	for k, wantSub := range map[string]string{
+		"hymn_blueprint_preset":             "backend",
+		"hymn_blueprint_language_stacks":    "go,node22",
+		"hymn_blueprint_exposed_ports":      "8080,3000",
+		"hymn_blueprint_ai_tools":           `{"claudeCode":true}`,
+		"hymn_blueprint_shared_cache_paths": "/cache/go",
+		"hymn_snapshot_commit_sha":          "deadbeef",
+		"hymn_snapshot_bundle_b64":          "H4sIAAAAAAAA/w==",
+	} {
+		if paramMap[k] != wantSub {
+			t.Fatalf("rich param %q = %q, want %q", k, paramMap[k], wantSub)
+		}
+	}
+}

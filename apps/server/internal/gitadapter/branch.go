@@ -27,6 +27,11 @@ func BuildTaskBranchName(kind string, seqNumber int32, title string) string {
 	return fmt.Sprintf("%s/task-%d-%s", prefix, seqNumber, slug)
 }
 
+// BuildBugFixBranchName builds a deterministic AI fix branch name for a bug report.
+func BuildBugFixBranchName(seqNumber int32, title string) string {
+	return fmt.Sprintf("fix/bug-%d-%s", seqNumber, slugify(title))
+}
+
 // BuildArenaBranchName builds a deterministic Branch Arena exploration branch name.
 func BuildArenaBranchName(topicID, label string) string {
 	shortTopic := strings.ReplaceAll(strings.TrimSpace(topicID), "-", "")
@@ -37,6 +42,35 @@ func BuildArenaBranchName(topicID, label string) string {
 		shortTopic = "topic"
 	}
 	return fmt.Sprintf("arena/%s-%s", shortTopic, slugify(label))
+}
+
+// BuildHybridBranchName builds a deterministic Hybrid Synthesis branch name.
+func BuildHybridBranchName(topicID, label string) string {
+	shortTopic := strings.ReplaceAll(strings.TrimSpace(topicID), "-", "")
+	if len(shortTopic) > 8 {
+		shortTopic = shortTopic[:8]
+	}
+	if shortTopic == "" {
+		shortTopic = "topic"
+	}
+	return fmt.Sprintf("hybrid/%s-%s", shortTopic, slugify(label))
+}
+
+// BuildBotBranchName builds a deterministic async bot job branch name.
+func BuildBotBranchName(botSlug, jobID, title string) string {
+	cleanBot := slugify(botSlug)
+	shortJob := strings.ReplaceAll(strings.TrimSpace(jobID), "-", "")
+	if len(shortJob) > 8 {
+		shortJob = shortJob[:8]
+	}
+	if shortJob == "" {
+		shortJob = "job"
+	}
+	branch := fmt.Sprintf("bot/%s-%s-%s", cleanBot, shortJob, slugify(title))
+	if len(branch) > 120 {
+		branch = strings.TrimRight(branch[:120], "-.")
+	}
+	return branch
 }
 
 func slugify(raw string) string {

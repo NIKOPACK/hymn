@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     jq \
     openssh-client \
+    openssh-server \
     ripgrep \
     tini \
     util-linux \
@@ -29,13 +30,16 @@ RUN set -eux; \
     else \
       groupadd -g 1000 coder && useradd -m -u 1000 -g coder -s /bin/bash coder; \
     fi; \
-    mkdir -p /home/coder/workspace /var/lib/hymn/byos-credentials/claude /var/lib/hymn/byos-credentials/codex /var/lib/hymn/byos-credentials/run; \
+    mkdir -p /home/coder/workspace /var/lib/hymn/byos-credentials/claude /var/lib/hymn/byos-credentials/codex /var/lib/hymn/byos-credentials/run /var/cache/hymn-shared; \
     rm -rf /var/run/hymn && ln -s /var/lib/hymn/byos-credentials/run /var/run/hymn; \
-    chown -R coder:coder /home/coder /var/lib/hymn
+    chown -R coder:coder /home/coder /var/lib/hymn /var/cache/hymn-shared
 
 COPY hymn-desk-init.sh /usr/local/bin/hymn-desk-init.sh
+COPY workspace-network.mjs /usr/local/bin/workspace-network.mjs
 COPY hymn-oauth-lock /usr/local/bin/hymn-oauth-lock
-RUN chmod 0755 /usr/local/bin/hymn-desk-init.sh /usr/local/bin/hymn-oauth-lock
+COPY hymn-snapshot-capture /usr/local/bin/hymn-snapshot-capture
+COPY hymn-authorized-keys /usr/local/bin/hymn-authorized-keys
+RUN chmod 0755 /usr/local/bin/hymn-desk-init.sh /usr/local/bin/hymn-oauth-lock /usr/local/bin/hymn-snapshot-capture /usr/local/bin/hymn-authorized-keys
 
 USER coder
 WORKDIR /home/coder/workspace

@@ -13,6 +13,13 @@ linters:
           files:
             - "**/internal/acl/**"
             - "**/internal/capability/**"
+            - "**/internal/skillshare/**"
+            - "**/internal/freshness/**"
+            - "**/internal/filelane/**"
+            - "**/internal/replay/**"
+            - "**/internal/teambot/**"
+            - "**/internal/proofcard/**"
+            - "**/internal/doccheck/**"
           deny:
             - pkg: "net/http"
               desc: "Domain packages must stay transport-free; move HTTP code to internal/api and pass plain values in."

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Invoked by non-root workspace sshd AuthorizedKeysCommand.
+# Fetches ONLY active, non-expired, non-revoked SSH public keys for this exact
+# HYMN_WORKSPACE_ID from the Hymn control plane (zero secrets). Fails closed.
+WS_ID="${HYMN_WORKSPACE_ID:-}"
+CONTROL_PLANE="${HYMN_CONTROL_PLANE_URL:-}"
+
+if [[ -f /home/coder/.hymn/ide-bridge.env ]]; then
+  # shellcheck disable=SC1091
+  source /home/coder/.hymn/ide-bridge.env
+  WS_ID="${WS_ID:-${HYMN_WORKSPACE_ID:-}}"
+  CONTROL_PLANE="${CONTROL_PLANE:-${HYMN_CONTROL_PLANE_URL:-}}"
+fi
+
+if [[ -z "${WS_ID}" ]] || [[ ! "${WS_ID}" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+  exit 0
+fi
+
+CONTROL_PLANE="${CONTROL_PLANE:-http://hymn:8080}"
+CONTROL_PLANE="${CONTROL_PLANE%/}"
+
+curl -fsS --max-time 3 "${CONTROL_PLANE}/api/v1/ide-bridge/authorized-keys?workspaceId=${WS_ID}" 2>/dev/null || true

@@ -291,14 +291,15 @@ func (e *engine) Explain(ctx context.Context, teamID, memberID, nodePath string)
 }
 
 func checkEgalitarian(member Member, nodePath string, action Action) Decision {
-	if isGovernanceNode(nodePath) && action == ActionManage {
+	cleanTarget := cleanNodePath(nodePath)
+	if isGovernanceNode(cleanTarget) && action == ActionManage {
 		if member.MemberType == "human" && member.IsOwner {
 			return Decision{Allowed: true, Reason: ReasonAllowedOwner}
 		}
 		return Decision{Allowed: false, Reason: ReasonACLDenied}
 	}
 
-	if member.MemberType == "bot" && isProdResourceNode(nodePath) && action != ActionView {
+	if member.MemberType == "bot" && isProdResourceNode(cleanTarget) && action != ActionView {
 		return Decision{Allowed: false, Reason: ReasonACLDenied}
 	}
 

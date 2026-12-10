@@ -95,16 +95,16 @@ func (p *HTTPProber) CheckHealth(ctx context.Context, providerType, baseURL, api
 				Name string `json:"name"`
 			} `json:"models"`
 		}
-		if jsonErr := json.Unmarshal(rawBody, &parsed); jsonErr == nil {
-			out := make([]string, 0, len(parsed.Models))
-			for _, m := range parsed.Models {
-				if strings.TrimSpace(m.Name) != "" {
-					out = append(out, strings.TrimSpace(m.Name))
-				}
-			}
-			return out, nil
+		if jsonErr := json.Unmarshal(rawBody, &parsed); jsonErr != nil || parsed.Models == nil {
+			return nil, fmt.Errorf("%w: invalid ollama model list response", ErrSourceUnavailable)
 		}
-		return []string{}, nil
+		out := make([]string, 0, len(parsed.Models))
+		for _, m := range parsed.Models {
+			if strings.TrimSpace(m.Name) != "" {
+				out = append(out, strings.TrimSpace(m.Name))
+			}
+		}
+		return out, nil
 	}
 
 	var parsed struct {
@@ -112,14 +112,14 @@ func (p *HTTPProber) CheckHealth(ctx context.Context, providerType, baseURL, api
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if jsonErr := json.Unmarshal(rawBody, &parsed); jsonErr == nil {
-		out := make([]string, 0, len(parsed.Data))
-		for _, m := range parsed.Data {
-			if strings.TrimSpace(m.ID) != "" {
-				out = append(out, strings.TrimSpace(m.ID))
-			}
-		}
-		return out, nil
+	if jsonErr := json.Unmarshal(rawBody, &parsed); jsonErr != nil || parsed.Data == nil {
+		return nil, fmt.Errorf("%w: invalid model list response", ErrSourceUnavailable)
 	}
-	return []string{}, nil
+	out := make([]string, 0, len(parsed.Data))
+	for _, m := range parsed.Data {
+		if strings.TrimSpace(m.ID) != "" {
+			out = append(out, strings.TrimSpace(m.ID))
+		}
+	}
+	return out, nil
 }

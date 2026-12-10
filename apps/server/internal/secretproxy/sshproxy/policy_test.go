@@ -60,6 +60,13 @@ func TestValidateCommandRejectsMetacharactersAndChaining(t *testing.T) {
 		"ls\rid",
 		"ls &",
 		"echo ${HOME}",
+		`ls $\(id)`,
+		`ls "$\(cat /etc/shadow)"`,
+		`ls $HOME`,
+		`cat '$SECRET'`,
+		`ls \; id`,
+		`cat /etc/hosts \> /tmp/x`,
+		`ls \`,
 	}
 
 	for _, cmd := range blocked {
@@ -67,6 +74,22 @@ func TestValidateCommandRejectsMetacharactersAndChaining(t *testing.T) {
 		if !errors.Is(err, sshproxy.ErrPolicyBlocked) {
 			t.Fatalf("ValidateCommand(%q) err = %v, want ErrPolicyBlocked", cmd, err)
 		}
+	}
+}
+
+func TestValidateCommandShellQuotesArgs(t *testing.T) {
+	t.Parallel()
+
+	verdict, err := sshproxy.ValidateCommand(`grep -i "error line" /var/log/app.log`, false)
+	if err != nil {
+		t.Fatalf("ValidateCommand err = %v", err)
+	}
+	wantShell := `'grep' '-i' 'error line' '/var/log/app.log'`
+	if verdict.ShellCommand != wantShell {
+		t.Fatalf("ShellCommand = %q, want %q", verdict.ShellCommand, wantShell)
+	}
+	if got := sshproxy.ShellQuoteArgs([]string{"grep", "it's", "/var/log/*.log"}); got != `'grep' 'it'\''s' '/var/log/*.log'` {
+		t.Fatalf("ShellQuoteArgs() = %q", got)
 	}
 }
 

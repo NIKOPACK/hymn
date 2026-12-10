@@ -28,18 +28,24 @@ var ErrWorkspaceBackendUnavailable = errors.New("workspace: coder backend unavai
 
 // ProvisionRequest describes inputs required to provision a Coder My Desk workspace.
 type ProvisionRequest struct {
-	TeamID               string
-	MemberID             string
-	WorkspaceID          string
-	Name                 string
-	RepoRemoteURL        string
-	BranchName           string
-	BlueprintPreset      string
-	ClonedFromSnapshotID string
-	CPUMillicores        int32
-	MemoryMB             int32
-	IdleTimeoutMinutes   int32
-	HarnessSpec          harness.LaunchEnvSpec
+	TeamID                    string
+	MemberID                  string
+	WorkspaceID               string
+	Name                      string
+	RepoRemoteURL             string
+	BranchName                string
+	BlueprintPreset           string
+	BlueprintLanguageStacks   []string
+	BlueprintExposedPorts     []int32
+	BlueprintAIToolsJSON      string
+	BlueprintSharedCachePaths []string
+	ClonedFromSnapshotID      string
+	SnapshotCommitSHA         string
+	SnapshotBundleB64         string
+	CPUMillicores             int32
+	MemoryMB                  int32
+	IdleTimeoutMinutes        int32
+	HarnessSpec               harness.LaunchEnvSpec
 }
 
 // InstanceStatus represents the provisioned or transitioned workspace state returned by Coder.
@@ -164,8 +170,34 @@ func (a *CoderAdapter) Provision(ctx context.Context, req ProvisionRequest) (Ins
 	if strings.TrimSpace(req.BlueprintPreset) != "" {
 		baseMap["hymn_blueprint_preset"] = strings.TrimSpace(req.BlueprintPreset)
 	}
+	if len(req.BlueprintLanguageStacks) > 0 {
+		baseMap["hymn_blueprint_language_stacks"] = strings.Join(req.BlueprintLanguageStacks, ",")
+	}
+	if len(req.BlueprintExposedPorts) > 0 {
+		portStrs := make([]string, 0, len(req.BlueprintExposedPorts))
+		for _, p := range req.BlueprintExposedPorts {
+			if p > 0 {
+				portStrs = append(portStrs, strconv.FormatInt(int64(p), 10))
+			}
+		}
+		if len(portStrs) > 0 {
+			baseMap["hymn_blueprint_exposed_ports"] = strings.Join(portStrs, ",")
+		}
+	}
+	if strings.TrimSpace(req.BlueprintAIToolsJSON) != "" {
+		baseMap["hymn_blueprint_ai_tools"] = strings.TrimSpace(req.BlueprintAIToolsJSON)
+	}
+	if len(req.BlueprintSharedCachePaths) > 0 {
+		baseMap["hymn_blueprint_shared_cache_paths"] = strings.Join(req.BlueprintSharedCachePaths, ",")
+	}
 	if strings.TrimSpace(req.ClonedFromSnapshotID) != "" {
 		baseMap["hymn_cloned_from_snapshot_id"] = strings.TrimSpace(req.ClonedFromSnapshotID)
+	}
+	if strings.TrimSpace(req.SnapshotCommitSHA) != "" {
+		baseMap["hymn_snapshot_commit_sha"] = strings.TrimSpace(req.SnapshotCommitSHA)
+	}
+	if strings.TrimSpace(req.SnapshotBundleB64) != "" {
+		baseMap["hymn_snapshot_bundle_b64"] = strings.TrimSpace(req.SnapshotBundleB64)
 	}
 	richParams := buildHarnessRichParams(req.HarnessSpec, baseMap)
 
@@ -356,6 +388,16 @@ func buildHarnessRichParams(spec harness.LaunchEnvSpec, base map[string]string) 
 		merged["credential_lock_file"] = spec.LockFile
 	}
 	merged["t3_allow_direct_login"] = strconv.FormatBool(spec.DirectLoginAllowed)
+	// Coder reuses omitted parameters on a wake. Reset model routing and keys
+	// before applying the current launch spec, including when a feature was disabled.
+	for _, key := range []string{
+		"hymn_local_llm_enabled", "hymn_local_llm_provider", "hymn_local_llm_base_url",
+		"hymn_local_llm_model", "hymn_local_llm_air_gapped_fallback", "ollama_host",
+		"hymn_air_gapped_fallback_active", "openai_base_url", "anthropic_base_url",
+		"hymn_default_model", "openai_api_key", "anthropic_api_key", "litellm_virtual_key",
+	} {
+		merged[key] = ""
+	}
 
 	for k, v := range spec.Env {
 		merged[strings.ToLower(k)] = v

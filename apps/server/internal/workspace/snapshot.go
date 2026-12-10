@@ -2,6 +2,8 @@ package workspace
 
 import (
 	"bytes"
+	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +17,12 @@ import (
 // MaxSnapshotSizeBytes enforces the 2 GB maximum workspace snapshot budget.
 const MaxSnapshotSizeBytes int64 = 2 * 1024 * 1024 * 1024
 
+// MaxSnapshotInlineFilesBytes caps total inline untracked file content persisted in a snapshot.
+const MaxSnapshotInlineFilesBytes = 256 * 1024
+
+// MaxSnapshotRestoreBundleB64Bytes caps the base64+gzip restoration bundle passed via Coder parameters.
+const MaxSnapshotRestoreBundleB64Bytes = 48 * 1024
+
 var (
 	// ErrSnapshotTooLarge indicates the workspace snapshot exceeds MaxSnapshotSizeBytes.
 	ErrSnapshotTooLarge = errors.New("workspace: snapshot exceeds 2 GB size limit")
@@ -24,21 +32,37 @@ var (
 
 // SanitizeSnapshotInput captures raw workspace snapshot artifacts before zero-secret sanitization.
 type SanitizeSnapshotInput struct {
-	DirtyDiffSummary string
-	UntrackedFiles   []string
-	CachePaths       []string
-	T3StateJSON      []byte
-	SizeBytes        int64
+	DirtyDiffSummary      string
+	UntrackedFiles        []string
+	UntrackedFileContents map[string]string
+	CachePaths            []string
+	T3StateJSON           []byte
+	SizeBytes             int64
 }
 
 // SanitizedSnapshotPayload holds the scrubbed, zero-secret snapshot payload and stripped audit paths.
 type SanitizedSnapshotPayload struct {
-	DirtyDiffSummary     string
-	UntrackedFiles       []string
-	CachePaths           []string
-	SanitizedT3StateJSON []byte
-	StrippedSecretPaths  []string
-	SizeBytes            int64
+	DirtyDiffSummary          string
+	UntrackedFiles            []string
+	UntrackedFileContents     map[string]string
+	UntrackedFileContentsJSON []byte
+	CachePaths                []string
+	SanitizedT3StateJSON      []byte
+	StrippedSecretPaths       []string
+	SizeBytes                 int64
+}
+
+// SnapshotRestoreBundle captures the sanitized state restored into a cloned workspace container.
+type SnapshotRestoreBundle struct {
+	SnapshotID            string            `json:"snapshotId"`
+	BranchName            string            `json:"branchName,omitempty"`
+	CommitSHA             string            `json:"commitSha,omitempty"`
+	HandoffNote           string            `json:"handoffNote,omitempty"`
+	DirtyDiffSummary      string            `json:"dirtyDiffSummary,omitempty"`
+	UntrackedFiles        []string          `json:"untrackedFiles,omitempty"`
+	UntrackedFileContents map[string]string `json:"untrackedFileContents,omitempty"`
+	CachePaths            []string          `json:"cachePaths,omitempty"`
+	SanitizedT3State      any               `json:"sanitizedT3State,omitempty"`
 }
 
 var (
@@ -110,25 +134,32 @@ var (
 		"~/.claude",
 		"~/.codex",
 		"~/.ssh",
+		"~/.hymn",
 	}
 
 	forbiddenPathSegments = []string{
 		".claude",
 		".codex",
 		".ssh",
+		".hymn",
+		".git",
 	}
 
 	forbiddenFileNames = map[string]struct{}{
-		".env":       {},
-		".env.local": {},
-		".netrc":     {},
-		"id_rsa":     {},
-		"id_ed25519": {},
-		"id_ecdsa":   {},
-		"id_dsa":     {},
-		".npmrc":     {},
-		".pypirc":    {},
-		"auth.json":  {},
+		".env":          {},
+		".env.local":    {},
+		".netrc":        {},
+		"id_rsa":        {},
+		"id_ed25519":    {},
+		"id_ecdsa":      {},
+		"id_dsa":        {},
+		".npmrc":        {},
+		".pypirc":       {},
+		"auth.json":     {},
+		".bashrc":       {},
+		".profile":      {},
+		".bash_profile": {},
+		".zshrc":        {},
 	}
 
 	diffKVPattern = regexp.MustCompile(`(?i)\b([A-Z0-9_]{2,64})(["']?\s*[:=]\s*)(?:(?:Bearer|Basic|Token|Digest)\s+(?:'[^']*'|"[^"]*"|[^\s'",;]+)|'[^']*'|"[^"]*"|[^\s'",;]+)`)
@@ -153,6 +184,22 @@ func SanitizeSnapshotPayload(in SanitizeSnapshotInput) (SanitizedSnapshotPayload
 	}
 
 	cleanUntracked := sanitizePathList(in.UntrackedFiles, recordStripped)
+	cleanContents, contentsJSON, err := sanitizeUntrackedFileContents(in.UntrackedFileContents, recordStripped)
+	if err != nil {
+		return SanitizedSnapshotPayload{}, err
+	}
+	if len(cleanContents) > 0 {
+		contentKeys := make([]string, 0, len(cleanContents))
+		for relPath := range cleanContents {
+			contentKeys = append(contentKeys, relPath)
+		}
+		slices.Sort(contentKeys)
+		for _, relPath := range contentKeys {
+			if !slices.Contains(cleanUntracked, relPath) {
+				cleanUntracked = append(cleanUntracked, relPath)
+			}
+		}
+	}
 	cleanCachePaths := sanitizePathList(in.CachePaths, recordStripped)
 	cleanDiff := sanitizeDiffSummary(in.DirtyDiffSummary, recordStripped)
 
@@ -180,13 +227,100 @@ func SanitizeSnapshotPayload(in SanitizeSnapshotInput) (SanitizedSnapshotPayload
 	slices.Sort(strippedPaths)
 
 	return SanitizedSnapshotPayload{
-		DirtyDiffSummary:     cleanDiff,
-		UntrackedFiles:       cleanUntracked,
-		CachePaths:           cleanCachePaths,
-		SanitizedT3StateJSON: encodedState,
-		StrippedSecretPaths:  strippedPaths,
-		SizeBytes:            in.SizeBytes,
+		DirtyDiffSummary:          cleanDiff,
+		UntrackedFiles:            cleanUntracked,
+		UntrackedFileContents:     cleanContents,
+		UntrackedFileContentsJSON: contentsJSON,
+		CachePaths:                cleanCachePaths,
+		SanitizedT3StateJSON:      encodedState,
+		StrippedSecretPaths:       strippedPaths,
+		SizeBytes:                 in.SizeBytes,
 	}, nil
+}
+
+// EncodeSnapshotRestoreBundle encodes a sanitized snapshot restoration bundle as gzip+base64 JSON.
+// Fails closed with ErrInvalidSnapshotPayload rather than silently dropping untracked files or diff contents.
+func EncodeSnapshotRestoreBundle(bundle SnapshotRestoreBundle) (string, error) {
+	encoded, err := gzipBase64JSON(bundle)
+	if err != nil {
+		return "", err
+	}
+	if len(encoded) > MaxSnapshotRestoreBundleB64Bytes {
+		return "", fmt.Errorf(
+			"%w: compressed snapshot restoration bundle (%d bytes) exceeds %d-byte limit; reduce dirtyDiffSummary or untrackedFileContents",
+			ErrInvalidSnapshotPayload,
+			len(encoded),
+			MaxSnapshotRestoreBundleB64Bytes,
+		)
+	}
+	return encoded, nil
+}
+
+func gzipBase64JSON(v any) (string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "", fmt.Errorf("%w: marshal restore bundle", ErrInvalidSnapshotPayload)
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write(raw); err != nil {
+		return "", fmt.Errorf("%w: compress restore bundle", ErrInvalidSnapshotPayload)
+	}
+	if err := gz.Close(); err != nil {
+		return "", fmt.Errorf("%w: finalize restore bundle", ErrInvalidSnapshotPayload)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+func sanitizeUntrackedFileContents(contents map[string]string, record func(string)) (map[string]string, []byte, error) {
+	if len(contents) == 0 {
+		return map[string]string{}, []byte("{}"), nil
+	}
+	cleanMap := make(map[string]string, len(contents))
+	totalBytes := 0
+	keys := make([]string, 0, len(contents))
+	for k := range contents {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	for _, rawKey := range keys {
+		relPath := strings.ReplaceAll(strings.TrimSpace(rawKey), "\\", "/")
+		if relPath == "" || strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, "~") {
+			record(rawKey)
+			continue
+		}
+		cleaned := path.Clean(relPath)
+		if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") {
+			record(rawKey)
+			continue
+		}
+		if cleaned == ".git" || strings.HasPrefix(cleaned, ".git/") {
+			record(rawKey)
+			continue
+		}
+		if isForbiddenCredentialPath(cleaned) {
+			record(cleaned)
+			continue
+		}
+		val := contents[rawKey]
+		if containsPEMKey(val) {
+			record("untrackedFile." + cleaned + ".PRIVATE_KEY")
+			val = "[REDACTED_PRIVATE_KEY]"
+		} else {
+			val = redactSecretAssignments(val, "untrackedFile", cleaned, record)
+		}
+		totalBytes += len(cleaned) + len(val)
+		if totalBytes > MaxSnapshotInlineFilesBytes {
+			return nil, nil, fmt.Errorf("%w: untrackedFileContents exceeds 256 KB inline limit", ErrInvalidSnapshotPayload)
+		}
+		cleanMap[cleaned] = val
+	}
+	encoded, err := json.Marshal(cleanMap)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: marshal untrackedFileContents", ErrInvalidSnapshotPayload)
+	}
+	return cleanMap, encoded, nil
 }
 
 func sanitizePathList(paths []string, record func(string)) []string {
@@ -234,7 +368,12 @@ func isForbiddenCredentialPath(raw string) bool {
 	if strings.HasPrefix(base, ".env.") {
 		return true
 	}
-	if strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".p12") || strings.HasSuffix(base, ".pfx") {
+	if strings.HasSuffix(base, ".pem") ||
+		strings.HasSuffix(base, ".p12") ||
+		strings.HasSuffix(base, ".pfx") ||
+		strings.HasSuffix(base, ".key") ||
+		strings.HasSuffix(base, ".jks") ||
+		strings.HasSuffix(base, ".kdbx") {
 		return true
 	}
 	return false
@@ -323,7 +462,22 @@ func sanitizeDiffSummary(summary string, record func(string)) string {
 	lines := strings.Split(summary, "\n")
 	out := make([]string, 0, len(lines))
 	inPrivateKey := false
+	inForbiddenDiffSection := false
 	for _, line := range lines {
+		if strings.HasPrefix(line, "diff --git ") {
+			inForbiddenDiffSection = false
+			inPrivateKey = false
+			if containsForbiddenPathToken(line, record) {
+				inForbiddenDiffSection = true
+				out = append(out, "[REDACTED CREDENTIAL DIFF SECTION]")
+				continue
+			}
+			out = append(out, redactSecretAssignments(line, "diff", "", record))
+			continue
+		}
+		if inForbiddenDiffSection {
+			continue
+		}
 		upperLine := strings.ToUpper(line)
 		if strings.Contains(upperLine, "-----BEGIN") && strings.Contains(upperLine, "PRIVATE KEY-----") {
 			inPrivateKey = true
@@ -348,7 +502,7 @@ func sanitizeDiffSummary(summary string, record func(string)) string {
 
 func containsForbiddenPathToken(text string, record func(string)) bool {
 	if isForbiddenCredentialPath(text) {
-		record(strings.TrimSpace(text))
+		record("diff:CREDENTIAL_PATH")
 		return true
 	}
 	tokens := strings.FieldsFunc(text, func(r rune) bool {
@@ -361,7 +515,11 @@ func containsForbiddenPathToken(text string, record func(string)) bool {
 	for _, tok := range tokens {
 		cleaned := strings.TrimRight(tok, ":")
 		if isForbiddenCredentialPath(cleaned) {
-			record(cleaned)
+			if strings.ContainsAny(cleaned, "=:") || containsSecretAssignment(cleaned) || containsPEMKey(cleaned) {
+				record("diff:CREDENTIAL_PATH")
+			} else {
+				record(cleaned)
+			}
 			return true
 		}
 	}

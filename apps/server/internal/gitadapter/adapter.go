@@ -83,11 +83,13 @@ type CommitInfo struct {
 
 // Adapter defines thin upstream Git & issue operations across GitHub, GitLab, and Forgejo.
 type Adapter interface {
+	GetPullRequestReceipt(ctx context.Context, repo Repository, token string, number int32) (PullRequestReceipt, error)
 	SyncSince(ctx context.Context, repo Repository, accessToken string, bookmark SyncBookmark) (SyncResult, error)
 	CreateBranch(ctx context.Context, repo Repository, accessToken, baseBranch, baseCommitSHA, branchName string) (BranchResult, error)
 	GetHeadCommitSHA(ctx context.Context, repo Repository, accessToken, branchName string) (string, error)
-	MergeBranch(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch, commitTitle string) (MergeBranchResult, error)
+	MergeBranch(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch, expectedHeadSHA, commitTitle string) (MergeBranchResult, error)
 	ListBranchCommits(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch string) ([]CommitInfo, error)
+	ListChangedFiles(ctx context.Context, repo Repository, accessToken, baseBranch, headSHA string) ([]string, error)
 }
 
 // ValidateRepoURL validates a repository remote URL with SSRF and query/fragment protections.
@@ -233,13 +235,19 @@ func (a *HTTPAdapter) GetHeadCommitSHA(ctx context.Context, repo Repository, acc
 	}
 }
 
-// MergeBranch merges headBranch into baseBranch on the upstream provider.
-func (a *HTTPAdapter) MergeBranch(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch, commitTitle string) (MergeBranchResult, error) {
+// MergeBranch merges headBranch into baseBranch on the upstream provider, optionally pinning expectedHeadSHA.
+func (a *HTTPAdapter) MergeBranch(ctx context.Context, repo Repository, accessToken, baseBranch, headBranch, expectedHeadSHA, commitTitle string) (MergeBranchResult, error) {
 	if err := ValidateBranchName(baseBranch); err != nil {
 		return MergeBranchResult{}, err
 	}
 	if err := ValidateBranchName(headBranch); err != nil {
 		return MergeBranchResult{}, err
+	}
+	expectedHeadSHA = strings.TrimSpace(expectedHeadSHA)
+	if expectedHeadSHA != "" {
+		if err := ValidateBranchName(expectedHeadSHA); err != nil {
+			return MergeBranchResult{}, err
+		}
 	}
 	title := strings.TrimSpace(commitTitle)
 	if title == "" {
@@ -247,11 +255,11 @@ func (a *HTTPAdapter) MergeBranch(ctx context.Context, repo Repository, accessTo
 	}
 	switch repo.Provider {
 	case "github":
-		return a.mergeGitHubBranch(ctx, repo, accessToken, baseBranch, headBranch, title)
+		return a.mergeGitHubBranch(ctx, repo, accessToken, baseBranch, headBranch, expectedHeadSHA, title)
 	case "gitlab":
-		return a.mergeGitLabBranch(ctx, repo, accessToken, baseBranch, headBranch, title)
+		return a.mergeGitLabBranch(ctx, repo, accessToken, baseBranch, headBranch, expectedHeadSHA, title)
 	case "forgejo":
-		return a.mergeForgejoBranch(ctx, repo, accessToken, baseBranch, headBranch, title)
+		return a.mergeForgejoBranch(ctx, repo, accessToken, baseBranch, headBranch, expectedHeadSHA, title)
 	default:
 		return MergeBranchResult{}, fmt.Errorf("%w: unsupported provider %q", ErrSourceUnavailable, repo.Provider)
 	}
@@ -283,20 +291,26 @@ func (a *HTTPAdapter) ListBranchCommits(ctx context.Context, repo Repository, ac
 	}
 }
 
+type githubCommitItem struct {
+	SHA    string `json:"sha"`
+	Commit struct {
+		Message string `json:"message"`
+		Author  struct {
+			Name  string `json:"name"`
+			Email string `json:"email"`
+		} `json:"author"`
+	} `json:"commit"`
+	Parents []struct {
+		SHA string `json:"sha"`
+	} `json:"parents"`
+}
+
 type githubCompareResponse struct {
-	Commits []struct {
-		SHA    string `json:"sha"`
-		Commit struct {
-			Message string `json:"message"`
-			Author  struct {
-				Name  string `json:"name"`
-				Email string `json:"email"`
-			} `json:"author"`
-		} `json:"commit"`
-		Parents []struct {
-			SHA string `json:"sha"`
-		} `json:"parents"`
-	} `json:"commits"`
+	TotalCommits    int `json:"total_commits"`
+	MergeBaseCommit struct {
+		SHA string `json:"sha"`
+	} `json:"merge_base_commit"`
+	Commits []githubCommitItem `json:"commits"`
 }
 
 func (a *HTTPAdapter) listGitHubBranchCommits(ctx context.Context, repo Repository, token, baseBranch, headBranch string) ([]CommitInfo, error) {
@@ -304,28 +318,101 @@ func (a *HTTPAdapter) listGitHubBranchCommits(ctx context.Context, repo Reposito
 	if err != nil {
 		return nil, err
 	}
-	compareURL := fmt.Sprintf(
-		"%s/repos/%s/%s/compare/%s...%s",
-		apiBase,
-		url.PathEscape(repo.Owner),
-		url.PathEscape(repo.RepoName),
-		url.PathEscape(baseBranch),
-		url.PathEscape(headBranch),
-	)
-	var resp githubCompareResponse
-	if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "Bearer", nil, &resp); err != nil {
-		return nil, err
+	const perPage = 100
+	seen := make(map[string]struct{})
+	out := make([]CommitInfo, 0)
+	totalCommits := 0
+	mergeBaseSHA := ""
+
+	for page := 1; page <= 10; page++ {
+		compareURL := fmt.Sprintf(
+			"%s/repos/%s/%s/compare/%s...%s?per_page=%d&page=%d",
+			apiBase,
+			url.PathEscape(repo.Owner),
+			url.PathEscape(repo.RepoName),
+			url.PathEscape(baseBranch),
+			url.PathEscape(headBranch),
+			perPage,
+			page,
+		)
+		var resp githubCompareResponse
+		if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "Bearer", nil, &resp); err != nil {
+			return nil, err
+		}
+		if page == 1 {
+			totalCommits = resp.TotalCommits
+			mergeBaseSHA = strings.TrimSpace(resp.MergeBaseCommit.SHA)
+		}
+		for _, c := range resp.Commits {
+			if _, ok := seen[c.SHA]; ok {
+				continue
+			}
+			seen[c.SHA] = struct{}{}
+			out = append(out, CommitInfo{
+				SHA:         c.SHA,
+				AuthorName:  c.Commit.Author.Name,
+				AuthorEmail: c.Commit.Author.Email,
+				Message:     c.Commit.Message,
+				ParentCount: len(c.Parents),
+			})
+		}
+		if len(resp.Commits) < perPage || (totalCommits > 0 && len(out) >= totalCommits) {
+			break
+		}
 	}
-	out := make([]CommitInfo, 0, len(resp.Commits))
-	for _, c := range resp.Commits {
-		out = append(out, CommitInfo{
-			SHA:         c.SHA,
-			AuthorName:  c.Commit.Author.Name,
-			AuthorEmail: c.Commit.Author.Email,
-			Message:     c.Commit.Message,
-			ParentCount: len(c.Parents),
-		})
+
+	// GitHub compare caps commits at 250; fall back to /commits pagination down to merge_base_commit when truncated.
+	if totalCommits > len(out) {
+		if mergeBaseSHA == "" {
+			return nil, fmt.Errorf("%w: github compare truncated (%d/%d commits) without merge base", ErrSourceUnavailable, len(out), totalCommits)
+		}
+		seenWalk := make(map[string]struct{})
+		walked := make([]CommitInfo, 0, totalCommits)
+		reachedBase := false
+		for page := 1; page <= 25; page++ {
+			commitsURL := fmt.Sprintf(
+				"%s/repos/%s/%s/commits?sha=%s&per_page=%d&page=%d",
+				apiBase,
+				url.PathEscape(repo.Owner),
+				url.PathEscape(repo.RepoName),
+				url.QueryEscape(headBranch),
+				perPage,
+				page,
+			)
+			var pageItems []githubCommitItem
+			if err := a.doJSON(ctx, http.MethodGet, commitsURL, token, "Bearer", nil, &pageItems); err != nil {
+				return nil, err
+			}
+			if len(pageItems) == 0 {
+				break
+			}
+			for _, c := range pageItems {
+				if c.SHA == mergeBaseSHA {
+					reachedBase = true
+					break
+				}
+				if _, ok := seenWalk[c.SHA]; ok {
+					continue
+				}
+				seenWalk[c.SHA] = struct{}{}
+				walked = append(walked, CommitInfo{
+					SHA:         c.SHA,
+					AuthorName:  c.Commit.Author.Name,
+					AuthorEmail: c.Commit.Author.Email,
+					Message:     c.Commit.Message,
+					ParentCount: len(c.Parents),
+				})
+			}
+			if reachedBase || len(pageItems) < perPage {
+				break
+			}
+		}
+		if !reachedBase || len(walked) < totalCommits {
+			return nil, fmt.Errorf("%w: github branch commit history exceeds checkable depth or is incomplete (%d/%d)", ErrSourceUnavailable, len(walked), totalCommits)
+		}
+		return walked, nil
 	}
+
 	return out, nil
 }
 
@@ -343,7 +430,8 @@ func (a *HTTPAdapter) listGitLabBranchCommits(ctx context.Context, repo Reposito
 		url.QueryEscape(headBranch),
 	)
 	var resp struct {
-		Commits []struct {
+		CompareTimeout bool `json:"compare_timeout"`
+		Commits        []struct {
 			ID          string   `json:"id"`
 			Title       string   `json:"title"`
 			Message     string   `json:"message"`
@@ -354,6 +442,9 @@ func (a *HTTPAdapter) listGitLabBranchCommits(ctx context.Context, repo Reposito
 	}
 	if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "Bearer", nil, &resp); err != nil {
 		return nil, err
+	}
+	if resp.CompareTimeout {
+		return nil, fmt.Errorf("%w: gitlab compare timed out before returning all commits", ErrSourceUnavailable)
 	}
 	out := make([]CommitInfo, 0, len(resp.Commits))
 	for _, c := range resp.Commits {
@@ -389,6 +480,9 @@ func (a *HTTPAdapter) listForgejoBranchCommits(ctx context.Context, repo Reposit
 	if err := a.doJSON(ctx, http.MethodGet, compareURL, token, "token", nil, &resp); err != nil {
 		return nil, err
 	}
+	if resp.TotalCommits > 0 && len(resp.Commits) < resp.TotalCommits {
+		return nil, fmt.Errorf("%w: forgejo compare truncated (%d/%d commits)", ErrSourceUnavailable, len(resp.Commits), resp.TotalCommits)
+	}
 	out := make([]CommitInfo, 0, len(resp.Commits))
 	for _, c := range resp.Commits {
 		out = append(out, CommitInfo{
@@ -402,15 +496,19 @@ func (a *HTTPAdapter) listForgejoBranchCommits(ctx context.Context, repo Reposit
 	return out, nil
 }
 
-func (a *HTTPAdapter) mergeGitHubBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, commitMsg string) (MergeBranchResult, error) {
+func (a *HTTPAdapter) mergeGitHubBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, expectedHeadSHA, commitMsg string) (MergeBranchResult, error) {
 	apiBase, err := githubAPIBase(repo.RemoteURL)
 	if err != nil {
 		return MergeBranchResult{}, err
 	}
+	headRef := headBranch
+	if expectedHeadSHA != "" {
+		headRef = expectedHeadSHA
+	}
 	mergeURL := fmt.Sprintf("%s/repos/%s/%s/merges", apiBase, url.PathEscape(repo.Owner), url.PathEscape(repo.RepoName))
 	status, rawResp, reqErr := a.doRawJSON(ctx, http.MethodPost, mergeURL, token, "Bearer", map[string]string{
 		"base":           baseBranch,
-		"head":           headBranch,
+		"head":           headRef,
 		"commit_message": commitMsg,
 	})
 	if reqErr != nil {
@@ -437,7 +535,7 @@ func (a *HTTPAdapter) mergeGitHubBranch(ctx context.Context, repo Repository, to
 	return MergeBranchResult{}, fmt.Errorf("%w: github merge status %d", ErrSourceUnavailable, status)
 }
 
-func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, title string) (MergeBranchResult, error) {
+func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, expectedHeadSHA, title string) (MergeBranchResult, error) {
 	origin, err := originFromRemote(repo.RemoteURL)
 	if err != nil {
 		return MergeBranchResult{}, err
@@ -492,9 +590,13 @@ func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, to
 		return MergeBranchResult{}, fmt.Errorf("%w: decode gitlab MR response", ErrSourceUnavailable)
 	}
 	acceptURL := fmt.Sprintf("%s/api/v4/projects/%s/merge_requests/%d/merge", origin, projectPath, mrResp.IID)
-	mStatus, rawMerge, mErr := a.doRawJSON(ctx, http.MethodPut, acceptURL, token, "Bearer", map[string]string{
+	mergeBody := map[string]string{
 		"merge_commit_message": title,
-	})
+	}
+	if expectedHeadSHA != "" {
+		mergeBody["sha"] = expectedHeadSHA
+	}
+	mStatus, rawMerge, mErr := a.doRawJSON(ctx, http.MethodPut, acceptURL, token, "Bearer", mergeBody)
 	if mErr != nil {
 		return MergeBranchResult{}, mErr
 	}
@@ -516,7 +618,7 @@ func (a *HTTPAdapter) mergeGitLabBranch(ctx context.Context, repo Repository, to
 	return MergeBranchResult{}, fmt.Errorf("%w: gitlab merge status %d", ErrSourceUnavailable, mStatus)
 }
 
-func (a *HTTPAdapter) mergeForgejoBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, title string) (MergeBranchResult, error) {
+func (a *HTTPAdapter) mergeForgejoBranch(ctx context.Context, repo Repository, token, baseBranch, headBranch, expectedHeadSHA, title string) (MergeBranchResult, error) {
 	origin, err := originFromRemote(repo.RemoteURL)
 	if err != nil {
 		return MergeBranchResult{}, err
@@ -557,11 +659,15 @@ func (a *HTTPAdapter) mergeForgejoBranch(ctx context.Context, repo Repository, t
 		return MergeBranchResult{}, fmt.Errorf("%w: decode forgejo PR response", ErrSourceUnavailable)
 	}
 	mergeURL := fmt.Sprintf("%s/api/v1/repos/%s/%s/pulls/%d/merge", origin, ownerPath, repoPath, prResp.Number)
-	mStatus, _, mErr := a.doRawJSON(ctx, http.MethodPost, mergeURL, token, "token", map[string]string{
+	mergeBody := map[string]string{
 		"Do":              "merge",
 		"MergeTitleField": title,
 		"MergeCommitID":   "",
-	})
+	}
+	if expectedHeadSHA != "" {
+		mergeBody["head_commit_id"] = expectedHeadSHA
+	}
+	mStatus, _, mErr := a.doRawJSON(ctx, http.MethodPost, mergeURL, token, "token", mergeBody)
 	if mErr != nil {
 		return MergeBranchResult{}, mErr
 	}

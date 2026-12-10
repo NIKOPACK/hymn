@@ -18,13 +18,14 @@ var (
 
 // CommandVerdict describes the parsed command classification and safety outcome.
 type CommandVerdict struct {
-	Tokens      []string
-	ActionClass string // "read" | "write"
-	Normalized  string
+	Tokens       []string
+	ActionClass  string // "read" | "write"
+	Normalized   string
+	ShellCommand string
 }
 
 var forbiddenMetachars = []string{
-	";", "&&", "||", "|", "`", "$(", "${", ">>", ">", "<", "\n", "\r", "\x00", "&",
+	";", "&&", "||", "|", "`", "$(", "${", "$", "\\", ">>", ">", "<", "\n", "\r", "\x00", "&",
 }
 
 var readOnlySingleCommands = map[string]struct{}{
@@ -88,6 +89,13 @@ func ValidateCommand(rawCmd string, isOwner bool) (CommandVerdict, error) {
 	if len(tokens) == 0 {
 		return CommandVerdict{}, fmt.Errorf("%w: command is required", ErrInvalidCommand)
 	}
+	for _, tok := range tokens {
+		for _, meta := range forbiddenMetachars {
+			if strings.Contains(tok, meta) {
+				return CommandVerdict{}, fmt.Errorf("%w: shell metacharacter %q is forbidden", ErrPolicyBlocked, meta)
+			}
+		}
+	}
 
 	if reason, cat := checkCommandAndWrappers(tokens); reason != "" {
 		if cat == destructiveUniversal || !isOwner {
@@ -101,10 +109,21 @@ func ValidateCommand(rawCmd string, isOwner bool) (CommandVerdict, error) {
 	}
 
 	return CommandVerdict{
-		Tokens:      tokens,
-		ActionClass: actionClass,
-		Normalized:  strings.Join(tokens, " "),
+		Tokens:       tokens,
+		ActionClass:  actionClass,
+		Normalized:   strings.Join(tokens, " "),
+		ShellCommand: ShellQuoteArgs(tokens),
 	}, nil
+}
+
+// ShellQuoteArgs POSIX single-quotes every token so the remote SSH shell cannot perform
+// word splitting, globbing, variable expansion, or command substitution.
+func ShellQuoteArgs(tokens []string) string {
+	quoted := make([]string, len(tokens))
+	for i, tok := range tokens {
+		quoted[i] = "'" + strings.ReplaceAll(tok, "'", `'\''`) + "'"
+	}
+	return strings.Join(quoted, " ")
 }
 
 // MatchesAllowedCommands reports whether tokens satisfy at least one configured allowedCommands pattern.

@@ -82,6 +82,9 @@ func (e *GolangSSHExecutor) Exec(ctx context.Context, req ExecRequest) (ExecResu
 	if host == "" || user == "" {
 		return ExecResult{}, fmt.Errorf("%w: target host and user are required", ErrSourceUnavailable)
 	}
+	if strings.TrimSpace(req.Command) == "" {
+		return ExecResult{}, fmt.Errorf("%w: command is required", ErrInvalidCommand)
+	}
 	if strings.TrimSpace(req.HostKeyFingerprint) == "" {
 		return ExecResult{}, fmt.Errorf("%w: host key fingerprint is required", ErrSourceUnavailable)
 	}

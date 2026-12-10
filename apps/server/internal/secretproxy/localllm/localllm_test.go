@@ -104,3 +104,40 @@ func TestHTTPProberOllamaAndVLLM(t *testing.T) {
 		t.Fatalf("unauthorized probe err = %v, want ErrSourceUnavailable", err)
 	}
 }
+
+func TestHTTPProberRejects200HTMLOrMalformedJSON(t *testing.T) {
+	t.Parallel()
+
+	client := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/api/tags":
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("<html><body>Nginx welcome page</body></html>")),
+				}, nil
+			case "/v1/models":
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader(`{"status":"ok"}`)),
+				}, nil
+			default:
+				return &http.Response{
+					StatusCode: http.StatusNotFound,
+					Header:     make(http.Header),
+					Body:       io.NopCloser(strings.NewReader("")),
+				}, nil
+			}
+		}),
+	}
+
+	prober := localllm.NewHTTPProber(client)
+	if _, err := prober.CheckHealth(context.Background(), "ollama", "http://localhost:11434", ""); !errors.Is(err, localllm.ErrSourceUnavailable) {
+		t.Fatalf("ollama 200 HTML err = %v, want ErrSourceUnavailable", err)
+	}
+	if _, err := prober.CheckHealth(context.Background(), "vllm", "http://localhost:8000", ""); !errors.Is(err, localllm.ErrSourceUnavailable) {
+		t.Fatalf("vllm missing data array err = %v, want ErrSourceUnavailable", err)
+	}
+}

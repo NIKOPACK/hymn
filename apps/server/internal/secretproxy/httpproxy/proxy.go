@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/crypto"
@@ -110,10 +113,43 @@ type ClientExecutor struct {
 
 // NewClientExecutor constructs a ClientExecutor with bounded timeout and redirect guard.
 func NewClientExecutor(client *http.Client, sealer crypto.Sealer) *ClientExecutor {
+	client = modelauth.WrapHTTPClient(client, 10*time.Second, true)
+	if client.Transport == nil {
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		// Validate the address selected by the resolver on the actual socket,
+		// including redirects. A forward proxy would perform its own resolution.
+		transport.Proxy = nil
+		dialer := &net.Dialer{Timeout: 5 * time.Second, ControlContext: guardProxyDestination}
+		transport.DialContext = dialer.DialContext
+		client.Transport = transport
+	}
 	return &ClientExecutor{
-		client: modelauth.WrapHTTPClient(client, 10*time.Second, true),
+		client: client,
 		sealer: sealer,
 	}
+}
+
+func guardProxyDestination(_ context.Context, _, address string, _ syscall.RawConn) error {
+	endpoint, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return ErrPolicyBlocked
+	}
+	ip := endpoint.Addr().Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsLoopback() ||
+		ip == netip.MustParseAddr("100.100.100.200") || ip == netip.MustParseAddr("fd00:ec2::254") ||
+		netip.MustParsePrefix("64:ff9b::/96").Contains(ip) || netip.MustParsePrefix("64:ff9b:1::/48").Contains(ip) {
+		return ErrPolicyBlocked
+	}
+	local, err := net.InterfaceAddrs()
+	if err != nil {
+		return err
+	}
+	for _, addr := range local {
+		if iface, ok := addr.(*net.IPNet); ok && iface.IP.Equal(net.IP(ip.AsSlice())) {
+			return ErrPolicyBlocked
+		}
+	}
+	return nil
 }
 
 // Do validates the request, unseals the upstream auth secret right before sending, and strips sensitive headers from the response.
@@ -169,13 +205,19 @@ func (e *ClientExecutor) Do(ctx context.Context, req Request) (Response, error) 
 
 	resp, err := e.client.Do(httpReq)
 	if err != nil {
+		if errors.Is(err, ErrPolicyBlocked) {
+			return Response{}, ErrPolicyBlocked
+		}
 		return Response{}, fmt.Errorf("%w: upstream HTTP API request failed", ErrSourceUnavailable)
 	}
 	defer func() {
 		_ = resp.Body.Close()
 	}()
 
-	rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	rawBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if readErr != nil {
+		return Response{}, fmt.Errorf("%w: failed to read upstream HTTP API response", ErrSourceUnavailable)
+	}
 	sanitizedHeaders := make(map[string]string)
 	for k, vals := range resp.Header {
 		if isSensitiveHeader(k) || len(vals) == 0 {

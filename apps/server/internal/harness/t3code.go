@@ -4,6 +4,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/hymn-dev/hymn/apps/server/internal/modelauth"
@@ -26,6 +27,10 @@ type LaunchSpecRequest struct {
 	LocalLLMBaseURL           string
 	LocalLLMDefaultModel      string
 	LocalLLMAirGappedFallback bool
+	SkillshareSyncEnabled     bool
+	SkillshareSourceDir       string
+	SkillshareTargets         []string
+	SkillshareRulesLocked     bool
 }
 
 // LaunchEnvSpec describes volume mounts and environment variables injected into a workspace container.
@@ -77,16 +82,30 @@ func (a *T3CodeAdapter) BuildLaunchSpec(ctx context.Context, req LaunchSpecReque
 		return LaunchEnvSpec{}, err
 	}
 
+	skillshareSourceDir := ""
+	skillshareTargets := ""
+	if req.SkillshareSyncEnabled {
+		skillshareSourceDir = strings.TrimSpace(req.SkillshareSourceDir)
+		if skillshareSourceDir == "" {
+			skillshareSourceDir = ".skillshare"
+		}
+		skillshareTargets = strings.Join(req.SkillshareTargets, ",")
+	}
+
 	env := map[string]string{
-		"HYMN_HARNESS":          "t3_code",
-		"HYMN_TEAM_ID":          req.TeamID,
-		"HYMN_MEMBER_ID":        req.MemberID,
-		"HYMN_WORKSPACE_ID":     req.WorkspaceID,
-		"HYMN_BRANCH":           req.BranchName,
-		"T3_CLAUDE_BIN":         "claude",
-		"T3_CODEX_BIN":          "codex",
-		"T3_DEVTOOLS_MCP":       "enabled",
-		"T3_ALLOW_DIRECT_LOGIN": "true",
+		"HYMN_HARNESS":                 "t3_code",
+		"HYMN_TEAM_ID":                 req.TeamID,
+		"HYMN_MEMBER_ID":               req.MemberID,
+		"HYMN_WORKSPACE_ID":            req.WorkspaceID,
+		"HYMN_BRANCH":                  req.BranchName,
+		"T3_CLAUDE_BIN":                "claude",
+		"T3_CODEX_BIN":                 "codex",
+		"T3_DEVTOOLS_MCP":              "enabled",
+		"T3_ALLOW_DIRECT_LOGIN":        "true",
+		"HYMN_ENABLE_SKILLSHARE":       strconv.FormatBool(req.SkillshareSyncEnabled),
+		"HYMN_SKILLSHARE_SOURCE_DIR":   skillshareSourceDir,
+		"HYMN_SKILLSHARE_TARGETS":      skillshareTargets,
+		"HYMN_SKILLSHARE_RULES_LOCKED": strconv.FormatBool(req.SkillshareSyncEnabled && req.SkillshareRulesLocked),
 	}
 	secretEnv := map[string]string{}
 
