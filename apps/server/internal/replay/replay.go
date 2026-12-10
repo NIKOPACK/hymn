@@ -118,6 +118,15 @@ var sensitiveExactKeys = map[string]struct{}{
 	"x-amz-signature":      {},
 	"x-amz-credential":     {},
 	"x-amz-security-token": {},
+	"otp":                  {},
+	"totp":                 {},
+	"2fa":                  {},
+	"passcode":             {},
+	"one_time_code":        {},
+	"one-time-code":        {},
+	"two_factor_code":      {},
+	"verification_code":    {},
+	"mfa_code":             {},
 }
 
 var sensitiveKeySuffixes = []string{
@@ -134,11 +143,18 @@ var sensitiveKeySuffixes = []string{
 	"_ssn",
 	"_cvv",
 	"_session_id",
+	"_otp",
+	"_totp",
+	"_2fa",
+	"_passcode",
 	"-password",
 	"-secret",
 	"-token",
 	"-api-key",
 	"-cookie",
+	"-otp",
+	"-totp",
+	"-2fa",
 }
 
 var (
@@ -632,6 +648,7 @@ var sensitiveTokenRoots = map[string]struct{}{
 	"password":    {},
 	"passwd":      {},
 	"passphrase":  {},
+	"passcode":    {},
 	"secret":      {},
 	"token":       {},
 	"apikey":      {},
@@ -639,6 +656,9 @@ var sensitiveTokenRoots = map[string]struct{}{
 	"credentials": {},
 	"ssn":         {},
 	"cvv":         {},
+	"otp":         {},
+	"totp":        {},
+	"2fa":         {},
 }
 
 var sensitiveTokenSuffixRoots = map[string]struct{}{
@@ -660,6 +680,10 @@ var sensitiveTokenPairs = map[string]struct{}{
 	"id_card":           {},
 	"database_url":      {},
 	"connection_string": {},
+	"verification_code": {},
+	"mfa_code":          {},
+	"factor_code":       {},
+	"time_code":         {},
 }
 
 func splitKeyTokens(k string) []string {
